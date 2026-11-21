@@ -116,7 +116,6 @@ func TestApplyTracksRunFailureAsErrored(t *testing.T) {
 		Command: "apply",
 		Errored: true,
 		Extras: []telemetry.KV{
-			{K: "location", V: location},
 			{K: "dryRun", V: false},
 			{K: "confirm", V: false},
 			{K: "json", V: false},

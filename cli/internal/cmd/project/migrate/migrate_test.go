@@ -28,28 +28,23 @@ func TestMigrateTelemetryExtras(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
-		location string
-		confirm  bool
-		want     map[string]any
+		name    string
+		confirm bool
+		want    map[string]any
 	}{
 		{
-			name:     "default location and confirm true",
-			location: ".",
-			confirm:  true,
+			name:    "confirm true",
+			confirm: true,
 			want: map[string]any{
-				"location":     ".",
 				"confirm":      true,
 				"from_version": specs.SpecVersionV0_1,
 				"to_version":   specs.SpecVersionV1,
 			},
 		},
 		{
-			name:     "custom path and confirm false",
-			location: "/tmp/project",
-			confirm:  false,
+			name:    "confirm false",
+			confirm: false,
 			want: map[string]any{
-				"location":     "/tmp/project",
 				"confirm":      false,
 				"from_version": specs.SpecVersionV0_1,
 				"to_version":   specs.SpecVersionV1,
@@ -61,7 +56,7 @@ func TestMigrateTelemetryExtras(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := migrateTelemetryExtras(tt.location, tt.confirm)
+			got := migrateTelemetryExtras(tt.confirm)
 			require.Len(t, got, len(tt.want))
 
 			byKey := make(map[string]any, len(got))
