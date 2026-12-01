@@ -1156,10 +1156,10 @@ public struct TrackEventWithNameCamelCaseProperties1 {
 /// let rudderTyper = RudderTyperAnalytics(analytics: analytics)
 /// ```
 ///
-/// To send events to another workspace, for example staging, pass that workspace's tracking plan
-/// ID and version: `RudderTyperAnalytics(analytics: analytics, trackingPlanId: "...", trackingPlanVersion: 3)`.
-/// The version has to exist for that plan. RudderStack validates the event against the plan version it
-/// names, and an event that names a version the plan doesn't have is dropped without a violation.
+/// To use a different tracking plan, for example a separate plan per build configuration such as debug and release,
+/// pass its ID and version: `RudderTyperAnalytics(analytics: analytics, trackingPlanId: "...", trackingPlanVersion: 3)`.
+/// The ID must be the tracking plan connected to the source that receives the events. Otherwise RudderStack uses that source's plan version.
+/// The version must exist for that plan. RudderStack validates against the version the event names, and drops an event that names a version the plan doesn't have without reporting a violation.
 public class RudderTyperAnalytics {
     private let analytics: Analytics
     private let ruddertyper: [String: Any]
