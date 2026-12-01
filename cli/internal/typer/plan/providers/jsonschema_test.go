@@ -981,6 +981,45 @@ func TestJSONSchemaPlanProvider_Variants(t *testing.T) {
 	}
 }
 
+func TestJSONSchemaPlanProvider_MultipleVariantsKeepOrder(t *testing.T) {
+	mockClient := &mockTrackingPlanStore{
+		trackingPlanWithSchemas: constructTrackingPlanWithSchemas("tp_two", "Two Variants", []catalog.TrackingPlanEventSchema{
+			constructTrackingPlanEventSchema("Signup", "track", "properties", parseRulesJSON(`{
+				"properties": {
+					"type": "object",
+					"properties": {
+						"method": {"type": "string"},
+						"plan": {"type": "string"}
+					},
+					"required": [],
+					"allOf": [
+						{"type": "object", "allOf": [
+							{"if": {"properties": {"method": {"enum": ["email"]}}, "required": ["method"]},
+							 "then": {"properties": {"email": {"type": "string"}}, "required": ["email"]}}
+						]},
+						{"type": "object", "allOf": [
+							{"if": {"properties": {"plan": {"enum": ["pro"]}}, "required": ["plan"]},
+							 "then": {"properties": {"seats": {"type": "integer"}}, "required": ["seats"]}}
+						]}
+					]
+				}
+			}`), parseRulesJSON(`{}`)),
+		}),
+	}
+
+	provider := providers.NewJSONSchemaPlanProvider("test-plan-id", mockClient)
+	result, err := provider.GetTrackingPlan(context.Background())
+	require.NoError(t, err)
+	require.Len(t, result.Rules, 1)
+
+	variants := result.Rules[0].Variants
+	require.Len(t, variants, 2)
+	assert.Equal(t, "method", variants[0].Discriminator)
+	assert.Equal(t, []any{"email"}, variants[0].Cases[0].Match)
+	assert.Equal(t, "plan", variants[1].Discriminator)
+	assert.Equal(t, []any{"pro"}, variants[1].Cases[0].Match)
+}
+
 // apiResponses answers each API request with the body for its URL path.
 type apiResponses map[string]string
 

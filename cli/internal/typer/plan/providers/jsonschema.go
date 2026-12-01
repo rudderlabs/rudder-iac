@@ -473,39 +473,38 @@ func parseVariants(def map[string]any, customTypes map[string]*plan.CustomType) 
 		return nil, fmt.Errorf("allOf must be an array")
 	}
 
-	// We expect a single variant definition in allOf
-	if len(allOfList) != 1 {
-		return nil, fmt.Errorf("expected exactly one variant definition in allOf")
+	// The control plane emits one allOf entry per variant, in order.
+	variants := make([]plan.Variant, 0, len(allOfList))
+	for i, entry := range allOfList {
+		variantDef, ok := entry.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("variant definition %d must be an object", i)
+		}
+
+		variantAllOf, exists := variantDef["allOf"]
+		if !exists {
+			return nil, fmt.Errorf("variant definition %d must have allOf", i)
+		}
+
+		variantAllOfList, ok := variantAllOf.([]any)
+		if !ok {
+			return nil, fmt.Errorf("variant allOf %d must be an array", i)
+		}
+
+		cases, discriminator, defaultSchema, err := parseVariantCases(variantAllOfList, customTypes)
+		if err != nil {
+			return nil, err
+		}
+
+		variants = append(variants, plan.Variant{
+			Type:          "discriminator",
+			Discriminator: discriminator,
+			Cases:         cases,
+			DefaultSchema: defaultSchema,
+		})
 	}
 
-	variantDef, ok := allOfList[0].(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("variant definition must be an object")
-	}
-
-	variantAllOf, exists := variantDef["allOf"]
-	if !exists {
-		return nil, fmt.Errorf("variant definition must have allOf")
-	}
-
-	variantAllOfList, ok := variantAllOf.([]any)
-	if !ok {
-		return nil, fmt.Errorf("variant allOf must be an array")
-	}
-
-	cases, discriminator, defaultSchema, err := parseVariantCases(variantAllOfList, customTypes)
-	if err != nil {
-		return nil, err
-	}
-
-	variant := plan.Variant{
-		Type:          "discriminator",
-		Discriminator: discriminator,
-		Cases:         cases,
-		DefaultSchema: defaultSchema,
-	}
-
-	return []plan.Variant{variant}, nil
+	return variants, nil
 }
 
 // parseVariantCases parses individual variant cases from the allOf structure
