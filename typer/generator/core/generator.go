@@ -44,6 +44,6 @@ type GenerateOptions struct {
 	RudderCLIVersion string
 	Platform         string
 	OutputPath       string
-	Strict           bool              // Fail without writing files when an event is skipped
+	Strict           bool              // Fail without writing files when an event is skipped; read by the CLI, not by generators
 	PlatformOptions  map[string]string // Platform-specific options map (e.g., KotlinOptions)
 }

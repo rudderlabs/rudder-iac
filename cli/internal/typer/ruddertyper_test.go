@@ -126,28 +126,27 @@ func TestRudderTyper_GenerateStrict(t *testing.T) {
 	)
 
 	tests := []struct {
-		name         string
-		rules        []plan.EventRule
-		strict       bool
-		wantErr      string
-		wantWarnings int
+		name      string
+		rules     []plan.EventRule
+		strict    bool
+		wantErr   string
+		wantFlags []bool // FailsStrict of each warning, in order
 	}{
-		{name: "strict with skipped events", rules: []plan.EventRule{kept, alias, identify}, strict: true, wantErr: "--strict: 2 event(s) skipped, no files written", wantWarnings: 4},
-		{name: "strict with only other warnings", rules: []plan.EventRule{kept}, strict: true, wantWarnings: 2},
-		{name: "skipped events without strict", rules: []plan.EventRule{kept, alias, identify}, wantWarnings: 4},
+		{name: "strict with skipped events", rules: []plan.EventRule{kept, alias, identify}, strict: true, wantErr: "--strict: 2 event(s) skipped, no files written", wantFlags: []bool{true, true, false, false}},
+		{name: "strict with only other warnings", rules: []plan.EventRule{kept}, strict: true, wantFlags: []bool{false, false}},
+		{name: "skipped events without strict", rules: []plan.EventRule{kept, alias, identify}, wantFlags: []bool{true, true, false, false}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var warnings []core.Warning
-			warn := core.Warn
-			core.Warn = func(w core.Warning) { warnings = append(warnings, w) }
-			t.Cleanup(func() { core.Warn = warn })
-
 			var (
+				flags    []bool
+				warn     = core.Warn
 				dir      = t.TempDir()
 				previous = filepath.Join(dir, "ruddertyper.go")
 			)
+			core.Warn = func(w core.Warning) { flags = append(flags, w.FailsStrict) }
+			t.Cleanup(func() { core.Warn = warn })
 			require.NoError(t, os.WriteFile(previous, []byte("previous"), 0o644))
 
 			err := NewRudderTyper(fixedPlanProvider{&plan.TrackingPlan{Name: "Plan", Rules: tt.rules}}).Generate(context.Background(), core.GenerateOptions{
@@ -157,7 +156,7 @@ func TestRudderTyper_GenerateStrict(t *testing.T) {
 			})
 
 			// Every warning is printed, whether or not the run fails.
-			assert.Len(t, warnings, tt.wantWarnings)
+			assert.Equal(t, tt.wantFlags, flags)
 			content, readErr := os.ReadFile(previous)
 			require.NoError(t, readErr)
 			if tt.wantErr != "" {

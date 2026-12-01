@@ -135,22 +135,26 @@ func TestSkippedEventsFailStrict(t *testing.T) {
 		{Event: plan.Event{EventType: plan.EventTypeIdentify}, Section: plan.IdentitySectionProperties},
 		{Event: plan.Event{EventType: plan.EventTypePage}, Section: plan.IdentitySectionProperties},
 	}}
-	wantSkipped := map[string]int{"go": 2, "typescript": 2, "kotlin": 3, "swift": 3}
+	wantFlags := map[string][]bool{
+		"go":         {true, true},
+		"typescript": {true, true},
+		"kotlin":     {true, true, true},
+		"swift":      {true, true, true},
+	}
 
 	for name, g := range platforms {
 		t.Run(name, func(t *testing.T) {
-			var warnings []core.Warning
-			warn := core.Warn
-			core.Warn = func(w core.Warning) { warnings = append(warnings, w) }
+			var (
+				flags []bool
+				warn  = core.Warn
+			)
+			core.Warn = func(w core.Warning) { flags = append(flags, w.FailsStrict) }
 			t.Cleanup(func() { core.Warn = warn })
 
 			_, err := g.Generate(trackingPlan, core.GenerateOptions{}, nil)
 			require.NoError(t, err)
 
-			assert.Len(t, warnings, wantSkipped[name])
-			for _, w := range warnings {
-				assert.True(t, w.FailsStrict, w.Message)
-			}
+			assert.Equal(t, wantFlags[name], flags)
 		})
 	}
 }

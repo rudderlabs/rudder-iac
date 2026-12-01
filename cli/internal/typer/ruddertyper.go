@@ -74,16 +74,18 @@ func (rt *RudderTyper) Generate(ctx context.Context, options core.GenerateOption
 
 	// Step 2: Generate platform-specific code
 	fmt.Printf("⚡ Generating %s code...\n", options.Platform)
-	skipped := 0
-	warn := core.Warn
+	var (
+		skipped int
+		warn    = core.Warn
+	)
 	core.Warn = func(w core.Warning) {
 		if w.FailsStrict {
 			skipped++
 		}
 		warn(w)
 	}
+	defer func() { core.Warn = warn }()
 	files, err := generator.Generate(trackingPlan, options, platformOptions)
-	core.Warn = warn
 	if err != nil {
 		return fmt.Errorf("generating code: %w", err)
 	}
