@@ -107,17 +107,19 @@ func (p fixedPlanProvider) GetTrackingPlan(context.Context) (*plan.TrackingPlan,
 }
 
 // --strict fails a run that skips events, and only one that does: the Go
-// generator also warns about enum values it leaves out, which never fails it.
+// generator also warns about enum values it leaves out of a property or a
+// custom type, which never fails it.
 func TestRudderTyper_GenerateStrict(t *testing.T) {
 	var (
+		enum = &plan.PropertyConfig{Enum: []any{"a", 1}}
+		tier = plan.CustomType{Name: "tier", Type: plan.PrimitiveTypeInteger, Config: enum}
 		kept = plan.EventRule{
 			Event:   plan.Event{EventType: plan.EventTypeTrack, Name: "Kept"},
 			Section: plan.IdentitySectionProperties,
-			Schema: plan.ObjectSchema{Properties: map[string]plan.PropertySchema{"kind": {Property: plan.Property{
-				Name:   "kind",
-				Types:  []plan.PropertyType{plan.PrimitiveTypeInteger},
-				Config: &plan.PropertyConfig{Enum: []any{"a", 1}},
-			}}}},
+			Schema: plan.ObjectSchema{Properties: map[string]plan.PropertySchema{
+				"kind": {Property: plan.Property{Name: "kind", Types: []plan.PropertyType{plan.PrimitiveTypeInteger}, Config: enum}},
+				"tier": {Property: plan.Property{Name: "tier", Types: []plan.PropertyType{tier}}},
+			}},
 		}
 		alias    = plan.EventRule{Event: plan.Event{EventType: "alias"}, Section: plan.IdentitySectionProperties}
 		identify = plan.EventRule{Event: plan.Event{EventType: plan.EventTypeIdentify}, Section: plan.IdentitySectionProperties}
@@ -130,9 +132,9 @@ func TestRudderTyper_GenerateStrict(t *testing.T) {
 		wantErr      string
 		wantWarnings int
 	}{
-		{name: "strict with skipped events", rules: []plan.EventRule{kept, alias, identify}, strict: true, wantErr: "--strict: 2 event(s) skipped, no files written", wantWarnings: 3},
-		{name: "strict with only other warnings", rules: []plan.EventRule{kept}, strict: true, wantWarnings: 1},
-		{name: "skipped events without strict", rules: []plan.EventRule{kept, alias, identify}, wantWarnings: 3},
+		{name: "strict with skipped events", rules: []plan.EventRule{kept, alias, identify}, strict: true, wantErr: "--strict: 2 event(s) skipped, no files written", wantWarnings: 4},
+		{name: "strict with only other warnings", rules: []plan.EventRule{kept}, strict: true, wantWarnings: 2},
+		{name: "skipped events without strict", rules: []plan.EventRule{kept, alias, identify}, wantWarnings: 4},
 	}
 
 	for _, tt := range tests {

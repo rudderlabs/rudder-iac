@@ -211,7 +211,7 @@ func TestGenerateEventTypes(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			warnings := captureWarnings(t, true)
+			warnings := captureWarnings(t)
 
 			files, err := (&golang.Generator{}).Generate(&plan.TrackingPlan{Rules: tt.rules}, core.GenerateOptions{}, nil)
 			require.NoError(t, err)
