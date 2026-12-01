@@ -349,3 +349,67 @@ func TestFormatVariantCaseName(t *testing.T) {
 		assert.Equal(t, tt.expected, formatVariantCaseName(tt.parent, tt.match))
 	}
 }
+
+func multiVariantFixture() (*plan.ObjectSchema, []plan.Variant) {
+	str := plan.Property{Name: "p", Types: []plan.PropertyType{plan.PrimitiveTypeString}}
+	base := &plan.ObjectSchema{Properties: map[string]plan.PropertySchema{
+		"device": {Property: str, Required: true},
+		"tier":   {Property: str, Required: true},
+	}}
+	variant := func(disc, match, own string) plan.Variant {
+		return plan.Variant{
+			Discriminator: disc,
+			Cases: []plan.VariantCase{{
+				Match:  []any{match},
+				Schema: plan.ObjectSchema{Properties: map[string]plan.PropertySchema{own: {Property: str, Required: true}}},
+			}},
+		}
+	}
+	return base, []plan.Variant{variant("device", "mobile", "os"), variant("tier", "pro", "seats")}
+}
+
+func TestBuildVariantTypes_IntersectsOneUnionPerVariant(t *testing.T) {
+	base, variants := multiVariantFixture()
+
+	group, err := buildVariantTypes("Checkout", "Checkout event", base, variants, `event "Checkout"`, newTestRegistry())
+	require.NoError(t, err)
+
+	names := make([]string, 0, len(group.CaseInterfaces))
+	for _, iface := range group.CaseInterfaces {
+		names = append(names, iface.Name)
+	}
+	assert.Equal(t, []string{
+		"CheckoutDeviceCaseMobile", "CheckoutDeviceDefault",
+		"CheckoutTierCasePro", "CheckoutTierDefault",
+	}, names)
+	assert.Equal(t, []TSTypeAlias{
+		{Alias: "CheckoutDevice", Type: "CheckoutDeviceCaseMobile | CheckoutDeviceDefault"},
+		{Alias: "CheckoutTier", Type: "CheckoutTierCasePro | CheckoutTierDefault"},
+	}, group.PartAliases)
+	assert.Equal(t, TSTypeAlias{
+		Alias:   "Checkout",
+		Type:    "CheckoutDevice & CheckoutTier",
+		Comment: "Checkout event",
+	}, group.UnionAlias)
+}
+
+func TestBuildVariantTypes_SingleVariantKeepsParentName(t *testing.T) {
+	base, variants := multiVariantFixture()
+
+	group, err := buildVariantTypes("Checkout", "", base, variants[:1], `event "Checkout"`, newTestRegistry())
+	require.NoError(t, err)
+
+	assert.Empty(t, group.PartAliases)
+	assert.Equal(t, "Checkout", group.UnionAlias.Alias)
+	assert.Equal(t, "CheckoutCaseMobile | CheckoutDefault", group.UnionAlias.Type)
+}
+
+func TestBuildVariantTypes_RejectsSharedProperty(t *testing.T) {
+	base, variants := multiVariantFixture()
+	variants[1].Cases[0].Schema.Properties["os"] = variants[0].Cases[0].Schema.Properties["os"]
+
+	_, err := buildVariantTypes("Checkout", "", base, variants, `event "Checkout"`, newTestRegistry())
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `property "os" is defined by variant "device" and variant "tier"`)
+}

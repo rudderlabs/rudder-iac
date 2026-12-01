@@ -21,6 +21,9 @@ var composeImmutableContent string
 //go:embed testdata/validator/src/main/kotlin/com/rudderstack/ruddertyper/common/Main.kt
 var commonContent string
 
+//go:embed testdata/validator/src/main/kotlin/com/rudderstack/ruddertyper/multivariant/Main.kt
+var multiVariantContent string
+
 func TestGenerate(t *testing.T) {
 	// Create a tracking plan with primitive custom types
 	trackingPlan := testutils.GetReferenceTrackingPlan()
@@ -143,4 +146,26 @@ func TestGenerateWithInvalidEmit(t *testing.T) {
 	}, kotlin.KotlinOptions{Emit: "models"})
 
 	assert.ErrorContains(t, err, `invalid emit value "models"`)
+}
+
+func TestGenerateMultiVariant(t *testing.T) {
+	files, err := (&kotlin.Generator{}).Generate(testutils.GetMultiVariantPlan(), core.GenerateOptions{
+		RudderCLIVersion: "1.0.0",
+	}, kotlin.KotlinOptions{PackageName: "com.rudderstack.ruddertyper.multivariant"})
+
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+
+	if diff := cmp.Diff(multiVariantContent, files[0].Content); diff != "" {
+		t.Errorf("Generated content does not match expected (-expected +actual):\n%s\nRun 'make typer-kotlin-update-testdata' to update the golden files.", diff)
+	}
+}
+
+func TestGenerateMultiVariantRejectsSharedProperty(t *testing.T) {
+	_, err := (&kotlin.Generator{}).Generate(testutils.GetMultiVariantSharedPropertyPlan(), core.GenerateOptions{
+		RudderCLIVersion: "1.0.0",
+	}, kotlin.KotlinOptions{})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `event "Checkout Started": property "os_version" is defined by variant "device_type" and variant "plan_tier"`)
 }

@@ -15,11 +15,7 @@ func processCustomTypeVariant(ct *plan.CustomType, ctx *TSContext, nr *core.Name
 		return err
 	}
 
-	if len(ct.Variants) != 1 {
-		return fmt.Errorf("expected exactly one variant for custom type %q, got %d", ct.Name, len(ct.Variants))
-	}
-
-	group, err := buildVariantGroup(typeName, ct.Description, ct.Schema, &ct.Variants[0], nr)
+	group, err := buildVariantTypes(typeName, ct.Description, ct.Schema, ct.Variants, fmt.Sprintf("custom type %q", ct.Name), nr)
 	if err != nil {
 		return err
 	}
@@ -33,11 +29,7 @@ func processEventRuleVariant(rule *plan.EventRule, ctx *TSContext, nr *core.Name
 		return err
 	}
 
-	if len(rule.Variants) != 1 {
-		return fmt.Errorf("expected exactly one variant for event %q, got %d", rule.Event.Name, len(rule.Variants))
-	}
-
-	group, err := buildVariantGroup(interfaceName, rule.Event.Description, &rule.Schema, &rule.Variants[0], nr)
+	group, err := buildVariantTypes(interfaceName, rule.Event.Description, &rule.Schema, rule.Variants, fmt.Sprintf("event %q", rule.Event.Name), nr)
 	if err != nil {
 		return err
 	}
@@ -51,6 +43,61 @@ func processEventRuleVariant(rule *plan.EventRule, ctx *TSContext, nr *core.Name
 		ctx.AnalyticsMethods = append(ctx.AnalyticsMethods, *method)
 	}
 	return nil
+}
+
+// buildVariantTypes builds the types for a rule or custom type with variants.
+//
+// One variant yields a single union named after the parent. Several variants
+// are satisfied independently, one case from each, so each gets its own union,
+// named after its discriminator so the names cannot collide, and the parent
+// becomes their intersection: `(A1 | A2 | Default) & (B1 | B2 | Default)`.
+// Every case interface already carries the base properties, so intersecting
+// them repeats identical base members, which TypeScript accepts.
+func buildVariantTypes(
+	parentName string,
+	comment string,
+	baseSchema *plan.ObjectSchema,
+	variants []plan.Variant,
+	where string,
+	nr *core.NameRegistry,
+) (*TSVariantGroup, error) {
+	if len(variants) == 0 {
+		return nil, fmt.Errorf("%s has no variants", where)
+	}
+	if len(variants) == 1 {
+		return buildVariantGroup(parentName, comment, baseSchema, &variants[0], nr)
+	}
+
+	if err := core.CheckVariantKeys(where, baseSchema, variants); err != nil {
+		return nil, err
+	}
+
+	group := &TSVariantGroup{}
+	parts := make([]string, 0, len(variants))
+	for i := range variants {
+		partName, err := nr.RegisterName(
+			"variant:"+parentName+":part:"+variants[i].Discriminator,
+			globalTypeScope, FormatTypeName(parentName, variants[i].Discriminator),
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		part, err := buildVariantGroup(partName, "", baseSchema, &variants[i], nr)
+		if err != nil {
+			return nil, err
+		}
+		group.CaseInterfaces = append(group.CaseInterfaces, part.CaseInterfaces...)
+		group.PartAliases = append(group.PartAliases, part.UnionAlias)
+		parts = append(parts, partName)
+	}
+
+	group.UnionAlias = TSTypeAlias{
+		Alias:   parentName,
+		Type:    strings.Join(parts, " & "),
+		Comment: comment,
+	}
+	return group, nil
 }
 
 func buildVariantGroup(

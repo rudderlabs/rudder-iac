@@ -53,6 +53,10 @@ type SwiftStructProperty struct {
 	// When non-empty the property renders as `public let name: Type = value` and
 	// is excluded from init — the value is fixed by the variant definition.
 	ConstantValue string
+	// Merge marks a property whose SerializeExpr yields a dictionary of its
+	// own, such as a variant enum. The dictionary is merged into the payload
+	// instead of stored under SerialName.
+	Merge bool
 }
 
 // SwiftStruct → public struct X { public var p: T; init(...); toProperties()/toTraits() }

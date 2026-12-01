@@ -78,6 +78,21 @@ RudderTyper 2.0 generates platform-specific RudderAnalytics bindings from tracki
 - **Purpose**: Parses JSON Schema definitions into TrackingPlan domain models
 - **Current Implementation**: Located in `cli/internal/typer/plan/providers/jsonschema.go`
 
+### Variants
+
+An event rule or custom type has a list of variants. Each variant is a discriminator property with a set of cases and an optional default.
+
+- **One variant.** The rule is satisfied by choosing one case. TypeScript emits a union of case interfaces (`type X = CaseA | CaseB | Default`), Kotlin a sealed class with one subclass per case, Swift an enum with one payload struct per case. Each case holds the base properties.
+- **Several variants.** The variants are independent, so the rule is satisfied by choosing one case from each. The generators emit one type per variant, named after the type plus its discriminator, and combine them:
+  - TypeScript: `type X = XDeviceType & XPlanTier`, where each part is its own union. A case that is wrong for one variant fails to compile even when the other variant is right.
+  - Kotlin: a sealed class `XDeviceType` and `XPlanTier`, plus a data class `X` with the base properties and one field per variant, named after the discriminator.
+  - Swift: an enum `XDeviceType` and `XPlanTier`, plus a struct `X` with the base properties and one field per variant. Its `toProperties()` merges every enum's output.
+  - The event method signature is the same as for any other event: one `properties` (or `traits`) argument of type `X`. A custom type with several variants is used the same way as a property type.
+- **Shared keys.** Because the variants are merged into one payload, a property key may belong to only one variant. If two variants, or a variant and the base schema (discriminators aside), define the same key, generation fails with an error naming the key and the variants (`core.CheckVariantKeys`).
+- **Go.** The Go generator accepts one variant per rule only and is unchanged.
+- **Plan parsing.** `parseVariants` in `jsonschema.go` reads one variant per `allOf` entry and keeps their order.
+- **Fixture.** `GetMultiVariantPlan()` in `typer/plan/testutils/multi_variant_plan.go` holds the multi-variant rules and custom type. It is separate from the reference plan so the single-variant golden files do not change.
+
 ## Core Models
 
 ### TrackingPlan Model

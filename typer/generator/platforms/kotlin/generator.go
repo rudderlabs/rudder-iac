@@ -117,12 +117,9 @@ func processCustomTypesIntoContext(customTypes map[string]*plan.CustomType, ctx 
 
 		// Check if this custom type has variants
 		if len(customType.Variants) > 0 {
-			// Generate sealed class for variant custom type
-			sealedClass, err := createCustomTypeVariantSealedClass(customType, nameRegistry, ctx.PackageName)
-			if err != nil {
+			if err := addCustomTypeVariantTypes(ctx, customType, nameRegistry); err != nil {
 				return err
 			}
-			ctx.SealedClasses = append(ctx.SealedClasses, *sealedClass)
 		} else if customType.IsPrimitive() {
 			// Check if this custom type has enum constraints
 			if hasEnumConfig(customType.Config) {
@@ -470,12 +467,9 @@ func processEventRules(p *plan.TrackingPlan, ctx *KotlinContext, nameRegistry *c
 
 		// Check if this event rule has variants
 		if len(rule.Variants) > 0 {
-			// Generate sealed class for variant event
-			sealedClass, err := createEventRuleVariantSealedClass(rule, nameRegistry, ctx.PackageName)
-			if err != nil {
+			if err := addEventRuleVariantTypes(ctx, rule, nameRegistry); err != nil {
 				return err
 			}
-			ctx.SealedClasses = append(ctx.SealedClasses, *sealedClass)
 		} else {
 			// Check if schema is empty
 			if isEmptySchema(&rule.Schema) {

@@ -44,46 +44,132 @@ func formatMultiTypeDiscriminatorValue(kotlinType string, value any) string {
 	return fmt.Sprintf("%s.%s(%s)", kotlinType, subclassName, formattedValue)
 }
 
-// createCustomTypeVariantSealedClass creates a sealed class for a custom type with variants
-func createCustomTypeVariantSealedClass(
+// addCustomTypeVariantTypes adds the types for a custom type with variants.
+func addCustomTypeVariantTypes(
+	ctx *KotlinContext,
 	customType *plan.CustomType,
 	nameRegistry *core.NameRegistry,
-	packageName string,
-) (*KotlinSealedClass, error) {
+) error {
 	className, err := getOrRegisterCustomTypeName(customType, nameRegistry)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	return createVariantSealedClass(
+	return addVariantTypes(
+		ctx,
 		className,
 		customType.Description,
 		customType.Schema,
 		customType.Variants,
+		fmt.Sprintf("custom type %q", customType.Name),
 		nameRegistry,
-		packageName,
 	)
 }
 
-// createEventRuleVariantSealedClass creates a sealed class for an event rule with variants
-func createEventRuleVariantSealedClass(
+// addEventRuleVariantTypes adds the types for an event rule with variants.
+func addEventRuleVariantTypes(
+	ctx *KotlinContext,
 	rule *plan.EventRule,
 	nameRegistry *core.NameRegistry,
-	packageName string,
-) (*KotlinSealedClass, error) {
+) error {
 	className, err := getOrRegisterEventDataClassName(rule, nameRegistry)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	return createVariantSealedClass(
+	return addVariantTypes(
+		ctx,
 		className,
 		rule.Event.Description,
 		&rule.Schema,
 		rule.Variants,
+		fmt.Sprintf("event %q", rule.Event.Name),
 		nameRegistry,
-		packageName,
 	)
+}
+
+// addVariantTypes adds the types for a rule or custom type with variants.
+//
+// One variant becomes one sealed class that holds the base properties in each
+// of its subclasses. Several variants are satisfied independently, one case
+// from each, so each gets its own sealed class named after its discriminator,
+// and the type itself becomes a data class holding the base properties plus one
+// field per variant. Its serializer merges all of them into one object. The
+// sealed classes carry only their discriminator and case properties, so the
+// base properties are not repeated in every subclass.
+func addVariantTypes(
+	ctx *KotlinContext,
+	name string,
+	comment string,
+	baseSchema *plan.ObjectSchema,
+	variants []plan.Variant,
+	where string,
+	nameRegistry *core.NameRegistry,
+) error {
+	if len(variants) == 0 {
+		return fmt.Errorf("%s has no variants", where)
+	}
+
+	if len(variants) == 1 {
+		sealedClass, err := createVariantSealedClass(name, comment, baseSchema, variants, nameRegistry, ctx.PackageName)
+		if err != nil {
+			return err
+		}
+		ctx.SealedClasses = append(ctx.SealedClasses, *sealedClass)
+		return nil
+	}
+
+	if err := core.CheckVariantKeys(where, baseSchema, variants); err != nil {
+		return err
+	}
+
+	baseKeys := core.BaseKeysWithoutDiscriminators(baseSchema, variants)
+	ownBase := &plan.ObjectSchema{Properties: make(map[string]plan.PropertySchema, len(baseKeys))}
+	for _, key := range baseKeys {
+		ownBase.Properties[key] = baseSchema.Properties[key]
+	}
+	wrapper, err := createDataClass(name, comment, ownBase, nameRegistry, ctx.PackageName)
+	if err != nil {
+		return err
+	}
+
+	for i := range variants {
+		v := &variants[i]
+
+		sealedName, err := nameRegistry.RegisterName(
+			"variant:"+name+":"+v.Discriminator, globalTypeScope, name+FormatClassName("", v.Discriminator))
+		if err != nil {
+			return err
+		}
+
+		// Each variant sees only its discriminator from the base schema.
+		discSchema := &plan.ObjectSchema{Properties: map[string]plan.PropertySchema{}}
+		discProp, hasDisc := baseSchema.Properties[v.Discriminator]
+		if hasDisc {
+			discSchema.Properties[v.Discriminator] = discProp
+		}
+
+		sealedClass, err := createVariantSealedClass(sealedName, "", discSchema, []plan.Variant{*v}, nameRegistry, ctx.PackageName)
+		if err != nil {
+			return err
+		}
+		ctx.SealedClasses = append(ctx.SealedClasses, *sealedClass)
+
+		fieldName, err := getOrRegisterPropertyName(name, v.Discriminator, nameRegistry)
+		if err != nil {
+			return err
+		}
+		wrapper.Properties = append(wrapper.Properties, KotlinProperty{
+			Name:       fieldName,
+			SerialName: v.Discriminator,
+			Type:       fmt.Sprintf("%s.%s", ctx.PackageName, sealedName),
+			Comment:    discProp.Property.Description,
+			Flatten:    true,
+		})
+	}
+
+	ctx.DataClasses = append(ctx.DataClasses, *wrapper)
+	return nil
 }
 
 // createVariantSealedClass creates a sealed class from a variant definition
@@ -99,9 +185,9 @@ func createVariantSealedClass(
 		return nil, fmt.Errorf("no variants provided")
 	}
 
-	// We currently support only one variant per type
+	// Several variants are split into one sealed class each by addVariantTypes.
 	if len(variants) > 1 {
-		return nil, fmt.Errorf("multiple variants per type are not supported; found %d variants", len(variants))
+		return nil, fmt.Errorf("expected one variant for %q; got %d", name, len(variants))
 	}
 
 	variant := variants[0]

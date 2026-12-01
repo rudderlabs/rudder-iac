@@ -25,7 +25,7 @@ kotlin/
 ├── escape.go                    # String/comment escaping functions
 ├── templates.go                 # Template registration and rendering
 ├── rudderanalytics.go          # RudderAnalytics wrapper method generation
-├── variants.go                  # Variant (sealed class) generation
+├── variants.go                  # Variant (sealed class) generation, including several variants per type
 ├── templates/                   # Go templates for code generation
 │   ├── Main.kt.tmpl            # Main file template
 │   ├── typealias.tmpl          # Type alias template
@@ -482,6 +482,7 @@ make typer-kotlin-validate
 - Pattern: `CustomType{Name}` or `Property{Name}`
 - Subclasses: `Case{MatchValue}`
 - Example: `CustomTypePageType.CaseSearch`, `CustomTypePageType.CaseProduct`
+- With several variants on one type, each variant gets its own sealed class named `{Type}{Discriminator}` (for example `TrackCheckoutStartedPropertiesDeviceType`), and `{Type}` becomes a data class with one field per variant. Two variants may not define the same property key; generation fails if they do.
 
 **Methods:**
 
