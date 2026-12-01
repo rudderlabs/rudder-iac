@@ -169,7 +169,12 @@ func (h *HandlerImpl) Update(
 		return nil, fmt.Errorf("getting destination definition: %w", err)
 	}
 
-	apiConfig, err := h.localConfigToAPI(newData.Type, newData.DefinitionVersion, newData.Config)
+	config := newData.Config
+	if secret.RotationDisabled(ctx) {
+		config = secret.StripSecrets(config, registered.SecretKeys())
+	}
+
+	apiConfig, err := h.localConfigToAPI(newData.Type, newData.DefinitionVersion, config)
 	if err != nil {
 		return nil, err
 	}
@@ -396,7 +401,8 @@ func (h *HandlerImpl) Import(ctx context.Context, data *DestinationResource, rem
 		TransformationID: transformationID,
 	}
 
-	newState, err := h.Update(ctx, data, oldData, oldState)
+	// Import adopts the destination and never rewrites its secrets.
+	newState, err := h.Update(secret.WithoutRotation(ctx), data, oldData, oldState)
 	if err != nil {
 		return nil, fmt.Errorf("updating destination during import: %w", err)
 	}
