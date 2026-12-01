@@ -10,7 +10,7 @@ This document lists breaking changes between releases of `rudder-cli`. It is sep
 
 **Scope:** spec
 
-**Why:** A variant applies only when the event carries the discriminator. Each case and the default case include `required: [discriminator]` in their condition, so an event without the discriminator matches no branch and the variant checks nothing. `validate` now reports an error when the discriminator is listed in `properties` without `required: true`.
+**Why:** A variant applies only when the event carries the discriminator. Each case and the default case include `required: [discriminator]` in their condition, so an event without the discriminator matches no branch and the variant checks nothing. The project load runs this check, so `validate` and `apply` both report an error when the discriminator is listed in `properties` without `required: true`. A CI job that only runs `apply` fails the same way.
 
 What to do: set `required: true` on the discriminator property in the event rule or custom type that defines the variant. Applying the change makes the discriminator mandatory in events, so confirm that every producer sends it first.
 
