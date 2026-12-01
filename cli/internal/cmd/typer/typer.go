@@ -47,6 +47,7 @@ func newCmdGenerate() *cobra.Command {
 	var local bool
 	var location string
 	var snapshot string
+	var strict bool
 
 	cmd := &cobra.Command{
 		Use:   "generate",
@@ -103,7 +104,7 @@ func newCmdGenerate() *cobra.Command {
 				return err
 			}
 
-			core.Warn = ui.PrintWarning
+			core.Warn = func(w core.Warning) { ui.PrintWarning(w.Message) }
 			rudderTyper := typer.NewRudderTyper(planProvider)
 
 			// Parse platform-specific options from key=value pairs
@@ -114,6 +115,7 @@ func newCmdGenerate() *cobra.Command {
 				Platform:         platform,
 				OutputPath:       outputDir,
 				PlatformOptions:  platformOptions,
+				Strict:           strict,
 			}
 
 			return rudderTyper.Generate(context.Background(), genOptions)
@@ -133,6 +135,8 @@ func newCmdGenerate() *cobra.Command {
 	cmd.Flags().StringVarP(&location, "location", "l", ".", "Path to the project directory or spec file (used with --local)")
 
 	cmd.Flags().StringVar(&snapshot, "snapshot", "", "Generate from a snapshot file written by 'typer snapshot'. Needs no access token and makes no API calls")
+
+	cmd.Flags().BoolVar(&strict, "strict", false, "Fail without writing any files when an event cannot be generated and is skipped")
 
 	cmd.Flags().StringArrayVar(&options, "option", []string{},
 		"Platform-specific options in key=value format (use 'rudder-cli typer options <platform>' to see available options)")

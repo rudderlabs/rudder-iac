@@ -99,3 +99,72 @@ func TestRudderTyper_Generate(t *testing.T) {
 		}
 	})
 }
+
+type fixedPlanProvider struct{ plan *plan.TrackingPlan }
+
+func (p fixedPlanProvider) GetTrackingPlan(context.Context) (*plan.TrackingPlan, error) {
+	return p.plan, nil
+}
+
+// --strict fails a run that skips events, and only one that does: the Go
+// generator also warns about enum values it leaves out, which never fails it.
+func TestRudderTyper_GenerateStrict(t *testing.T) {
+	var (
+		kept = plan.EventRule{
+			Event:   plan.Event{EventType: plan.EventTypeTrack, Name: "Kept"},
+			Section: plan.IdentitySectionProperties,
+			Schema: plan.ObjectSchema{Properties: map[string]plan.PropertySchema{"kind": {Property: plan.Property{
+				Name:   "kind",
+				Types:  []plan.PropertyType{plan.PrimitiveTypeInteger},
+				Config: &plan.PropertyConfig{Enum: []any{"a", 1}},
+			}}}},
+		}
+		alias    = plan.EventRule{Event: plan.Event{EventType: "alias"}, Section: plan.IdentitySectionProperties}
+		identify = plan.EventRule{Event: plan.Event{EventType: plan.EventTypeIdentify}, Section: plan.IdentitySectionProperties}
+	)
+
+	tests := []struct {
+		name         string
+		rules        []plan.EventRule
+		strict       bool
+		wantErr      string
+		wantWarnings int
+	}{
+		{name: "strict with skipped events", rules: []plan.EventRule{kept, alias, identify}, strict: true, wantErr: "--strict: 2 event(s) skipped, no files written", wantWarnings: 3},
+		{name: "strict with only other warnings", rules: []plan.EventRule{kept}, strict: true, wantWarnings: 1},
+		{name: "skipped events without strict", rules: []plan.EventRule{kept, alias, identify}, wantWarnings: 3},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var warnings []core.Warning
+			warn := core.Warn
+			core.Warn = func(w core.Warning) { warnings = append(warnings, w) }
+			t.Cleanup(func() { core.Warn = warn })
+
+			var (
+				dir      = t.TempDir()
+				previous = filepath.Join(dir, "ruddertyper.go")
+			)
+			require.NoError(t, os.WriteFile(previous, []byte("previous"), 0o644))
+
+			err := NewRudderTyper(fixedPlanProvider{&plan.TrackingPlan{Name: "Plan", Rules: tt.rules}}).Generate(context.Background(), core.GenerateOptions{
+				Platform:   "go",
+				OutputPath: dir,
+				Strict:     tt.strict,
+			})
+
+			// Every warning is printed, whether or not the run fails.
+			assert.Len(t, warnings, tt.wantWarnings)
+			content, readErr := os.ReadFile(previous)
+			require.NoError(t, readErr)
+			if tt.wantErr != "" {
+				assert.EqualError(t, err, tt.wantErr)
+				assert.Equal(t, "previous", string(content), "a failed strict run must leave the previous output in place")
+				return
+			}
+			require.NoError(t, err)
+			assert.NotEqual(t, "previous", string(content))
+		})
+	}
+}

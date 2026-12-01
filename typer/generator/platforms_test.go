@@ -124,3 +124,33 @@ func TestRecursiveCustomTypesTerminate(t *testing.T) {
 		}
 	}
 }
+
+// Every generator warns once with FailsStrict set for each event it leaves
+// out, so a strict run can count them: alias everywhere, identify on
+// properties everywhere, and page where the SDK has no page call.
+func TestSkippedEventsFailStrict(t *testing.T) {
+	trackingPlan := &plan.TrackingPlan{Name: "Skips", Rules: []plan.EventRule{
+		{Event: plan.Event{EventType: plan.EventTypeTrack, Name: "Kept"}, Section: plan.IdentitySectionProperties},
+		{Event: plan.Event{EventType: "alias"}, Section: plan.IdentitySectionProperties},
+		{Event: plan.Event{EventType: plan.EventTypeIdentify}, Section: plan.IdentitySectionProperties},
+		{Event: plan.Event{EventType: plan.EventTypePage}, Section: plan.IdentitySectionProperties},
+	}}
+	wantSkipped := map[string]int{"go": 2, "typescript": 2, "kotlin": 3, "swift": 3}
+
+	for name, g := range platforms {
+		t.Run(name, func(t *testing.T) {
+			var warnings []core.Warning
+			warn := core.Warn
+			core.Warn = func(w core.Warning) { warnings = append(warnings, w) }
+			t.Cleanup(func() { core.Warn = warn })
+
+			_, err := g.Generate(trackingPlan, core.GenerateOptions{}, nil)
+			require.NoError(t, err)
+
+			assert.Len(t, warnings, wantSkipped[name])
+			for _, w := range warnings {
+				assert.True(t, w.FailsStrict, w.Message)
+			}
+		})
+	}
+}

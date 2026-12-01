@@ -635,12 +635,12 @@ func processEventRules(p *plan.TrackingPlan, ctx *TSContext, nr *core.NameRegist
 		rule := ruleMap[key]
 
 		if !isSupportedEventType(rule.Event.EventType) {
-			core.Warn(fmt.Sprintf("unsupported event type %q, skipping", rule.Event.EventType))
+			core.Warn(core.Warning{Message: fmt.Sprintf("unsupported event type %q, skipping", rule.Event.EventType), FailsStrict: true})
 			continue
 		}
 
 		if !validateEventSection(rule) {
-			core.Warn(fmt.Sprintf("invalid section %q for event type %q, skipping", rule.Section, rule.Event.EventType))
+			core.Warn(core.Warning{Message: fmt.Sprintf("invalid section %q for event type %q, skipping", rule.Section, rule.Event.EventType), FailsStrict: true})
 			continue
 		}
 

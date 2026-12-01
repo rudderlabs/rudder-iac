@@ -74,9 +74,21 @@ func (rt *RudderTyper) Generate(ctx context.Context, options core.GenerateOption
 
 	// Step 2: Generate platform-specific code
 	fmt.Printf("⚡ Generating %s code...\n", options.Platform)
+	skipped := 0
+	warn := core.Warn
+	core.Warn = func(w core.Warning) {
+		if w.FailsStrict {
+			skipped++
+		}
+		warn(w)
+	}
 	files, err := generator.Generate(trackingPlan, options, platformOptions)
+	core.Warn = warn
 	if err != nil {
 		return fmt.Errorf("generating code: %w", err)
+	}
+	if options.Strict && skipped > 0 {
+		return fmt.Errorf("--strict: %d event(s) skipped, no files written", skipped)
 	}
 	rudderTyperLog.Debug("generated files", "count", len(files))
 

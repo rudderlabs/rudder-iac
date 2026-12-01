@@ -23,7 +23,7 @@ import (
 func TestGenerateGoldens(t *testing.T) {
 	for _, golden := range testutils.Goldens {
 		t.Run(golden.Path, func(t *testing.T) {
-			warnings := captureWarnings(t)
+			warnings := captureWarnings(t, false)
 
 			files, err := (&golang.Generator{}).Generate(golden.Plan(), core.GenerateOptions{RudderCLIVersion: "1.0.0"}, golden.Options)
 			require.NoError(t, err)
@@ -44,7 +44,7 @@ func TestGenerateGoldens(t *testing.T) {
 func TestGenerateDeclaresOnlyTheSentinelsAsPackageVariables(t *testing.T) {
 	for _, golden := range testutils.Goldens {
 		t.Run(golden.Path, func(t *testing.T) {
-			captureWarnings(t)
+			captureWarnings(t, false)
 
 			files, err := (&golang.Generator{}).Generate(golden.Plan(), core.GenerateOptions{}, golden.Options)
 			require.NoError(t, err)
@@ -210,7 +210,7 @@ func TestGenerateQuickStart(t *testing.T) {
 
 // Fields at every level and enum custom types warn.
 func TestGenerateWarnsAboutEnumValuesLeftOut(t *testing.T) {
-	warnings := captureWarnings(t)
+	warnings := captureWarnings(t, false)
 	var (
 		config  = &plan.PropertyConfig{Enum: []any{"a", nil, 1.5, 1, 1.5}}
 		integer = []plan.PropertyType{plan.PrimitiveTypeInteger}
@@ -262,11 +262,16 @@ func TestGenerateReservesPayloadMethodNames(t *testing.T) {
 	assert.Equal(t, "type TrackSomeEventProperties struct {\n\tMarshalJSON1 *PropertyMarshalJSON // optional\n}", decl)
 }
 
-func captureWarnings(t *testing.T) *[]string {
+// captureWarnings records the messages of the warnings Generate prints. Each
+// must set FailsStrict as given: only a warning about a skipped event does.
+func captureWarnings(t *testing.T, failsStrict bool) *[]string {
 	t.Helper()
 	var warnings []string
 	original := core.Warn
-	core.Warn = func(msg string) { warnings = append(warnings, msg) }
+	core.Warn = func(w core.Warning) {
+		assert.Equal(t, failsStrict, w.FailsStrict, w.Message)
+		warnings = append(warnings, w.Message)
+	}
 	t.Cleanup(func() { core.Warn = original })
 	return &warnings
 }

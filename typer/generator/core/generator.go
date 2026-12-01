@@ -7,9 +7,18 @@ import (
 	"github.com/rudderlabs/rudder-iac/typer/plan"
 )
 
+// Warning is a non-fatal generation issue.
+type Warning struct {
+	Message string
+	// FailsStrict is set when the warning reports an event left out of the
+	// generated code, which fails a strict run. A strict run counts these
+	// warnings as the events it skipped, so each skipped event warns once.
+	FailsStrict bool
+}
+
 // Warn reports non-fatal generation issues. It is a hook so callers such as the CLI can
 // render warnings their own way without generators depending on a UI package.
-var Warn = func(msg string) { fmt.Fprintln(os.Stderr, "Warning:", msg) }
+var Warn = func(w Warning) { fmt.Fprintln(os.Stderr, "Warning:", w.Message) }
 
 // File represents a generated file
 type File struct {
@@ -35,5 +44,6 @@ type GenerateOptions struct {
 	RudderCLIVersion string
 	Platform         string
 	OutputPath       string
+	Strict           bool              // Fail without writing files when an event is skipped
 	PlatformOptions  map[string]string // Platform-specific options map (e.g., KotlinOptions)
 }
