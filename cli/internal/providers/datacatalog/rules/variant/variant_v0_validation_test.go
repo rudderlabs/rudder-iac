@@ -337,3 +337,18 @@ func TestCheckDuplicatePropertyRefsV0(t *testing.T) {
 		assert.Contains(t, results[1].Message, "duplicate property reference in tracking plan event rule")
 	})
 }
+
+func TestValidateDiscriminatorRequiredV0(t *testing.T) {
+	t.Parallel()
+
+	variants := localcatalog.Variants{{Discriminator: "#/properties/g/signup_method"}}
+	own := []string{"#/properties/g/signup_method"}
+
+	assert.Empty(t, ValidateDiscriminatorRequiredV0(variants, own, own, "/types/0"))
+
+	results := ValidateDiscriminatorRequiredV0(variants, own, nil, "/types/0")
+	require.Len(t, results, 1)
+	assert.Equal(t, "/types/0/variants/0/discriminator", results[0].Reference)
+
+	assert.Empty(t, ValidateDiscriminatorRequiredV0(variants, nil, nil, "/types/0"))
+}

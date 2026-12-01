@@ -153,3 +153,22 @@ func isAllowedDiscriminatorType(input string) bool {
 	}
 	return false
 }
+
+// ValidateDiscriminatorRequiredV0 is the V0 counterpart of ValidateDiscriminatorRequiredV1.
+func ValidateDiscriminatorRequiredV0(
+	variants localcatalog.Variants,
+	ownPropertyRefs []string,
+	requiredRefs []string,
+	basePath string,
+) []rules.ValidationResult {
+	var results []rules.ValidationResult
+	for i, vt := range variants {
+		if slices.Contains(ownPropertyRefs, vt.Discriminator) && !slices.Contains(requiredRefs, vt.Discriminator) {
+			results = append(results, rules.ValidationResult{
+				Reference: fmt.Sprintf("%s/variants/%d/discriminator", basePath, i),
+				Message:   "discriminator property must be marked required: true in the parent's properties",
+			})
+		}
+	}
+	return results
+}

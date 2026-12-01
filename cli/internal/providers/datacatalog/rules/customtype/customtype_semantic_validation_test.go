@@ -461,7 +461,7 @@ func TestCustomTypeSemanticValid_VariantDiscriminator(t *testing.T) {
 					Type:    "object",
 					Properties: []localcatalog.CustomTypeProperty{
 						{Ref: "#property:email"},
-						{Ref: "#property:signup_method"},
+						{Ref: "#property:signup_method", Required: true},
 					},
 					Variants: localcatalog.Variants{
 						{
@@ -498,7 +498,7 @@ func TestCustomTypeSemanticValid_VariantDiscriminator(t *testing.T) {
 					Type:    "object",
 					Properties: []localcatalog.CustomTypeProperty{
 						{Ref: "#property:email"},
-						{Ref: "#property:is_active"},
+						{Ref: "#property:is_active", Required: true},
 					},
 					Variants: localcatalog.Variants{
 						{
@@ -535,7 +535,7 @@ func TestCustomTypeSemanticValid_VariantDiscriminator(t *testing.T) {
 					Type:    "object",
 					Properties: []localcatalog.CustomTypeProperty{
 						{Ref: "#property:email"},
-						{Ref: "#property:address"},
+						{Ref: "#property:address", Required: true},
 					},
 					Variants: localcatalog.Variants{
 						{
@@ -580,7 +580,7 @@ func TestCustomTypeSemanticValid_VariantDiscriminator(t *testing.T) {
 					Type:    "object",
 					Properties: []localcatalog.CustomTypeProperty{
 						{Ref: "#property:email"},
-						{Ref: "#property:payment_method"},
+						{Ref: "#property:payment_method", Required: true},
 					},
 					Variants: localcatalog.Variants{
 						{
@@ -684,7 +684,7 @@ func TestCustomTypeSemanticValid_VariantDuplicateProperties(t *testing.T) {
 					Type:    "object",
 					Properties: []localcatalog.CustomTypeProperty{
 						{Ref: "#property:email"},
-						{Ref: "#property:method"},
+						{Ref: "#property:method", Required: true},
 					},
 					Variants: localcatalog.Variants{
 						{
@@ -738,7 +738,7 @@ func TestCustomTypeSemanticValid_VariantDuplicateProperties(t *testing.T) {
 					Type:    "object",
 					Properties: []localcatalog.CustomTypeProperty{
 						{Ref: "#property:email"},
-						{Ref: "#property:method"},
+						{Ref: "#property:method", Required: true},
 					},
 					Variants: localcatalog.Variants{
 						{

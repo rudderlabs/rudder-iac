@@ -226,7 +226,7 @@ func TestTrackingPlanSemanticValid_VariantDiscriminator(t *testing.T) {
 					Event:   &localcatalog.TPRuleEvent{Ref: "#event:signup"},
 					Properties: []*localcatalog.TPRuleProperty{
 						{Ref: "#property:email"},
-						{Ref: "#property:signup_method"},
+						{Ref: "#property:signup_method", Required: true},
 					},
 					Variants: localcatalog.Variants{
 						{
@@ -265,7 +265,7 @@ func TestTrackingPlanSemanticValid_VariantDiscriminator(t *testing.T) {
 					Event:   &localcatalog.TPRuleEvent{Ref: "#event:signup"},
 					Properties: []*localcatalog.TPRuleProperty{
 						{Ref: "#property:email"},
-						{Ref: "#property:level"},
+						{Ref: "#property:level", Required: true},
 					},
 					Variants: localcatalog.Variants{
 						{
@@ -304,7 +304,7 @@ func TestTrackingPlanSemanticValid_VariantDiscriminator(t *testing.T) {
 					Event:   &localcatalog.TPRuleEvent{Ref: "#event:signup"},
 					Properties: []*localcatalog.TPRuleProperty{
 						{Ref: "#property:email"},
-						{Ref: "#property:address"},
+						{Ref: "#property:address", Required: true},
 					},
 					Variants: localcatalog.Variants{
 						{
@@ -349,7 +349,7 @@ func TestTrackingPlanSemanticValid_VariantDiscriminator(t *testing.T) {
 					Event:   &localcatalog.TPRuleEvent{Ref: "#event:signup"},
 					Properties: []*localcatalog.TPRuleProperty{
 						{Ref: "#property:email"},
-						{Ref: "#property:payment_method"},
+						{Ref: "#property:payment_method", Required: true},
 					},
 					Variants: localcatalog.Variants{
 						{
@@ -933,7 +933,7 @@ func TestTrackingPlanSemanticValid_V1VariantDiscriminator(t *testing.T) {
 					Event:   "#event:signup",
 					Properties: []*localcatalog.TPRulePropertyV1{
 						{Property: "#property:email"},
-						{Property: "#property:signup_method"},
+						{Property: "#property:signup_method", Required: true},
 					},
 					Variants: localcatalog.VariantsV1{
 						{
@@ -974,7 +974,7 @@ func TestTrackingPlanSemanticValid_V1VariantDiscriminator(t *testing.T) {
 					Event:   "#event:signup",
 					Properties: []*localcatalog.TPRulePropertyV1{
 						{Property: "#property:email"},
-						{Property: "#property:address"},
+						{Property: "#property:address", Required: true},
 					},
 					Variants: localcatalog.VariantsV1{
 						{
@@ -1094,7 +1094,7 @@ func TestTrackingPlanSemanticValid_V1VariantDiscriminator(t *testing.T) {
 					Event:   "#event:signup",
 					Properties: []*localcatalog.TPRulePropertyV1{
 						{Property: "#property:email"},
-						{Property: "#property:payment_method"},
+						{Property: "#property:payment_method", Required: true},
 					},
 					Variants: localcatalog.VariantsV1{
 						{
@@ -1547,7 +1547,7 @@ func TestTrackingPlanSemanticValid_VariantDuplicatePropertiesV0(t *testing.T) {
 					Event:   &localcatalog.TPRuleEvent{Ref: "#event:signup"},
 					Properties: []*localcatalog.TPRuleProperty{
 						{Ref: "#property:email"},
-						{Ref: "#property:method"},
+						{Ref: "#property:method", Required: true},
 					},
 					Variants: localcatalog.Variants{
 						{
@@ -1777,7 +1777,7 @@ func TestTrackingPlanSemanticValid_VariantDuplicatePropertiesV1(t *testing.T) {
 					Event:   "#event:signup",
 					Properties: []*localcatalog.TPRulePropertyV1{
 						{Property: "#property:email"},
-						{Property: "#property:method"},
+						{Property: "#property:method", Required: true},
 					},
 					Variants: localcatalog.VariantsV1{
 						{

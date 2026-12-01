@@ -337,3 +337,27 @@ func TestCheckDuplicatePropertyRefsV1(t *testing.T) {
 		assert.Contains(t, results[1].Message, "duplicate property reference in tracking plan event rule")
 	})
 }
+
+func TestValidateDiscriminatorRequiredV1(t *testing.T) {
+	t.Parallel()
+
+	variants := localcatalog.VariantsV1{{Discriminator: "#property:signup_method"}}
+	own := []string{"#property:signup_method"}
+
+	t.Run("required discriminator passes", func(t *testing.T) {
+		t.Parallel()
+		assert.Empty(t, ValidateDiscriminatorRequiredV1(variants, own, own, "/rules/0"))
+	})
+
+	t.Run("optional discriminator fails", func(t *testing.T) {
+		t.Parallel()
+		results := ValidateDiscriminatorRequiredV1(variants, own, nil, "/rules/0")
+		require.Len(t, results, 1)
+		assert.Equal(t, "/rules/0/variants/0/discriminator", results[0].Reference)
+	})
+
+	t.Run("discriminator outside own properties is left to the ownership check", func(t *testing.T) {
+		t.Parallel()
+		assert.Empty(t, ValidateDiscriminatorRequiredV1(variants, nil, nil, "/rules/0"))
+	})
+}

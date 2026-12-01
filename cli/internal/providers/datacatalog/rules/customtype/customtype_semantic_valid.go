@@ -43,11 +43,18 @@ func validateCustomTypeVariants(spec localcatalog.CustomTypeSpec, graph *resourc
 	// Variant discriminator type + ownership checks (shared module)
 	for i, ct := range spec.Types {
 		ownRefs := make([]string, len(ct.Properties))
+		var requiredRefs []string
 		for j, prop := range ct.Properties {
 			ownRefs[j] = prop.Ref
+			if prop.Required {
+				requiredRefs = append(requiredRefs, prop.Ref)
+			}
 		}
 		results = append(results, variant.ValidateVariantSemanticV0(
 			ct.Variants, ownRefs, fmt.Sprintf("/types/%d", i), graph,
+		)...)
+		results = append(results, variant.ValidateDiscriminatorRequiredV0(
+			ct.Variants, ownRefs, requiredRefs, fmt.Sprintf("/types/%d", i),
 		)...)
 	}
 
@@ -59,8 +66,12 @@ func validateCustomTypeVariantsV1(spec localcatalog.CustomTypeSpecV1, graph *res
 
 	for i, ct := range spec.Types {
 		ownRefs := make([]string, len(ct.Properties))
+		var requiredRefs []string
 		for j, prop := range ct.Properties {
 			ownRefs[j] = prop.Property
+			if prop.Required {
+				requiredRefs = append(requiredRefs, prop.Property)
+			}
 		}
 
 		results = append(results, variant.ValidateVariantSemanticV1(
@@ -68,6 +79,9 @@ func validateCustomTypeVariantsV1(spec localcatalog.CustomTypeSpecV1, graph *res
 			ownRefs,
 			fmt.Sprintf("/types/%d", i),
 			graph,
+		)...)
+		results = append(results, variant.ValidateDiscriminatorRequiredV1(
+			ct.Variants, ownRefs, requiredRefs, fmt.Sprintf("/types/%d", i),
 		)...)
 	}
 

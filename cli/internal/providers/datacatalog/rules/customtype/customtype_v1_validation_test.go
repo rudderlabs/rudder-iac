@@ -194,7 +194,7 @@ func TestCustomTypeSemanticValid_V1(t *testing.T) {
 					Type:    "object",
 					Properties: []localcatalog.CustomTypePropertyV1{
 						{Property: "#property:email"},
-						{Property: "#property:signup_method"},
+						{Property: "#property:signup_method", Required: true},
 					},
 					Variants: localcatalog.VariantsV1{
 						{
@@ -516,7 +516,7 @@ func TestCustomTypeSemanticValid_V1_VariantDuplicateProperties(t *testing.T) {
 					Type:    "object",
 					Properties: []localcatalog.CustomTypePropertyV1{
 						{Property: "#property:email"},
-						{Property: "#property:method"},
+						{Property: "#property:method", Required: true},
 					},
 					Variants: localcatalog.VariantsV1{
 						{
@@ -574,7 +574,7 @@ func TestCustomTypeSemanticValid_V1_VariantDuplicateProperties(t *testing.T) {
 					Type:    "object",
 					Properties: []localcatalog.CustomTypePropertyV1{
 						{Property: "#property:email"},
-						{Property: "#property:method"},
+						{Property: "#property:method", Required: true},
 					},
 					Variants: localcatalog.VariantsV1{
 						{
