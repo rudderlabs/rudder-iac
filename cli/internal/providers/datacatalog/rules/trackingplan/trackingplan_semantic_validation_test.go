@@ -284,9 +284,10 @@ func TestTrackingPlanSemanticValid_VariantDiscriminator(t *testing.T) {
 		}
 
 		results := validateTrackingPlanSemantic(localcatalog.KindTrackingPlans, specs.SpecVersionV0_1, nil, spec, graph)
-		require.Len(t, results, 1)
-		assert.Equal(t, "/rules/0/variants/0/discriminator", results[0].Reference)
-		assert.Contains(t, results[0].Message, "must be marked required")
+		assert.Equal(t, []rules.ValidationResult{{
+			Reference: "/rules/0/variants/0/discriminator",
+			Message:   "discriminator property must be marked required: true in the parent's properties",
+		}}, results)
 	})
 
 	t.Run("valid discriminator type — integer", func(t *testing.T) {
@@ -1035,9 +1036,10 @@ func TestTrackingPlanSemanticValid_V1VariantDiscriminator(t *testing.T) {
 		}
 
 		results := validateTrackingPlanSemanticV1(localcatalog.KindTrackingPlansV1, specs.SpecVersionV1, nil, spec, graph)
-		require.Len(t, results, 1)
-		assert.Equal(t, "/rules/0/variants/0/discriminator", results[0].Reference)
-		assert.Contains(t, results[0].Message, "must be marked required")
+		assert.Equal(t, []rules.ValidationResult{{
+			Reference: "/rules/0/variants/0/discriminator",
+			Message:   "discriminator property must be marked required: true in the parent's properties",
+		}}, results)
 	})
 
 	t.Run("invalid discriminator type — object", func(t *testing.T) {

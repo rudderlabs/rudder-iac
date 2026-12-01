@@ -5,6 +5,7 @@ import (
 
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/datacatalog/localcatalog"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
+	"github.com/rudderlabs/rudder-iac/cli/internal/validation/rules"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -46,7 +47,7 @@ func TestValidateVariantDiscriminators_TypeCheck(t *testing.T) {
 			},
 		}
 
-		results := ValidateVariantSemanticV0(variants, []string{"#property:signup_method"}, "/types/0", graph)
+		results := ValidateVariantSemanticV0(variants, []string{"#property:signup_method"}, []string{"#property:signup_method"}, "/types/0", graph)
 		assert.Empty(t, results, "string type should be valid for discriminator")
 	})
 
@@ -66,7 +67,7 @@ func TestValidateVariantDiscriminators_TypeCheck(t *testing.T) {
 			},
 		}
 
-		results := ValidateVariantSemanticV0(variants, []string{"#property:level"}, "/types/0", graph)
+		results := ValidateVariantSemanticV0(variants, []string{"#property:level"}, []string{"#property:level"}, "/types/0", graph)
 		assert.Empty(t, results, "integer type should be valid for discriminator")
 	})
 
@@ -86,7 +87,7 @@ func TestValidateVariantDiscriminators_TypeCheck(t *testing.T) {
 			},
 		}
 
-		results := ValidateVariantSemanticV0(variants, []string{"#property:is_active"}, "/types/0", graph)
+		results := ValidateVariantSemanticV0(variants, []string{"#property:is_active"}, []string{"#property:is_active"}, "/types/0", graph)
 		assert.Empty(t, results, "boolean type should be valid for discriminator")
 	})
 
@@ -106,7 +107,7 @@ func TestValidateVariantDiscriminators_TypeCheck(t *testing.T) {
 			},
 		}
 
-		results := ValidateVariantSemanticV0(variants, []string{"#property:address"}, "/types/0", graph)
+		results := ValidateVariantSemanticV0(variants, []string{"#property:address"}, []string{"#property:address"}, "/types/0", graph)
 
 		require.Len(t, results, 1)
 		assert.Equal(t, "/types/0/variants/0/discriminator", results[0].Reference)
@@ -129,7 +130,7 @@ func TestValidateVariantDiscriminators_TypeCheck(t *testing.T) {
 			},
 		}
 
-		results := ValidateVariantSemanticV0(variants, []string{"#property:tags"}, "/types/0", graph)
+		results := ValidateVariantSemanticV0(variants, []string{"#property:tags"}, []string{"#property:tags"}, "/types/0", graph)
 
 		require.Len(t, results, 1)
 		assert.Contains(t, results[0].Message, "discriminator property type 'array' must contain one of: string, integer, boolean")
@@ -155,7 +156,7 @@ func TestValidateVariantDiscriminators_TypeCheck(t *testing.T) {
 			},
 		}
 
-		results := ValidateVariantSemanticV0(variants, []string{"#property:payment_method"}, "/types/0", graph)
+		results := ValidateVariantSemanticV0(variants, []string{"#property:payment_method"}, []string{"#property:payment_method"}, "/types/0", graph)
 		assert.Empty(t, results, "custom type ref with valid underlying type should be allowed")
 	})
 
@@ -179,7 +180,7 @@ func TestValidateVariantDiscriminators_TypeCheck(t *testing.T) {
 			},
 		}
 
-		results := ValidateVariantSemanticV0(variants, []string{"#property:address_field"}, "/types/0", graph)
+		results := ValidateVariantSemanticV0(variants, []string{"#property:address_field"}, []string{"#property:address_field"}, "/types/0", graph)
 
 		require.Len(t, results, 1)
 		assert.Equal(t, "/types/0/variants/0/discriminator", results[0].Reference)
@@ -208,7 +209,7 @@ func TestValidateVariantDiscriminators_TypeCheck(t *testing.T) {
 			},
 		}
 
-		results := ValidateVariantSemanticV0(variants, []string{"#property:payment_method"}, "/types/0", graph)
+		results := ValidateVariantSemanticV0(variants, []string{"#property:payment_method"}, []string{"#property:payment_method"}, "/types/0", graph)
 		assert.Empty(t, results, "custom type not in graph should be skipped gracefully")
 	})
 
@@ -228,7 +229,7 @@ func TestValidateVariantDiscriminators_TypeCheck(t *testing.T) {
 		}
 
 		// Ownership error expected, but no type check error (ref resolution handled by ValidateReferences)
-		results := ValidateVariantSemanticV0(variants, []string{"#property:missing_prop"}, "/types/0", graph)
+		results := ValidateVariantSemanticV0(variants, []string{"#property:missing_prop"}, []string{"#property:missing_prop"}, "/types/0", graph)
 		assert.Empty(t, results, "missing ref should be skipped for type check — reported by ValidateReferences")
 	})
 }
@@ -253,7 +254,7 @@ func TestValidateVariantDiscriminators_Ownership(t *testing.T) {
 		}
 
 		ownRefs := []string{"#property:email", "#property:signup_method"}
-		results := ValidateVariantSemanticV0(variants, ownRefs, "/types/0", graph)
+		results := ValidateVariantSemanticV0(variants, ownRefs, ownRefs, "/types/0", graph)
 		assert.Empty(t, results, "discriminator found in own properties — no error")
 	})
 
@@ -275,7 +276,7 @@ func TestValidateVariantDiscriminators_Ownership(t *testing.T) {
 
 		// ownRefs does NOT contain signup_method
 		ownRefs := []string{"#property:email", "#property:phone"}
-		results := ValidateVariantSemanticV0(variants, ownRefs, "/types/0", graph)
+		results := ValidateVariantSemanticV0(variants, ownRefs, ownRefs, "/types/0", graph)
 
 		require.Len(t, results, 1)
 		assert.Equal(t, "/types/0/variants/0/discriminator", results[0].Reference)
@@ -298,7 +299,7 @@ func TestValidateVariantDiscriminators_Ownership(t *testing.T) {
 			},
 		}
 
-		results := ValidateVariantSemanticV0(variants, nil, "/types/0", graph)
+		results := ValidateVariantSemanticV0(variants, nil, nil, "/types/0", graph)
 
 		require.Len(t, results, 1)
 		assert.Contains(t, results[0].Message, "must reference a property defined in the parent's own properties")
@@ -338,17 +339,41 @@ func TestCheckDuplicatePropertyRefsV0(t *testing.T) {
 	})
 }
 
-func TestValidateDiscriminatorRequiredV0(t *testing.T) {
+func TestValidateVariantSemanticV0_DiscriminatorRequired(t *testing.T) {
 	t.Parallel()
 
-	variants := localcatalog.Variants{{Discriminator: "#/properties/g/signup_method"}}
-	own := []string{"#/properties/g/signup_method"}
+	const discriminator = "#property:signup_method"
+	variants := localcatalog.Variants{{Type: "discriminator", Discriminator: discriminator}}
+	newGraph := func() *resources.Graph {
+		graph := resources.NewGraph()
+		graph.AddResource(propertyResourceWithType("signup_method", "Signup Method", "string"))
+		return graph
+	}
 
-	assert.Empty(t, ValidateDiscriminatorRequiredV0(variants, own, own, "/types/0"))
+	t.Run("required discriminator passes", func(t *testing.T) {
+		t.Parallel()
 
-	results := ValidateDiscriminatorRequiredV0(variants, own, nil, "/types/0")
-	require.Len(t, results, 1)
-	assert.Equal(t, "/types/0/variants/0/discriminator", results[0].Reference)
+		results := ValidateVariantSemanticV0(variants, []string{discriminator}, []string{discriminator}, "/rules/0", newGraph())
+		assert.Empty(t, results)
+	})
 
-	assert.Empty(t, ValidateDiscriminatorRequiredV0(variants, nil, nil, "/types/0"))
+	t.Run("optional discriminator fails", func(t *testing.T) {
+		t.Parallel()
+
+		results := ValidateVariantSemanticV0(variants, []string{discriminator}, nil, "/rules/0", newGraph())
+		assert.Equal(t, []rules.ValidationResult{{
+			Reference: "/rules/0/variants/0/discriminator",
+			Message:   "discriminator property must be marked required: true in the parent's properties",
+		}}, results)
+	})
+
+	t.Run("discriminator outside own properties reports only the ownership error", func(t *testing.T) {
+		t.Parallel()
+
+		results := ValidateVariantSemanticV0(variants, nil, nil, "/rules/0", newGraph())
+		assert.Equal(t, []rules.ValidationResult{{
+			Reference: "/rules/0/variants/0/discriminator",
+			Message:   "discriminator must reference a property defined in the parent's own properties",
+		}}, results)
+	})
 }

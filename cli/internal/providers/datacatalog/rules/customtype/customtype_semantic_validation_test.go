@@ -7,6 +7,7 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/provider/rules/funcs"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/datacatalog/localcatalog"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
+	"github.com/rudderlabs/rudder-iac/cli/internal/validation/rules"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -517,9 +518,10 @@ func TestCustomTypeSemanticValid_VariantDiscriminator(t *testing.T) {
 		}
 
 		results := validateCustomTypeSemantic(localcatalog.KindCustomTypes, specs.SpecVersionV0_1, nil, spec, graph)
-		require.Len(t, results, 1)
-		assert.Equal(t, "/types/0/variants/0/discriminator", results[0].Reference)
-		assert.Contains(t, results[0].Message, "must be marked required")
+		assert.Equal(t, []rules.ValidationResult{{
+			Reference: "/types/0/variants/0/discriminator",
+			Message:   "discriminator property must be marked required: true in the parent's properties",
+		}}, results)
 	})
 
 	t.Run("valid discriminator type — boolean", func(t *testing.T) {

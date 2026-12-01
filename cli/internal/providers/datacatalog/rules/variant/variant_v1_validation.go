@@ -13,9 +13,11 @@ import (
 //  1. Discriminator type validity — must be string, integer, or boolean.
 //  2. Discriminator ownership — must reference a property in the parent's own properties.
 //  3. Duplicate property refs — within each case and default property list.
+//  4. Discriminator required — the property must be marked required in the parent.
 func ValidateVariantSemanticV1(
 	variants localcatalog.VariantsV1,
 	ownPropertyRefs []string,
+	requiredPropertyRefs []string,
 	basePath string,
 	graph *resources.Graph,
 ) []rules.ValidationResult {
@@ -28,6 +30,13 @@ func ValidateVariantSemanticV1(
 			results = append(results, rules.ValidationResult{
 				Reference: discriminatorPath,
 				Message:   "discriminator must reference a property defined in the parent's own properties",
+			})
+		} else if !slices.Contains(requiredPropertyRefs, vt.Discriminator) {
+			// A missing discriminator makes every case and the default fail their
+			// condition, so the variant would silently check nothing.
+			results = append(results, rules.ValidationResult{
+				Reference: discriminatorPath,
+				Message:   "discriminator property must be marked required: true in the parent's properties",
 			})
 		}
 
@@ -69,29 +78,6 @@ func checkDuplicatePropertyRefsV1(props []localcatalog.PropertyReferenceV1, pare
 			results = append(results, rules.ValidationResult{
 				Reference: fmt.Sprintf("%s/%d/property", parentRef, i),
 				Message:   "duplicate property reference in tracking plan event rule",
-			})
-		}
-	}
-	return results
-}
-
-// ValidateDiscriminatorRequiredV1 reports a discriminator whose property is declared
-// in the parent's own properties without required: true. A missing discriminator makes
-// every case and the default fail at runtime, so the variant is silently skipped.
-// requiredRefs holds the property refs the parent marks as required.
-func ValidateDiscriminatorRequiredV1(
-	variants localcatalog.VariantsV1,
-	ownPropertyRefs []string,
-	requiredRefs []string,
-	basePath string,
-) []rules.ValidationResult {
-	var results []rules.ValidationResult
-	for i, vt := range variants {
-		// A discriminator outside the parent's own properties is already reported by the ownership check.
-		if slices.Contains(ownPropertyRefs, vt.Discriminator) && !slices.Contains(requiredRefs, vt.Discriminator) {
-			results = append(results, rules.ValidationResult{
-				Reference: fmt.Sprintf("%s/variants/%d/discriminator", basePath, i),
-				Message:   "discriminator property must be marked required: true in the parent's properties",
 			})
 		}
 	}

@@ -90,10 +90,7 @@ func validateTrackingPlanVariantsV1(spec localcatalog.TrackingPlanV1, graph *res
 			}
 		}
 		results = append(results, variant.ValidateVariantSemanticV1(
-			rule.Variants, ownRefs, ruleRef, graph,
-		)...)
-		results = append(results, variant.ValidateDiscriminatorRequiredV1(
-			rule.Variants, ownRefs, requiredRefs, ruleRef,
+			rule.Variants, ownRefs, requiredRefs, ruleRef, graph,
 		)...)
 	}
 	return results

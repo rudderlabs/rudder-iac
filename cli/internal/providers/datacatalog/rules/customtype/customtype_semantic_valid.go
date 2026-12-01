@@ -51,10 +51,7 @@ func validateCustomTypeVariants(spec localcatalog.CustomTypeSpec, graph *resourc
 			}
 		}
 		results = append(results, variant.ValidateVariantSemanticV0(
-			ct.Variants, ownRefs, fmt.Sprintf("/types/%d", i), graph,
-		)...)
-		results = append(results, variant.ValidateDiscriminatorRequiredV0(
-			ct.Variants, ownRefs, requiredRefs, fmt.Sprintf("/types/%d", i),
+			ct.Variants, ownRefs, requiredRefs, fmt.Sprintf("/types/%d", i), graph,
 		)...)
 	}
 
@@ -77,11 +74,9 @@ func validateCustomTypeVariantsV1(spec localcatalog.CustomTypeSpecV1, graph *res
 		results = append(results, variant.ValidateVariantSemanticV1(
 			ct.Variants,
 			ownRefs,
+			requiredRefs,
 			fmt.Sprintf("/types/%d", i),
 			graph,
-		)...)
-		results = append(results, variant.ValidateDiscriminatorRequiredV1(
-			ct.Variants, ownRefs, requiredRefs, fmt.Sprintf("/types/%d", i),
 		)...)
 	}
 
