@@ -19,15 +19,23 @@ var validDiscriminatorTypes = []string{"string", "integer", "boolean"}
 //  1. Discriminator type validity — must be string, integer, or boolean.
 //  2. Discriminator ownership — must reference a property in the parent's own properties.
 //  3. Duplicate property refs — within each case and default property list.
+//  4. Cross-variant checks when a parent has several variants.
 func ValidateVariantSemanticV0(
 	variants localcatalog.Variants,
 	ownPropertyRefs []string,
 	basePath string,
 	graph *resources.Graph,
 ) []rules.ValidationResult {
-	var results []rules.ValidationResult
+	var (
+		results []rules.ValidationResult
+		shapes  = make([]variantShape, 0, len(variants))
+	)
 
 	for i, vt := range variants {
+		shape := variantShape{
+			discriminator:        vt.Discriminator,
+			discriminatorPointer: fmt.Sprintf("%s/variants/%d/discriminator", basePath, i),
+		}
 		discriminatorPath := fmt.Sprintf("%s/variants/%d/discriminator", basePath, i)
 
 		if !slices.Contains(ownPropertyRefs, vt.Discriminator) {
@@ -46,6 +54,13 @@ func ValidateVariantSemanticV0(
 			)...)
 
 		for c, vCase := range vt.Cases {
+			for p, prop := range vCase.Properties {
+				shape.refs = append(shape.refs, variantRef{
+					ref:      prop.Ref,
+					required: prop.Required,
+					pointer:  fmt.Sprintf("%s/variants/%d/cases/%d/properties/%d/$ref", basePath, i, c, p),
+				})
+			}
 			caseRef := fmt.Sprintf("%s/variants/%d/cases/%d/properties", basePath, i, c)
 			results = append(
 				results,
@@ -56,9 +71,18 @@ func ValidateVariantSemanticV0(
 		results = append(
 			results,
 			checkDuplicatePropertyRefsV0(vt.Default, defaultRef)...)
+
+		for p, prop := range vt.Default {
+			shape.refs = append(shape.refs, variantRef{
+				ref:      prop.Ref,
+				required: prop.Required,
+				pointer:  fmt.Sprintf("%s/%d/$ref", defaultRef, p),
+			})
+		}
+		shapes = append(shapes, shape)
 	}
 
-	return results
+	return append(results, validateCrossVariant(shapes, graph)...)
 }
 
 // validateDiscriminatorType looks up the discriminator property in the graph

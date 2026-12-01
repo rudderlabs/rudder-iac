@@ -81,7 +81,7 @@ type TPRule struct {
 	Event      *TPRuleEvent      `json:"event,omitempty"`
 	Properties []*TPRuleProperty `json:"properties,omitempty" validate:"omitempty,dive"`
 	Includes   *TPRuleIncludes   `json:"includes,omitempty"`
-	Variants   Variants          `json:"variants,omitempty" validate:"omitempty,max=1,dive"`
+	Variants   Variants          `json:"variants,omitempty" validate:"omitempty,dive"`
 }
 
 type TPRuleEvent struct {
@@ -346,7 +346,7 @@ type TPRuleV1 struct {
 	AdditionalProperties bool                `json:"additional_properties,omitempty"`
 	Properties           []*TPRulePropertyV1 `json:"properties,omitempty" validate:"omitempty,dive"`
 	Includes             *TPRuleIncludes     `json:"includes,omitempty"`
-	Variants             VariantsV1          `json:"variants,omitempty" validate:"omitempty,max=1,dive"`
+	Variants             VariantsV1          `json:"variants,omitempty" validate:"omitempty,dive"`
 }
 
 // TPRulePropertyV1 represents the V1 spec format for tracking plan rule properties

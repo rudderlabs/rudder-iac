@@ -378,7 +378,7 @@ func TestCustomTypeSpecSyntaxValidRule_VariantReferencePaths(t *testing.T) {
 		assert.Empty(t, results, "Valid variant should produce no errors")
 	})
 
-	t.Run("more than one variant is invalid", func(t *testing.T) {
+	t.Run("more than one variant is accepted by the spec validator", func(t *testing.T) {
 		validVariant := localcatalog.Variant{
 			Type:          "discriminator",
 			Discriminator: "#/properties/address-props/country",
@@ -405,9 +405,7 @@ func TestCustomTypeSpecSyntaxValidRule_VariantReferencePaths(t *testing.T) {
 		}
 
 		results := validateCustomTypeSpec(localcatalog.KindCustomTypes, specs.SpecVersionV0_1, map[string]any{}, spec)
-		assert.NotEmpty(t, results)
-		assert.Contains(t, extractRefs(results), "/types/0/variants")
-		assert.Contains(t, extractMsgs(results), "'variants' length must be less than or equal to 1")
+		assert.Empty(t, results)
 	})
 
 	t.Run("invalid variant generates correct reference paths", func(t *testing.T) {

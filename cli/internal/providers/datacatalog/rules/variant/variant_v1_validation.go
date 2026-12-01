@@ -13,15 +13,23 @@ import (
 //  1. Discriminator type validity — must be string, integer, or boolean.
 //  2. Discriminator ownership — must reference a property in the parent's own properties.
 //  3. Duplicate property refs — within each case and default property list.
+//  4. Cross-variant checks when a parent has several variants.
 func ValidateVariantSemanticV1(
 	variants localcatalog.VariantsV1,
 	ownPropertyRefs []string,
 	basePath string,
 	graph *resources.Graph,
 ) []rules.ValidationResult {
-	var results []rules.ValidationResult
+	var (
+		results []rules.ValidationResult
+		shapes  = make([]variantShape, 0, len(variants))
+	)
 
 	for i, vt := range variants {
+		shape := variantShape{
+			discriminator:        vt.Discriminator,
+			discriminatorPointer: fmt.Sprintf("%s/variants/%d/discriminator", basePath, i),
+		}
 		discriminatorPath := fmt.Sprintf("%s/variants/%d/discriminator", basePath, i)
 
 		if !slices.Contains(ownPropertyRefs, vt.Discriminator) {
@@ -40,6 +48,13 @@ func ValidateVariantSemanticV1(
 			)...)
 
 		for c, vCase := range vt.Cases {
+			for p, prop := range vCase.Properties {
+				shape.refs = append(shape.refs, variantRef{
+					ref:      prop.Property,
+					required: prop.Required,
+					pointer:  fmt.Sprintf("%s/variants/%d/cases/%d/properties/%d/property", basePath, i, c, p),
+				})
+			}
 			caseRef := fmt.Sprintf("%s/variants/%d/cases/%d/properties", basePath, i, c)
 			results = append(
 				results,
@@ -50,9 +65,18 @@ func ValidateVariantSemanticV1(
 		results = append(
 			results,
 			checkDuplicatePropertyRefsV1(vt.Default.Properties, defaultRef)...)
+
+		for p, prop := range vt.Default.Properties {
+			shape.refs = append(shape.refs, variantRef{
+				ref:      prop.Property,
+				required: prop.Required,
+				pointer:  fmt.Sprintf("%s/%d/property", defaultRef, p),
+			})
+		}
+		shapes = append(shapes, shape)
 	}
 
-	return results
+	return append(results, validateCrossVariant(shapes, graph)...)
 }
 
 // checkDuplicatePropertyRefsV1 dedupes a flat list of V1 variant property refs
