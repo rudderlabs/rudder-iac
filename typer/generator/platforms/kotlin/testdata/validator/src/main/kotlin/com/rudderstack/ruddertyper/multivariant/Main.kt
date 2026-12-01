@@ -354,6 +354,102 @@ fun List<TrackCheckoutStartedPropertiesPlanTier>.rudderSerialize(): JsonArray = 
 @JvmName("rudderSerializeListList_TrackCheckoutStartedPropertiesPlanTier")
 fun List<List<TrackCheckoutStartedPropertiesPlanTier>>.rudderSerialize(): JsonArray = JsonArray(this.map { it.rudderSerialize() })
 
+sealed class TrackDeviceRegisteredPropertiesDeviceType {
+    /** Type of device */
+    abstract val deviceType: com.rudderstack.ruddertyper.multivariant.PropertyDeviceType
+    abstract val _jsonElement: JsonObject
+
+    /** Mobile device */
+    data class CaseMobile(
+        /** Operating system version */
+        val osVersion: com.rudderstack.ruddertyper.multivariant.PropertyOsVersion
+    ) : TrackDeviceRegisteredPropertiesDeviceType() {
+        /** Type of device */
+        override val deviceType: com.rudderstack.ruddertyper.multivariant.PropertyDeviceType = com.rudderstack.ruddertyper.multivariant.PropertyDeviceType.MOBILE
+        override val _jsonElement: JsonObject = buildJsonObject {
+            put("os_version", osVersion.rudderSerialize())
+            put("device_type", deviceType.rudderSerialize())
+        }
+    }
+
+    /** Desktop device */
+    class CaseDesktop() : TrackDeviceRegisteredPropertiesDeviceType() {
+        /** Type of device */
+        override val deviceType: com.rudderstack.ruddertyper.multivariant.PropertyDeviceType = com.rudderstack.ruddertyper.multivariant.PropertyDeviceType.DESKTOP
+        override val _jsonElement: JsonObject = buildJsonObject {
+            put("device_type", deviceType.rudderSerialize())
+        }
+    }
+
+    /** Default case */
+    data class Default(
+        /** Type of device */
+        override val deviceType: com.rudderstack.ruddertyper.multivariant.PropertyDeviceType
+    ) : TrackDeviceRegisteredPropertiesDeviceType() {
+        override val _jsonElement: JsonObject = buildJsonObject {
+            put("device_type", deviceType.rudderSerialize())
+        }
+    }
+}
+
+fun TrackDeviceRegisteredPropertiesDeviceType.rudderSerialize(): JsonObject = this._jsonElement
+@JvmName("rudderSerializeList_TrackDeviceRegisteredPropertiesDeviceType")
+fun List<TrackDeviceRegisteredPropertiesDeviceType>.rudderSerialize(): JsonArray = JsonArray(this.map { it.rudderSerialize() })
+@JvmName("rudderSerializeListList_TrackDeviceRegisteredPropertiesDeviceType")
+fun List<List<TrackDeviceRegisteredPropertiesDeviceType>>.rudderSerialize(): JsonArray = JsonArray(this.map { it.rudderSerialize() })
+
+sealed class TrackDeviceRegisteredPropertiesPlanTier {
+    /** Subscription tier */
+    abstract val planTier: com.rudderstack.ruddertyper.multivariant.PropertyPlanTier
+    abstract val _jsonElement: JsonObject
+
+    /** Paid tier */
+    data class CasePro(
+        /** Operating system version */
+        val osVersion: com.rudderstack.ruddertyper.multivariant.PropertyOsVersion? = null,
+
+        /** Licensed seats */
+        val seats: com.rudderstack.ruddertyper.multivariant.PropertySeats
+    ) : TrackDeviceRegisteredPropertiesPlanTier() {
+        /** Subscription tier */
+        override val planTier: com.rudderstack.ruddertyper.multivariant.PropertyPlanTier = com.rudderstack.ruddertyper.multivariant.PropertyPlanTier.PRO
+        override val _jsonElement: JsonObject = buildJsonObject {
+            osVersion?.let { put("os_version", it.rudderSerialize()) }
+            put("seats", seats.rudderSerialize())
+            put("plan_tier", planTier.rudderSerialize())
+        }
+    }
+
+    /** Free tier */
+    class CaseFree() : TrackDeviceRegisteredPropertiesPlanTier() {
+        /** Subscription tier */
+        override val planTier: com.rudderstack.ruddertyper.multivariant.PropertyPlanTier = com.rudderstack.ruddertyper.multivariant.PropertyPlanTier.FREE
+        override val _jsonElement: JsonObject = buildJsonObject {
+            put("plan_tier", planTier.rudderSerialize())
+        }
+    }
+
+    /** Default case */
+    data class Default(
+        /** Operating system version */
+        val osVersion: com.rudderstack.ruddertyper.multivariant.PropertyOsVersion,
+
+        /** Subscription tier */
+        override val planTier: com.rudderstack.ruddertyper.multivariant.PropertyPlanTier
+    ) : TrackDeviceRegisteredPropertiesPlanTier() {
+        override val _jsonElement: JsonObject = buildJsonObject {
+            put("os_version", osVersion.rudderSerialize())
+            put("plan_tier", planTier.rudderSerialize())
+        }
+    }
+}
+
+fun TrackDeviceRegisteredPropertiesPlanTier.rudderSerialize(): JsonObject = this._jsonElement
+@JvmName("rudderSerializeList_TrackDeviceRegisteredPropertiesPlanTier")
+fun List<TrackDeviceRegisteredPropertiesPlanTier>.rudderSerialize(): JsonArray = JsonArray(this.map { it.rudderSerialize() })
+@JvmName("rudderSerializeListList_TrackDeviceRegisteredPropertiesPlanTier")
+fun List<List<TrackDeviceRegisteredPropertiesPlanTier>>.rudderSerialize(): JsonArray = JsonArray(this.map { it.rudderSerialize() })
+
 sealed class TrackSubscriptionChangedPropertiesDeviceType {
     /** Type of device */
     abstract val deviceType: com.rudderstack.ruddertyper.multivariant.PropertyDeviceType
@@ -500,6 +596,31 @@ fun List<TrackCheckoutStartedProperties>.rudderSerialize(): JsonArray = JsonArra
 @JvmName("rudderSerializeListList_TrackCheckoutStartedProperties")
 fun List<List<TrackCheckoutStartedProperties>>.rudderSerialize(): JsonArray = JsonArray(this.map { it.rudderSerialize() })
 
+/** Two variants share the os_version property. Several variants list "os_version". Each variant keeps its own field, and the serialized properties take the value of the later variant when both set it; a missing value never overwrites a present one. */
+data class TrackDeviceRegisteredProperties(
+    /** ID of the user */
+    val userId: com.rudderstack.ruddertyper.multivariant.PropertyUserId,
+
+    /** Type of device */
+    val deviceType: com.rudderstack.ruddertyper.multivariant.TrackDeviceRegisteredPropertiesDeviceType,
+
+    /** Subscription tier */
+    val planTier: com.rudderstack.ruddertyper.multivariant.TrackDeviceRegisteredPropertiesPlanTier
+)
+fun TrackDeviceRegisteredProperties.rudderSerialize(): JsonObject = buildJsonObject {
+    put("user_id", userId.rudderSerialize())
+    for ((key, value) in deviceType.rudderSerialize()) {
+        put(key, value)
+    }
+    for ((key, value) in planTier.rudderSerialize()) {
+        put(key, value)
+    }
+}
+@JvmName("rudderSerializeList_TrackDeviceRegisteredProperties")
+fun List<TrackDeviceRegisteredProperties>.rudderSerialize(): JsonArray = JsonArray(this.map { it.rudderSerialize() })
+@JvmName("rudderSerializeListList_TrackDeviceRegisteredProperties")
+fun List<List<TrackDeviceRegisteredProperties>>.rudderSerialize(): JsonArray = JsonArray(this.map { it.rudderSerialize() })
+
 /** Variants are the only properties */
 data class TrackSubscriptionChangedProperties(
     /** Type of device */
@@ -595,6 +716,27 @@ class RudderAnalytics(private val analytics: Analytics) {
         var mergedOptions = mergeRudderContext(options, context)
         analytics.track(
             name = "Checkout Started",
+            properties = properties.rudderSerialize(),
+            options = mergedOptions
+        )
+    }
+
+    /**
+     * Two variants share the os_version property
+     *
+     * Event:
+     *   Name: "Device Registered"
+     *   Identity Section: "properties"
+     *
+     * @param properties The properties to include with this event
+     * @param options Optional RudderStack options for this event
+     *
+     * @see com.rudderstack.sdk.kotlin.core.Analytics.track
+     */
+    fun trackDeviceRegistered(properties: TrackDeviceRegisteredProperties, options: RudderOption? = null) {
+        var mergedOptions = mergeRudderContext(options, context)
+        analytics.track(
+            name = "Device Registered",
             properties = properties.rudderSerialize(),
             options = mergedOptions
         )

@@ -128,7 +128,7 @@ func addVariantTypes(
 	for _, key := range baseKeys {
 		ownBase.Properties[key] = baseSchema.Properties[key]
 	}
-	wrapper, err := createDataClass(name, comment, ownBase, nameRegistry, ctx.PackageName)
+	wrapper, err := createDataClass(name, core.WithSharedKeysNote(comment, variants), ownBase, nameRegistry, ctx.PackageName)
 	if err != nil {
 		return err
 	}

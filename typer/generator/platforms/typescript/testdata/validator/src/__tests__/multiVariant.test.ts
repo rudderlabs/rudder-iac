@@ -105,6 +105,60 @@ describe("RudderTyper.track — events with several variants", () => {
     });
   });
 
+  // Both variants of "Device Registered" list osVersion. The caller sets it once;
+  // the event type is the intersection of one case from each variant, so the
+  // property is required when either selected case requires it.
+  it("takes a property shared by two variants once", async () => {
+    typer.trackDeviceRegistered({
+      userId: "u4",
+      deviceType: "mobile",
+      osVersion: "18.2",
+      planTier: "pro",
+      seats: 5,
+    });
+
+    const [event] = await interceptor.waitForEvents(1);
+
+    expect(event.event).toBe("Device Registered");
+    expect(event.properties).toEqual({
+      user_id: "u4",
+      device_type: "mobile",
+      os_version: "18.2",
+      plan_tier: "pro",
+      seats: 5,
+    });
+  });
+
+  it("leaves a shared property out when no selected case requires it", async () => {
+    typer.trackDeviceRegistered({ userId: "u5", deviceType: "desktop", planTier: "pro", seats: 1 });
+
+    const [event] = await interceptor.waitForEvents(1);
+
+    expect(event.properties).toEqual({
+      user_id: "u5",
+      device_type: "desktop",
+      plan_tier: "pro",
+      seats: 1,
+    });
+  });
+
+  it("rejects a missing shared property when either selected case requires it", () => {
+    const compileOnly = () => {
+      // The mobile case requires osVersion; the pro case only lists it.
+      // @ts-expect-error osVersion is required by the mobile case
+      typer.trackDeviceRegistered({ userId: "u", deviceType: "mobile", planTier: "pro", seats: 1 });
+      // The pro case lists osVersion as optional, but the plan default requires it.
+      // @ts-expect-error osVersion is required by the plan default case
+      typer.trackDeviceRegistered({ userId: "u", deviceType: "desktop", planTier: "enterprise" });
+      // Given once, it satisfies both.
+      typer.trackDeviceRegistered({ userId: "u", deviceType: "mobile", osVersion: "1", planTier: "enterprise" });
+      // A wrong type for the shared property fails in both variants at once.
+      // @ts-expect-error osVersion is a string
+      typer.trackDeviceRegistered({ userId: "u", deviceType: "mobile", osVersion: 1, planTier: "free" });
+    };
+    expect(compileOnly).toBeTypeOf("function");
+  });
+
   it("rejects mismatched cases and missing fields at compile time", () => {
     const compileOnly = () => {
       // A field of the desktop case on the mobile case.

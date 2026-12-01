@@ -482,7 +482,7 @@ make typer-kotlin-validate
 - Pattern: `CustomType{Name}` or `Property{Name}`
 - Subclasses: `Case{MatchValue}`
 - Example: `CustomTypePageType.CaseSearch`, `CustomTypePageType.CaseProduct`
-- With several variants on one type, each variant gets its own sealed class named `{Type}{Discriminator}` (for example `TrackCheckoutStartedPropertiesDeviceType`), and `{Type}` becomes a data class with one field per variant. Two variants may not define the same property key; generation fails if they do.
+- With several variants on one type, each variant gets its own sealed class named `{Type}{Discriminator}` (for example `TrackCheckoutStartedPropertiesDeviceType`), and `{Type}` becomes a data class with one field per variant. Two variants may list the same property: each sealed class keeps its own field for it, so each case enforces its own requiredness, and the wrapper's `rudderSerialize()` puts the variants in order, so the later variant's value wins when both set the key and a null never overwrites a present value. Two variants may not list one key with different definitions, and a variant may not list a base property that is not a discriminator; generation fails in both cases.
 
 **Methods:**
 

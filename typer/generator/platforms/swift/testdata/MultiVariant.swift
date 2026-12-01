@@ -315,6 +315,166 @@ public enum TrackCheckoutStartedPropertiesPlanTier {
     }
 }
 
+public enum TrackDeviceRegisteredPropertiesDeviceType {
+    /// Mobile device
+    case caseMobile(CaseMobile)
+    /// Desktop device
+    case caseDesktop(CaseDesktop)
+    case other(Default)
+
+    /// Mobile device
+    public struct CaseMobile {
+        /// Type of device
+        public let deviceType: PropertyDeviceType = .mobile
+        /// Operating system version
+        public let osVersion: PropertyOsVersion
+        public init(osVersion: PropertyOsVersion) {
+            self.osVersion = osVersion
+        }
+
+        public func toProperties() -> [String: Any] {
+            let props: [String: Any] = [
+                "device_type": deviceType.rawValue,
+                "os_version": osVersion
+            ]
+            return props
+        }
+    }
+
+    /// Desktop device
+    public struct CaseDesktop {
+        /// Type of device
+        public let deviceType: PropertyDeviceType = .desktop
+        public init() {}
+
+        public func toProperties() -> [String: Any] {
+            let props: [String: Any] = [
+                "device_type": deviceType.rawValue
+            ]
+            return props
+        }
+    }
+
+    /// Default case for unmatched discriminator values
+    public struct Default {
+        /// Type of device
+        public let deviceType: PropertyDeviceType
+        public init(deviceType: PropertyDeviceType) {
+            self.deviceType = deviceType
+        }
+
+        public func toProperties() -> [String: Any] {
+            let props: [String: Any] = [
+                "device_type": deviceType.rawValue
+            ]
+            return props
+        }
+    }
+
+    public var discriminator: String {
+        switch self {
+        case .caseMobile: return "mobile"
+        case .caseDesktop: return "desktop"
+        case .other: return ""
+        }
+    }
+
+    public func toProperties() -> [String: Any] {
+        switch self {
+        case .caseMobile(let data): return data.toProperties()
+        case .caseDesktop(let data): return data.toProperties()
+        case .other(let data): return data.toProperties()
+        }
+    }
+}
+
+public enum TrackDeviceRegisteredPropertiesPlanTier {
+    /// Paid tier
+    case casePro(CasePro)
+    /// Free tier
+    case caseFree(CaseFree)
+    case other(Default)
+
+    /// Paid tier
+    public struct CasePro {
+        /// Operating system version
+        public let osVersion: PropertyOsVersion?
+        /// Subscription tier
+        public let planTier: PropertyPlanTier = .pro
+        /// Licensed seats
+        public let seats: PropertySeats
+        public init(
+            seats: PropertySeats,
+            osVersion: PropertyOsVersion? = nil
+        ) {
+            self.osVersion = osVersion
+            self.seats = seats
+        }
+
+        public func toProperties() -> [String: Any] {
+            var props: [String: Any] = [
+                "plan_tier": planTier.rawValue,
+                "seats": seats
+            ]
+            if let osVersion = osVersion { props["os_version"] = osVersion }
+            return props
+        }
+    }
+
+    /// Free tier
+    public struct CaseFree {
+        /// Subscription tier
+        public let planTier: PropertyPlanTier = .free
+        public init() {}
+
+        public func toProperties() -> [String: Any] {
+            let props: [String: Any] = [
+                "plan_tier": planTier.rawValue
+            ]
+            return props
+        }
+    }
+
+    /// Default case for unmatched discriminator values
+    public struct Default {
+        /// Operating system version
+        public let osVersion: PropertyOsVersion
+        /// Subscription tier
+        public let planTier: PropertyPlanTier
+        public init(
+            osVersion: PropertyOsVersion,
+            planTier: PropertyPlanTier
+        ) {
+            self.osVersion = osVersion
+            self.planTier = planTier
+        }
+
+        public func toProperties() -> [String: Any] {
+            let props: [String: Any] = [
+                "os_version": osVersion,
+                "plan_tier": planTier.rawValue
+            ]
+            return props
+        }
+    }
+
+    public var discriminator: String {
+        switch self {
+        case .casePro: return "pro"
+        case .caseFree: return "free"
+        case .other: return ""
+        }
+    }
+
+    public func toProperties() -> [String: Any] {
+        switch self {
+        case .casePro(let data): return data.toProperties()
+        case .caseFree(let data): return data.toProperties()
+        case .other(let data): return data.toProperties()
+        }
+    }
+}
+
 public enum TrackSubscriptionChangedPropertiesDeviceType {
     /// Mobile device
     case caseMobile(CaseMobile)
@@ -589,6 +749,34 @@ public struct TrackCheckoutStartedProperties {
     }
 }
 
+/// Two variants share the os_version property. Several variants list "os_version". Each variant keeps its own field, and the serialized properties take the value of the later variant when both set it; a missing value never overwrites a present one.
+public struct TrackDeviceRegisteredProperties {
+    /// ID of the user
+    public let userId: PropertyUserId
+    /// Type of device
+    public let deviceType: TrackDeviceRegisteredPropertiesDeviceType
+    /// Subscription tier
+    public let planTier: TrackDeviceRegisteredPropertiesPlanTier
+    public init(
+        userId: PropertyUserId,
+        deviceType: TrackDeviceRegisteredPropertiesDeviceType,
+        planTier: TrackDeviceRegisteredPropertiesPlanTier
+    ) {
+        self.userId = userId
+        self.deviceType = deviceType
+        self.planTier = planTier
+    }
+
+    public func toProperties() -> [String: Any] {
+        var props: [String: Any] = [
+            "user_id": userId
+        ]
+        props.merge(deviceType.toProperties()) { _, new in new }
+        props.merge(planTier.toProperties()) { _, new in new }
+        return props
+    }
+}
+
 /// Variants are the only properties
 public struct TrackSubscriptionChangedProperties {
     /// Type of device
@@ -646,6 +834,21 @@ public class RudderTyperAnalytics {
     ) {
         analytics.track(
             name: "Checkout Started",
+            properties: properties.toProperties(),
+            options: withRudderTyperContext(options: options)
+        )
+    }
+
+    /// Two variants share the os_version property
+    /// - Parameters:
+    ///   - properties: The properties to include with this event
+    ///   - options: Optional RudderOption for additional event configuration
+    public func trackDeviceRegistered(
+        properties: TrackDeviceRegisteredProperties,
+        options: RudderOption? = nil
+    ) {
+        analytics.track(
+            name: "Device Registered",
             properties: properties.toProperties(),
             options: withRudderTyperContext(options: options)
         )

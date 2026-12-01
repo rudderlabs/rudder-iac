@@ -161,11 +161,32 @@ func TestGenerateMultiVariant(t *testing.T) {
 	}
 }
 
-func TestGenerateMultiVariantRejectsSharedProperty(t *testing.T) {
-	_, err := (&kotlin.Generator{}).Generate(testutils.GetMultiVariantSharedPropertyPlan(), core.GenerateOptions{
+func TestGenerateMultiVariantRejectsConflictingProperty(t *testing.T) {
+	_, err := (&kotlin.Generator{}).Generate(testutils.GetMultiVariantConflictingPropertyPlan(), core.GenerateOptions{
 		RudderCLIVersion: "1.0.0",
 	}, kotlin.KotlinOptions{})
 
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), `event "Checkout Started": property "os_version" is defined by variant "device_type" and variant "plan_tier"`)
+	assert.Contains(t, err.Error(), `event "Checkout Started": property "os_version" is defined by variant "device_type" and variant "plan_tier" with different types`)
+}
+
+func TestGenerateMultiVariantSharedProperty(t *testing.T) {
+	files, err := (&kotlin.Generator{}).Generate(testutils.GetMultiVariantPlan(), core.GenerateOptions{
+		RudderCLIVersion: "1.0.0",
+	}, kotlin.KotlinOptions{})
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+
+	content := files[0].Content
+
+	// Each variant's sealed class keeps its own field for the shared property.
+	assert.Contains(t, content, "data class CaseMobile(\n        /** Operating system version */\n        val osVersion: com.rudderstack.ruddertyper.PropertyOsVersion\n")
+	assert.Contains(t, content, "data class CasePro(\n        /** Operating system version */\n        val osVersion: com.rudderstack.ruddertyper.PropertyOsVersion? = null,")
+
+	// The wrapper has one field per variant, none for the shared property, and
+	// its KDoc states which variant wins.
+	assert.Contains(t, content, `Several variants list "os_version". Each variant keeps its own field, and the serialized properties take the value of the later variant when both set it`)
+	assert.Contains(t, content, "data class TrackDeviceRegisteredProperties(")
+	assert.Contains(t, content, "val deviceType: com.rudderstack.ruddertyper.TrackDeviceRegisteredPropertiesDeviceType,")
+	assert.Contains(t, content, "val planTier: com.rudderstack.ruddertyper.TrackDeviceRegisteredPropertiesPlanTier\n)")
 }

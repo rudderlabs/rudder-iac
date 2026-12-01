@@ -88,10 +88,12 @@ An event rule or custom type has a list of variants. Each variant is a discrimin
   - Kotlin: a sealed class `XDeviceType` and `XPlanTier`, plus a data class `X` with the base properties and one field per variant, named after the discriminator.
   - Swift: an enum `XDeviceType` and `XPlanTier`, plus a struct `X` with the base properties and one field per variant. Its `toProperties()` merges every enum's output.
   - The event method signature is the same as for any other event: one `properties` (or `traits`) argument of type `X`. A custom type with several variants is used the same way as a property type.
-- **Shared keys.** Because the variants are merged into one payload, a property key may belong to only one variant. If two variants, or a variant and the base schema (discriminators aside), define the same key, generation fails with an error naming the key and the variants (`core.CheckVariantKeys`).
+- **Shared properties.** Two variants may list the same property, as Rudder CLI and the control plane allow. The plan carries no property ID, so "the same property" means the same key with the same types, item types and enum config; the description and `required` flag may differ. `core.CheckVariantKeys` still fails generation, with an error naming the key and the variants, when two variants list one key with different definitions, when a variant lists another variant's discriminator, and when a variant lists a base property that is not a discriminator. The last rule is unchanged: base properties sit on the wrapper, so a variant copy would duplicate the field.
+  - TypeScript: each variant's case interfaces list the shared property with that case's requiredness. The event type is the intersection `A & B`, so the caller sets it once and the property is required when either selected case requires it.
+  - Kotlin and Swift: each variant keeps its own field for it, so each case enforces its own requiredness and the caller may set it in both. When both variants set a key, the serialized properties take the value of the later variant (the order of the rule's variants), and an absent value never overwrites a present one. The generated wrapper's doc comment says so (`core.WithSharedKeysNote`).
 - **Go.** The Go generator accepts one variant per rule only and is unchanged.
 - **Plan parsing.** `parseVariants` in `jsonschema.go` reads one variant per `allOf` entry and keeps their order.
-- **Fixture.** `GetMultiVariantPlan()` in `typer/plan/testutils/multi_variant_plan.go` holds the multi-variant rules and custom type. It is separate from the reference plan so the single-variant golden files do not change.
+- **Fixture.** `GetMultiVariantPlan()` in `typer/plan/testutils/multi_variant_plan.go` holds the multi-variant rules and custom type, including "Device Registered", whose two variants share `os_version`. It is separate from the reference plan so the single-variant golden files do not change.
 
 ## Core Models
 

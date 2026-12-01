@@ -193,6 +193,90 @@ export type CheckoutStarted = CheckoutStartedDeviceType & CheckoutStartedPlanTie
 
 
 /** Desktop device */
+export interface DeviceRegisteredDeviceTypeCaseDesktop {
+    /** Type of device */
+    deviceType: "desktop";
+    /** Subscription tier */
+    planTier: PropertyPlanTier;
+    /** ID of the user */
+    userId: string;
+}
+
+
+/** Mobile device */
+export interface DeviceRegisteredDeviceTypeCaseMobile {
+    /** Type of device */
+    deviceType: "mobile";
+    /** Operating system version */
+    osVersion: string;
+    /** Subscription tier */
+    planTier: PropertyPlanTier;
+    /** ID of the user */
+    userId: string;
+}
+
+
+/** Default case */
+export interface DeviceRegisteredDeviceTypeDefault {
+    /** Type of device */
+    deviceType: Exclude<PropertyDeviceType, "mobile" | "desktop">;
+    /** Subscription tier */
+    planTier: PropertyPlanTier;
+    /** ID of the user */
+    userId: string;
+}
+
+
+/** Free tier */
+export interface DeviceRegisteredPlanTierCaseFree {
+    /** Type of device */
+    deviceType: PropertyDeviceType;
+    /** Subscription tier */
+    planTier: "free";
+    /** ID of the user */
+    userId: string;
+}
+
+
+/** Paid tier */
+export interface DeviceRegisteredPlanTierCasePro {
+    /** Type of device */
+    deviceType: PropertyDeviceType;
+    /** Operating system version */
+    osVersion?: string;
+    /** Subscription tier */
+    planTier: "pro";
+    /** Licensed seats */
+    seats: number;
+    /** ID of the user */
+    userId: string;
+}
+
+
+/** Default case */
+export interface DeviceRegisteredPlanTierDefault {
+    /** Type of device */
+    deviceType: PropertyDeviceType;
+    /** Operating system version */
+    osVersion: string;
+    /** Subscription tier */
+    planTier: Exclude<PropertyPlanTier, "pro" | "free">;
+    /** ID of the user */
+    userId: string;
+}
+
+
+export type DeviceRegisteredDeviceType = DeviceRegisteredDeviceTypeCaseDesktop | DeviceRegisteredDeviceTypeCaseMobile | DeviceRegisteredDeviceTypeDefault;
+
+
+export type DeviceRegisteredPlanTier = DeviceRegisteredPlanTierCaseFree | DeviceRegisteredPlanTierCasePro | DeviceRegisteredPlanTierDefault;
+
+
+/** Two variants share the os_version property */
+export type DeviceRegistered = DeviceRegisteredDeviceType & DeviceRegisteredPlanTier;
+
+
+/** Desktop device */
 export interface SubscriptionChangedDeviceTypeCaseDesktop {
     /** Type of device */
     deviceType: "desktop";
@@ -325,6 +409,13 @@ const CheckoutStartedKeyMap: KeyMap = {
     userId: "user_id",
 };
 
+const DeviceRegisteredKeyMap: KeyMap = {
+    deviceType: "device_type",
+    osVersion: "os_version",
+    planTier: "plan_tier",
+    userId: "user_id",
+};
+
 const SubscriptionChangedKeyMap: KeyMap = {
     deviceType: "device_type",
     monitorCount: "monitor_count",
@@ -397,6 +488,26 @@ export class RudderTyper {
         this.analytics.track(
             "Checkout Started",
             applyKeyMap(props, CheckoutStartedKeyMap) as unknown as SDKApiObject,
+            this.withRudderTyperContext(options),
+            callback,
+        );
+    }
+
+    /**
+     * Two variants share the os_version property
+     *
+     * @param props - The properties to include with this event
+     * @param options - Optional ApiOptions for additional event configuration
+     * @param callback - Optional callback fired after the call is dispatched
+     */
+    public trackDeviceRegistered(
+        props: DeviceRegistered,
+        options?: ApiOptions,
+        callback?: ApiCallback,
+    ): void {
+        this.analytics.track(
+            "Device Registered",
+            applyKeyMap(props, DeviceRegisteredKeyMap) as unknown as SDKApiObject,
             this.withRudderTyperContext(options),
             callback,
         );

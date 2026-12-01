@@ -404,12 +404,48 @@ func TestBuildVariantTypes_SingleVariantKeepsParentName(t *testing.T) {
 	assert.Equal(t, "CheckoutCaseMobile | CheckoutDefault", group.UnionAlias.Type)
 }
 
-func TestBuildVariantTypes_RejectsSharedProperty(t *testing.T) {
+func interfaceByName(t *testing.T, group *TSVariantGroup, name string) TSInterface {
+	t.Helper()
+	for _, iface := range group.CaseInterfaces {
+		if iface.Name == name {
+			return iface
+		}
+	}
+	require.Failf(t, "interface not found", "no case interface %q", name)
+	return TSInterface{}
+}
+
+func TestBuildVariantTypes_SharedPropertyKeepsRequirednessPerCase(t *testing.T) {
 	base, variants := multiVariantFixture()
-	variants[1].Cases[0].Schema.Properties["os"] = variants[0].Cases[0].Schema.Properties["os"]
+	str := plan.Property{Name: "p", Types: []plan.PropertyType{plan.PrimitiveTypeString}}
+	// os is required by the device case and optional in the tier case.
+	variants[1].Cases[0].Schema.Properties["os"] = plan.PropertySchema{Property: str}
+
+	group, err := buildVariantTypes("Checkout", "", base, variants, `event "Checkout"`, newTestRegistry())
+	require.NoError(t, err)
+
+	osOf := func(name string) TSInterfaceProperty {
+		for _, p := range interfaceByName(t, group, name).Properties {
+			if p.SerialName == "os" {
+				return p
+			}
+		}
+		require.Failf(t, "property not found", "no os in %q", name)
+		return TSInterfaceProperty{}
+	}
+	assert.False(t, osOf("CheckoutDeviceCaseMobile").Optional)
+	assert.True(t, osOf("CheckoutTierCasePro").Optional)
+	assert.Equal(t, "CheckoutDevice & CheckoutTier", group.UnionAlias.Type)
+}
+
+func TestBuildVariantTypes_RejectsConflictingProperty(t *testing.T) {
+	base, variants := multiVariantFixture()
+	variants[1].Cases[0].Schema.Properties["os"] = plan.PropertySchema{
+		Property: plan.Property{Name: "os", Types: []plan.PropertyType{plan.PrimitiveTypeInteger}},
+	}
 
 	_, err := buildVariantTypes("Checkout", "", base, variants, `event "Checkout"`, newTestRegistry())
 
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), `property "os" is defined by variant "device" and variant "tier"`)
+	assert.Contains(t, err.Error(), `property "os" is defined by variant "device" and variant "tier" with different types`)
 }

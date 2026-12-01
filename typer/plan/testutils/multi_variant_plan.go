@@ -151,6 +151,55 @@ func GetMultiVariantPlan() *plan.TrackingPlan {
 		}},
 	}
 
+	// Both variants of "Device Registered" list os_version. The device_type
+	// variant requires it for mobile, the plan_tier variant lists it as
+	// optional for pro and as required in its default case, so every
+	// combination of requiredness shows up in one event.
+	sharedDeviceVariant := plan.Variant{
+		Type:          "discriminator",
+		Discriminator: "device_type",
+		Cases: []plan.VariantCase{
+			{
+				DisplayName: "Mobile",
+				Match:       []any{"mobile"},
+				Description: "Mobile device",
+				Schema: plan.ObjectSchema{Properties: map[string]plan.PropertySchema{
+					"os_version": {Property: osVersion, Required: true},
+				}},
+			},
+			{
+				DisplayName: "Desktop",
+				Match:       []any{"desktop"},
+				Description: "Desktop device",
+				Schema:      plan.ObjectSchema{Properties: map[string]plan.PropertySchema{}},
+			},
+		},
+	}
+	sharedPlanVariant := plan.Variant{
+		Type:          "discriminator",
+		Discriminator: "plan_tier",
+		Cases: []plan.VariantCase{
+			{
+				DisplayName: "Pro",
+				Match:       []any{"pro"},
+				Description: "Paid tier",
+				Schema: plan.ObjectSchema{Properties: map[string]plan.PropertySchema{
+					"os_version": {Property: osVersion},
+					"seats":      {Property: seats, Required: true},
+				}},
+			},
+			{
+				DisplayName: "Free",
+				Match:       []any{"free"},
+				Description: "Free tier",
+				Schema:      plan.ObjectSchema{Properties: map[string]plan.PropertySchema{}},
+			},
+		},
+		DefaultSchema: &plan.ObjectSchema{Properties: map[string]plan.PropertySchema{
+			"os_version": {Property: osVersion, Required: true},
+		}},
+	}
+
 	rules := []plan.EventRule{
 		{
 			Event: plan.Event{
@@ -182,6 +231,21 @@ func GetMultiVariantPlan() *plan.TrackingPlan {
 			}},
 			Variants: []plan.Variant{deviceVariant, planVariant},
 		},
+		{
+			// Two variants list os_version, which is one property.
+			Event: plan.Event{
+				EventType:   plan.EventTypeTrack,
+				Name:        "Device Registered",
+				Description: "Two variants share the os_version property",
+			},
+			Section: plan.IdentitySectionProperties,
+			Schema: plan.ObjectSchema{Properties: map[string]plan.PropertySchema{
+				"user_id":     {Property: userID, Required: true},
+				"device_type": {Property: deviceType, Required: true},
+				"plan_tier":   {Property: planTier, Required: true},
+			}},
+			Variants: []plan.Variant{sharedDeviceVariant, sharedPlanVariant},
+		},
 	}
 
 	return &plan.TrackingPlan{
@@ -195,21 +259,22 @@ func GetMultiVariantPlan() *plan.TrackingPlan {
 	}
 }
 
-// GetMultiVariantSharedPropertyPlan returns GetMultiVariantPlan with one
+// GetMultiVariantConflictingPropertyPlan returns GetMultiVariantPlan with one
 // change that no generator accepts: the plan_tier variant of the first event
-// also defines os_version, which the device_type variant already owns. The
-// generators merge the variants into one payload, so the key would become a
-// duplicate field.
-func GetMultiVariantSharedPropertyPlan() *plan.TrackingPlan {
+// also lists os_version, but as an integer, while the device_type variant
+// lists it as a string. The merged payload could not hold both types.
+func GetMultiVariantConflictingPropertyPlan() *plan.TrackingPlan {
 	p := GetMultiVariantPlan()
 	rule := &p.Rules[0]
 
-	shared := rule.Variants[0].Cases[0].Schema.Properties["os_version"]
 	planTier := rule.Variants[1]
 	planTier.Cases = []plan.VariantCase{{
 		Match: []any{"pro"},
 		Schema: plan.ObjectSchema{Properties: map[string]plan.PropertySchema{
-			"os_version": shared,
+			"os_version": {Property: plan.Property{
+				Name:  "os_version",
+				Types: []plan.PropertyType{plan.PrimitiveTypeInteger},
+			}},
 		}},
 	}}
 	rule.Variants = []plan.Variant{rule.Variants[0], planTier}

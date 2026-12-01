@@ -686,7 +686,7 @@ func addVariantTypes(ctx *SwiftContext, name, comment, serializeMethod string, b
 	for _, key := range baseKeys {
 		ownBase.Properties[key] = baseSchema.Properties[key]
 	}
-	wrapper, err := createSwiftStruct(name, comment, serializeMethod, ownBase, nr, typeSerializeSuffix)
+	wrapper, err := createSwiftStruct(name, core.WithSharedKeysNote(comment, variants), serializeMethod, ownBase, nr, typeSerializeSuffix)
 	if err != nil {
 		return err
 	}

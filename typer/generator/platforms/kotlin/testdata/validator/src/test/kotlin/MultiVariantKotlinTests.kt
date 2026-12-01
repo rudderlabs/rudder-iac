@@ -120,4 +120,65 @@ class MultiVariantKotlinTests {
             }
         ))
     }
+
+    // Both variants of "Device Registered" list os_version. Each variant keeps its
+    // own field; the later variant (plan_tier) wins when both set the key, and a
+    // null never overwrites a value that is present.
+    private fun trackDeviceRegistered(deviceOs: String?, planOs: String?) {
+        typer.trackDeviceRegistered(
+            properties = TrackDeviceRegisteredProperties(
+                userId = "u1",
+                deviceType = if (deviceOs != null) {
+                    TrackDeviceRegisteredPropertiesDeviceType.CaseMobile(osVersion = deviceOs)
+                } else {
+                    TrackDeviceRegisteredPropertiesDeviceType.CaseDesktop()
+                },
+                planTier = TrackDeviceRegisteredPropertiesPlanTier.CasePro(seats = 5, osVersion = planOs)
+            )
+        )
+        analytics.flush()
+    }
+
+    private fun expectedDeviceRegistered(deviceType: String, osVersion: String) = EventValidation.TrackValidation(
+        name = "Device Registered",
+        properties = buildJsonObject {
+            put("user_id", "u1")
+            put("device_type", deviceType)
+            put("os_version", osVersion)
+            put("plan_tier", "pro")
+            put("seats", 5)
+        }
+    )
+
+    @Test
+    fun testSharedPropertyWithSameValueIsSerializedOnce() {
+        trackDeviceRegistered(deviceOs = "18.2", planOs = "18.2")
+
+        validations.validateCount(1)
+        validations.validateNext(expectedDeviceRegistered("mobile", "18.2"))
+    }
+
+    @Test
+    fun testSharedPropertyTakesTheLaterVariantsValue() {
+        trackDeviceRegistered(deviceOs = "17", planOs = "18")
+
+        validations.validateCount(1)
+        validations.validateNext(expectedDeviceRegistered("mobile", "18"))
+    }
+
+    @Test
+    fun testSharedPropertyKeepsTheEarlierValueWhenTheLaterIsNull() {
+        trackDeviceRegistered(deviceOs = "17", planOs = null)
+
+        validations.validateCount(1)
+        validations.validateNext(expectedDeviceRegistered("mobile", "17"))
+    }
+
+    @Test
+    fun testSharedPropertySetOnlyByTheOptionalVariant() {
+        trackDeviceRegistered(deviceOs = null, planOs = "16")
+
+        validations.validateCount(1)
+        validations.validateNext(expectedDeviceRegistered("desktop", "16"))
+    }
 }

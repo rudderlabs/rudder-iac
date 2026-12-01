@@ -151,11 +151,29 @@ func TestGenerateWithCustomOutputFileName(t *testing.T) {
 	assert.Equal(t, "Analytics.ts", files[0].Path)
 }
 
-func TestGenerateMultiVariantRejectsSharedProperty(t *testing.T) {
-	_, err := (&typescript.Generator{}).Generate(testutils.GetMultiVariantSharedPropertyPlan(), core.GenerateOptions{
+func TestGenerateMultiVariantRejectsConflictingProperty(t *testing.T) {
+	_, err := (&typescript.Generator{}).Generate(testutils.GetMultiVariantConflictingPropertyPlan(), core.GenerateOptions{
 		RudderCLIVersion: "1.0.0",
 	}, typescript.TypeScriptOptions{})
 
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), `event "Checkout Started": property "os_version" is defined by variant "device_type" and variant "plan_tier"`)
+	assert.Contains(t, err.Error(), `event "Checkout Started": property "os_version" is defined by variant "device_type" and variant "plan_tier" with different types`)
+}
+
+func TestGenerateMultiVariantSharedProperty(t *testing.T) {
+	files, err := (&typescript.Generator{}).Generate(testutils.GetMultiVariantPlan(), core.GenerateOptions{
+		RudderCLIVersion: "1.0.0",
+	}, typescript.TypeScriptOptions{})
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+
+	content := files[0].Content
+
+	// Each variant's case interfaces list the shared property with the
+	// requiredness of that case; the event is their intersection, so the
+	// caller sets it once.
+	assert.Contains(t, content, "export interface DeviceRegisteredDeviceTypeCaseMobile {\n    /** Type of device */\n    deviceType: \"mobile\";\n    /** Operating system version */\n    osVersion: string;")
+	assert.Contains(t, content, "export interface DeviceRegisteredPlanTierCasePro {\n    /** Type of device */\n    deviceType: PropertyDeviceType;\n    /** Operating system version */\n    osVersion?: string;")
+	assert.Contains(t, content, "export interface DeviceRegisteredPlanTierDefault {\n    /** Type of device */\n    deviceType: PropertyDeviceType;\n    /** Operating system version */\n    osVersion: string;")
+	assert.Contains(t, content, "export type DeviceRegistered = DeviceRegisteredDeviceType & DeviceRegisteredPlanTier;")
 }

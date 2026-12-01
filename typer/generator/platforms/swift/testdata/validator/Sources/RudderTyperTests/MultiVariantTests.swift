@@ -95,4 +95,54 @@ final class MultiVariantTests: XCTestCase {
             "plan_tier": "free",
         ]))
     }
+
+    // Both variants of "Device Registered" list os_version. Each variant keeps
+    // its own field; the later variant (plan_tier) wins when both set the key,
+    // and a nil never overwrites a value that is present.
+    private func trackDeviceRegistered(deviceType: TrackDeviceRegisteredPropertiesDeviceType, planOs: PropertyOsVersion?) {
+        typer.trackDeviceRegistered(properties: TrackDeviceRegisteredProperties(
+            userId: "u1",
+            deviceType: deviceType,
+            planTier: .casePro(.init(seats: 5, osVersion: planOs))
+        ))
+        analytics.flush()
+    }
+
+    private func expectedDeviceRegistered(deviceType: String, osVersion: String) -> EventValidation {
+        .track(name: "Device Registered", properties: [
+            "user_id": "u1",
+            "device_type": deviceType,
+            "os_version": osVersion,
+            "plan_tier": "pro",
+            "seats": 5,
+        ])
+    }
+
+    func testSharedPropertyWithSameValueIsSerializedOnce() {
+        trackDeviceRegistered(deviceType: .caseMobile(.init(osVersion: "18.2")), planOs: "18.2")
+
+        validations.validateCount(1)
+        validations.validateNext(expectedDeviceRegistered(deviceType: "mobile", osVersion: "18.2"))
+    }
+
+    func testSharedPropertyTakesTheLaterVariantsValue() {
+        trackDeviceRegistered(deviceType: .caseMobile(.init(osVersion: "17")), planOs: "18")
+
+        validations.validateCount(1)
+        validations.validateNext(expectedDeviceRegistered(deviceType: "mobile", osVersion: "18"))
+    }
+
+    func testSharedPropertyKeepsTheEarlierValueWhenTheLaterIsNil() {
+        trackDeviceRegistered(deviceType: .caseMobile(.init(osVersion: "17")), planOs: nil)
+
+        validations.validateCount(1)
+        validations.validateNext(expectedDeviceRegistered(deviceType: "mobile", osVersion: "17"))
+    }
+
+    func testSharedPropertySetOnlyByTheOptionalVariant() {
+        trackDeviceRegistered(deviceType: .caseDesktop(.init()), planOs: "16")
+
+        validations.validateCount(1)
+        validations.validateNext(expectedDeviceRegistered(deviceType: "desktop", osVersion: "16"))
+    }
 }
