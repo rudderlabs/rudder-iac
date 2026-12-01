@@ -1155,11 +1155,27 @@ public struct TrackEventWithNameCamelCaseProperties1 {
 /// ))
 /// let rudderTyper = RudderTyperAnalytics(analytics: analytics)
 /// ```
+///
+/// To send events to another workspace, for example staging, pass that workspace's tracking plan
+/// ID and version: `RudderTyperAnalytics(analytics: analytics, trackingPlanId: "...", trackingPlanVersion: 3)`.
+/// The version has to exist for that plan. RudderStack validates the event against the plan version it
+/// names, and an event that names a version the plan doesn't have is dropped without a violation.
 public class RudderTyperAnalytics {
     private let analytics: Analytics
+    private let ruddertyper: [String: Any]
 
-    public init(analytics: Analytics) {
+    public init(
+        analytics: Analytics,
+        trackingPlanId: String = "plan_12345",
+        trackingPlanVersion: Int = 13
+    ) {
         self.analytics = analytics
+        self.ruddertyper = [
+            "platform": "swift",
+            "rudderCLIVersion": "1.0.0",
+            "trackingPlanId": trackingPlanId,
+            "trackingPlanVersion": trackingPlanVersion,
+        ]
     }
 
     // MARK: - Events
@@ -1336,14 +1352,7 @@ public class RudderTyperAnalytics {
     // MARK: - Private Helpers
 
     private func withRudderTyperContext(options: RudderOption?, contextTraits: [String: Any]? = nil) -> RudderOption {
-        var rudderTyperContext: [String: Any] = [
-            "ruddertyper": [
-                "platform": "swift",
-                "rudderCLIVersion": "1.0.0",
-                "trackingPlanId": "plan_12345",
-                "trackingPlanVersion": 13,
-            ] as [String: Any]
-        ]
+        var rudderTyperContext: [String: Any] = ["ruddertyper": ruddertyper]
         if let traits = contextTraits {
             rudderTyperContext["traits"] = traits
         }
