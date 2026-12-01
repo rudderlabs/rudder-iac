@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"sync"
 
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/rudderlabs/rudder-iac/cli/internal/logger"
@@ -16,6 +17,8 @@ import (
 
 var (
 	rudderTyperLog = logger.New("typer.ruddertyper")
+	// warnMu serializes Generate calls, which swap the package-global core.Warn to count skipped events.
+	warnMu sync.Mutex
 )
 
 // PlanProvider defines the interface for retrieving tracking plan data
@@ -74,6 +77,8 @@ func (rt *RudderTyper) Generate(ctx context.Context, options core.GenerateOption
 
 	// Step 2: Generate platform-specific code
 	fmt.Printf("⚡ Generating %s code...\n", options.Platform)
+	warnMu.Lock()
+	defer warnMu.Unlock()
 	var (
 		skipped int
 		warn    = core.Warn
