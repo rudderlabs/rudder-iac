@@ -13,10 +13,12 @@ import (
 //  1. Discriminator type validity — must be string, integer, or boolean.
 //  2. Discriminator ownership — must reference a property in the parent's own properties.
 //  3. Duplicate property refs — within each case and default property list.
-//  4. Cross-variant checks when a parent has several variants.
+//  4. Discriminator required — the property must be marked required in the parent.
+//  5. Cross-variant checks when a parent has several variants.
 func ValidateVariantSemanticV1(
 	variants localcatalog.VariantsV1,
 	ownPropertyRefs []string,
+	requiredPropertyRefs []string,
 	basePath string,
 	graph *resources.Graph,
 ) []rules.ValidationResult {
@@ -36,6 +38,13 @@ func ValidateVariantSemanticV1(
 			results = append(results, rules.ValidationResult{
 				Reference: discriminatorPath,
 				Message:   "discriminator must reference a property defined in the parent's own properties",
+			})
+		} else if !slices.Contains(requiredPropertyRefs, vt.Discriminator) {
+			// A missing discriminator makes every case and the default fail their
+			// condition, so the variant would silently check nothing.
+			results = append(results, rules.ValidationResult{
+				Reference: discriminatorPath,
+				Message:   "discriminator property must be marked required: true in the parent's properties",
 			})
 		}
 
