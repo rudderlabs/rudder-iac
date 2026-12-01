@@ -95,7 +95,7 @@ func (rt *RudderTyper) Generate(ctx context.Context, options core.GenerateOption
 		return fmt.Errorf("generating code: %w", err)
 	}
 	if options.Strict && skipped > 0 {
-		return fmt.Errorf("--strict: %d event(s) skipped, no files written", skipped)
+		return fmt.Errorf("--strict: %d event(s) skipped, no files written; see the warnings above", skipped)
 	}
 	rudderTyperLog.Debug("generated files", "count", len(files))
 

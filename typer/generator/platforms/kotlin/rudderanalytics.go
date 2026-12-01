@@ -67,6 +67,7 @@ func createRudderAnalyticsMethod(rule *plan.EventRule, nameRegistry *core.NameRe
 		if rule.Event.Name != "" {
 			builder.WriteString(fmt.Sprintf(" and event name %q", rule.Event.Name))
 		}
+		builder.WriteString(core.SectionHint(rule.Event.EventType))
 		core.Warn(core.Warning{Message: builder.String(), FailsStrict: true})
 
 		return nil, nil // Skip invalid event rules

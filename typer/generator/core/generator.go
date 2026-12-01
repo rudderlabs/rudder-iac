@@ -20,6 +20,18 @@ type Warning struct {
 // render warnings their own way without generators depending on a UI package.
 var Warn = func(w Warning) { fmt.Fprintln(os.Stderr, "Warning:", w.Message) }
 
+// SectionHint ends the warning for an event rule skipped for its section with
+// the sections its event type takes, or is "" for an event type with none.
+func SectionHint(t plan.EventType) string {
+	switch t {
+	case plan.EventTypeTrack, plan.EventTypePage, plan.EventTypeScreen:
+		return fmt.Sprintf(": %s takes %q", t, plan.IdentitySectionProperties)
+	case plan.EventTypeIdentify, plan.EventTypeGroup:
+		return fmt.Sprintf(": %s takes %q or %q", t, plan.IdentitySectionTraits, plan.IdentitySectionContextTraits)
+	}
+	return ""
+}
+
 // File represents a generated file
 type File struct {
 	// Path relative to the output directory

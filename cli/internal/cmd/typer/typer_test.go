@@ -93,7 +93,7 @@ func TestGenerateStrictFailsOnSkippedEvents(t *testing.T) {
 
 	args := []string{"--platform", platformSwift, "--snapshot", snapshotPath, "-o", filepath.Join(dir, "out")}
 	err := telemetrytest.Execute(newCmdGenerate(), []string{"typer"}, append(args, "--strict"))
-	assert.EqualError(t, err, "--strict: 1 event(s) skipped, no files written")
+	assert.EqualError(t, err, "--strict: 1 event(s) skipped, no files written; see the warnings above")
 }
 
 func TestGenerateRejectsLocalWithSnapshot(t *testing.T) {

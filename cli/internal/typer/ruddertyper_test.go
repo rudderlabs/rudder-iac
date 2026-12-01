@@ -132,7 +132,7 @@ func TestRudderTyper_GenerateStrict(t *testing.T) {
 		wantErr   string
 		wantFlags []bool // FailsStrict of each warning, in order
 	}{
-		{name: "strict with skipped events", rules: []plan.EventRule{kept, alias, identify}, strict: true, wantErr: "--strict: 2 event(s) skipped, no files written", wantFlags: []bool{true, true, false, false}},
+		{name: "strict with skipped events", rules: []plan.EventRule{kept, alias, identify}, strict: true, wantErr: "--strict: 2 event(s) skipped, no files written; see the warnings above", wantFlags: []bool{true, true, false, false}},
 		{name: "strict with only other warnings", rules: []plan.EventRule{kept}, strict: true, wantFlags: []bool{false, false}},
 		{name: "skipped events without strict", rules: []plan.EventRule{kept, alias, identify}, wantFlags: []bool{true, true, false, false}},
 	}

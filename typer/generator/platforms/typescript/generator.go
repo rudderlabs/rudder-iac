@@ -640,7 +640,7 @@ func processEventRules(p *plan.TrackingPlan, ctx *TSContext, nr *core.NameRegist
 		}
 
 		if !validateEventSection(rule) {
-			core.Warn(core.Warning{Message: fmt.Sprintf("invalid section %q for event type %q, skipping", rule.Section, rule.Event.EventType), FailsStrict: true})
+			core.Warn(core.Warning{Message: fmt.Sprintf("invalid section %q for event type %q, skipping%s", rule.Section, rule.Event.EventType, core.SectionHint(rule.Event.EventType)), FailsStrict: true})
 			continue
 		}
 
