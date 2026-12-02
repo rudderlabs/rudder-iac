@@ -467,6 +467,15 @@ func processCustomTypesIntoContext(p *plan.TrackingPlan, ctx *TSContext, nr *cor
 	}
 	sort.Strings(sortedNames)
 
+	// Custom type names go first so a variant type name ({Type}{Discriminator})
+	// never takes the name of a custom type that sorts after its parent; adding
+	// a variant would otherwise rename that custom type.
+	for _, name := range sortedNames {
+		if _, err := getOrRegisterCustomTypeName(customTypes[name], nr); err != nil {
+			return err
+		}
+	}
+
 	for _, name := range sortedNames {
 		ct := customTypes[name]
 

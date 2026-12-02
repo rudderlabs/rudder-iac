@@ -475,6 +475,157 @@ public enum TrackDeviceRegisteredPropertiesPlanTier {
     }
 }
 
+public enum TrackSeatsPurchasedPropertiesDeviceType {
+    /// Mobile device
+    case caseMobile(CaseMobile)
+    /// Desktop device
+    case caseDesktop(CaseDesktop)
+    case other(Default)
+
+    /// Mobile device
+    public struct CaseMobile {
+        /// Type of device
+        public let deviceType: PropertyDeviceType = .mobile
+        /// Operating system version
+        public let osVersion: PropertyOsVersion
+        public init(osVersion: PropertyOsVersion) {
+            self.osVersion = osVersion
+        }
+
+        public func toProperties() -> [String: Any] {
+            let props: [String: Any] = [
+                "device_type": deviceType.rawValue,
+                "os_version": osVersion
+            ]
+            return props
+        }
+    }
+
+    /// Desktop device
+    public struct CaseDesktop {
+        /// Type of device
+        public let deviceType: PropertyDeviceType = .desktop
+        /// Number of attached monitors
+        public let monitorCount: PropertyMonitorCount?
+        public init(monitorCount: PropertyMonitorCount? = nil) {
+            self.monitorCount = monitorCount
+        }
+
+        public func toProperties() -> [String: Any] {
+            var props: [String: Any] = [
+                "device_type": deviceType.rawValue
+            ]
+            if let monitorCount = monitorCount { props["monitor_count"] = monitorCount }
+            return props
+        }
+    }
+
+    /// Default case for unmatched discriminator values
+    public struct Default {
+        /// Type of device
+        public let deviceType: PropertyDeviceType
+        public init(deviceType: PropertyDeviceType) {
+            self.deviceType = deviceType
+        }
+
+        public func toProperties() -> [String: Any] {
+            let props: [String: Any] = [
+                "device_type": deviceType.rawValue
+            ]
+            return props
+        }
+    }
+
+    public var discriminator: String {
+        switch self {
+        case .caseMobile: return "mobile"
+        case .caseDesktop: return "desktop"
+        case .other: return ""
+        }
+    }
+
+    public func toProperties() -> [String: Any] {
+        switch self {
+        case .caseMobile(let data): return data.toProperties()
+        case .caseDesktop(let data): return data.toProperties()
+        case .other(let data): return data.toProperties()
+        }
+    }
+}
+
+public enum TrackSeatsPurchasedPropertiesPlanTier {
+    /// Paid tier
+    case casePro(CasePro)
+    /// Free tier
+    case caseFree(CaseFree)
+    case other(Default)
+
+    /// Paid tier
+    public struct CasePro {
+        /// Subscription tier
+        public let planTier: PropertyPlanTier = .pro
+        /// Licensed seats
+        public let seats: PropertySeats
+        public init(seats: PropertySeats) {
+            self.seats = seats
+        }
+
+        public func toProperties() -> [String: Any] {
+            let props: [String: Any] = [
+                "plan_tier": planTier.rawValue,
+                "seats": seats
+            ]
+            return props
+        }
+    }
+
+    /// Free tier
+    public struct CaseFree {
+        /// Subscription tier
+        public let planTier: PropertyPlanTier = .free
+        public init() {}
+
+        public func toProperties() -> [String: Any] {
+            let props: [String: Any] = [
+                "plan_tier": planTier.rawValue
+            ]
+            return props
+        }
+    }
+
+    /// Default case for unmatched discriminator values
+    public struct Default {
+        /// Subscription tier
+        public let planTier: PropertyPlanTier
+        public init(planTier: PropertyPlanTier) {
+            self.planTier = planTier
+        }
+
+        public func toProperties() -> [String: Any] {
+            let props: [String: Any] = [
+                "plan_tier": planTier.rawValue
+            ]
+            return props
+        }
+    }
+
+    public var discriminator: String {
+        switch self {
+        case .casePro: return "pro"
+        case .caseFree: return "free"
+        case .other: return ""
+        }
+    }
+
+    public func toProperties() -> [String: Any] {
+        switch self {
+        case .casePro(let data): return data.toProperties()
+        case .caseFree(let data): return data.toProperties()
+        case .other(let data): return data.toProperties()
+        }
+    }
+}
+
 public enum TrackSubscriptionChangedPropertiesDeviceType {
     /// Mobile device
     case caseMobile(CaseMobile)
@@ -777,6 +928,39 @@ public struct TrackDeviceRegisteredProperties {
     }
 }
 
+/// A case lists a base property
+public struct TrackSeatsPurchasedProperties {
+    /// Licensed seats
+    public let seats: PropertySeats?
+    /// ID of the user
+    public let userId: PropertyUserId
+    /// Type of device
+    public let deviceType: TrackSeatsPurchasedPropertiesDeviceType
+    /// Subscription tier
+    public let planTier: TrackSeatsPurchasedPropertiesPlanTier
+    public init(
+        userId: PropertyUserId,
+        deviceType: TrackSeatsPurchasedPropertiesDeviceType,
+        planTier: TrackSeatsPurchasedPropertiesPlanTier,
+        seats: PropertySeats? = nil
+    ) {
+        self.seats = seats
+        self.userId = userId
+        self.deviceType = deviceType
+        self.planTier = planTier
+    }
+
+    public func toProperties() -> [String: Any] {
+        var props: [String: Any] = [
+            "user_id": userId
+        ]
+        if let seats = seats { props["seats"] = seats }
+        props.merge(deviceType.toProperties()) { _, new in new }
+        props.merge(planTier.toProperties()) { _, new in new }
+        return props
+    }
+}
+
 /// Variants are the only properties
 public struct TrackSubscriptionChangedProperties {
     /// Type of device
@@ -867,6 +1051,21 @@ public class RudderTyperAnalytics {
     ) {
         analytics.track(
             name: "Device Registered",
+            properties: properties.toProperties(),
+            options: withRudderTyperContext(options: options)
+        )
+    }
+
+    /// A case lists a base property
+    /// - Parameters:
+    ///   - properties: The properties to include with this event
+    ///   - options: Optional RudderOption for additional event configuration
+    public func trackSeatsPurchased(
+        properties: TrackSeatsPurchasedProperties,
+        options: RudderOption? = nil
+    ) {
+        analytics.track(
+            name: "Seats Purchased",
             properties: properties.toProperties(),
             options: withRudderTyperContext(options: options)
         )

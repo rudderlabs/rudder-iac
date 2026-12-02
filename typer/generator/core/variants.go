@@ -21,13 +21,17 @@ import (
 //   - two variants list a key with different definitions, because the merged
 //     payload would hold one value of two incompatible types;
 //   - a variant lists another variant's discriminator, because the discriminator
-//     is fixed per case of its own variant;
-//   - a variant lists a base property that is not a discriminator, because the
-//     base properties live on the wrapper and would duplicate the field.
+//     is fixed per case of its own variant and the later variant would
+//     overwrite the fixed value.
+//
+// A case may list a base property that is not a discriminator. The case type
+// merges it with the base property and its own requiredness wins; where the
+// base properties sit on a wrapper (Kotlin, Swift), the wrapper is written
+// before the variants, so the case's value wins on the wire.
 //
 // A single variant is never checked: its case and default schemas are merged
 // with the base schema inside each case type, which tolerates overlap.
-func CheckVariantKeys(where string, base *plan.ObjectSchema, variants []plan.Variant) error {
+func CheckVariantKeys(where string, variants []plan.Variant) error {
 	if len(variants) < 2 {
 		return nil
 	}
@@ -59,15 +63,6 @@ func CheckVariantKeys(where string, base *plan.ObjectSchema, variants []plan.Var
 			if !seen {
 				owner[key] = i
 				definition[key] = variantProperties(&v, key)[0]
-			}
-
-			if base == nil || discriminators[key] {
-				continue
-			}
-			if _, inBase := base.Properties[key]; inBase {
-				return fmt.Errorf(
-					"%s: property %q is defined by the base schema and by variant %q; variants must not redefine base properties",
-					where, key, v.Discriminator)
 			}
 		}
 	}
@@ -178,26 +173,4 @@ func WithSharedKeysNote(comment string, variants []plan.Variant) string {
 		return note
 	}
 	return comment + ". " + note
-}
-
-// BaseKeysWithoutDiscriminators returns the base schema's property keys minus
-// the discriminators of the given variants, sorted. These are the properties a
-// multi-variant payload carries directly, outside any variant type.
-func BaseKeysWithoutDiscriminators(base *plan.ObjectSchema, variants []plan.Variant) []string {
-	if base == nil {
-		return nil
-	}
-	skip := make(map[string]bool, len(variants))
-	for _, v := range variants {
-		skip[v.Discriminator] = true
-	}
-
-	var keys []string
-	for key := range base.Properties {
-		if !skip[key] {
-			keys = append(keys, key)
-		}
-	}
-	sort.Strings(keys)
-	return keys
 }

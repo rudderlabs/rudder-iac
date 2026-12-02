@@ -119,14 +119,15 @@ func addVariantTypes(
 		return nil
 	}
 
-	if err := core.CheckVariantKeys(where, baseSchema, variants); err != nil {
+	if err := core.CheckVariantKeys(where, variants); err != nil {
 		return err
 	}
 
-	baseKeys := core.BaseKeysWithoutDiscriminators(baseSchema, variants)
-	ownBase := &plan.ObjectSchema{Properties: make(map[string]plan.PropertySchema, len(baseKeys))}
-	for _, key := range baseKeys {
-		ownBase.Properties[key] = baseSchema.Properties[key]
+	// The wrapper carries the base properties; each variant sealed class
+	// carries its discriminator and its cases' properties.
+	ownBase := &plan.ObjectSchema{Properties: maps.Clone(baseSchema.Properties)}
+	for _, v := range variants {
+		delete(ownBase.Properties, v.Discriminator)
 	}
 	wrapper, err := createDataClass(name, core.WithSharedKeysNote(comment, variants), ownBase, nameRegistry, ctx.PackageName)
 	if err != nil {

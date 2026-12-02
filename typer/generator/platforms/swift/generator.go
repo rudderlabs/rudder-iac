@@ -234,6 +234,15 @@ func processCustomTypesIntoContext(customTypes map[string]*plan.CustomType, ctx 
 	}
 	sort.Strings(sortedNames)
 
+	// Custom type names go first so a variant type name ({Type}{Discriminator})
+	// never takes the name of a custom type that sorts after its parent; adding
+	// a variant would otherwise rename that custom type.
+	for _, name := range sortedNames {
+		if _, err := getOrRegisterCustomTypeName(customTypes[name], nr); err != nil {
+			return err
+		}
+	}
+
 	for _, name := range sortedNames {
 		ct := customTypes[name]
 
@@ -664,7 +673,7 @@ func primitiveToMultiTypeCase(t plan.PrimitiveType) (SwiftMultiTypeCase, error) 
 // toProperties() merges all of them.
 func addVariantTypes(ctx *SwiftContext, name, comment, serializeMethod string, baseSchema *plan.ObjectSchema, variants []plan.Variant, where string, nr *core.NameRegistry, typeSerializeSuffix map[string]string) error {
 	if len(variants) == 1 {
-		variantEnum, err := createVariantEnum(name, comment, baseSchema, variants, nr, typeSerializeSuffix)
+		variantEnum, err := buildVariantEnum(name, comment, baseSchema, &variants[0], false, nr, typeSerializeSuffix)
 		if err != nil {
 			return err
 		}
@@ -675,16 +684,15 @@ func addVariantTypes(ctx *SwiftContext, name, comment, serializeMethod string, b
 	if len(variants) == 0 {
 		return fmt.Errorf("%s has no variants", where)
 	}
-	if err := core.CheckVariantKeys(where, baseSchema, variants); err != nil {
+	if err := core.CheckVariantKeys(where, variants); err != nil {
 		return err
 	}
 
 	// The wrapper carries the base properties; the discriminators live in the
 	// variant enums, which fix or accept their value per case.
-	baseKeys := core.BaseKeysWithoutDiscriminators(baseSchema, variants)
-	ownBase := &plan.ObjectSchema{Properties: make(map[string]plan.PropertySchema, len(baseKeys))}
-	for _, key := range baseKeys {
-		ownBase.Properties[key] = baseSchema.Properties[key]
+	ownBase := &plan.ObjectSchema{Properties: maps.Clone(baseSchema.Properties)}
+	for _, v := range variants {
+		delete(ownBase.Properties, v.Discriminator)
 	}
 	wrapper, err := createSwiftStruct(name, core.WithSharedKeysNote(comment, variants), serializeMethod, ownBase, nr, typeSerializeSuffix)
 	if err != nil {
@@ -727,13 +735,6 @@ func addVariantTypes(ctx *SwiftContext, name, comment, serializeMethod string, b
 
 	ctx.Structs = append(ctx.Structs, *wrapper)
 	return nil
-}
-
-func createVariantEnum(name, comment string, baseSchema *plan.ObjectSchema, variants []plan.Variant, nr *core.NameRegistry, typeSerializeSuffix map[string]string) (*SwiftVariantEnum, error) {
-	if len(variants) != 1 {
-		return nil, fmt.Errorf("expected one variant for %q; got %d", name, len(variants))
-	}
-	return buildVariantEnum(name, comment, baseSchema, &variants[0], false, nr, typeSerializeSuffix)
 }
 
 // buildVariantEnum builds the enum for one variant. withDiscriminator makes the

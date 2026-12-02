@@ -111,6 +111,15 @@ func processCustomTypesIntoContext(customTypes map[string]*plan.CustomType, ctx 
 	}
 	sort.Strings(sortedNames)
 
+	// Custom type names go first so a variant type name ({Type}{Discriminator})
+	// never takes the name of a custom type that sorts after its parent; adding
+	// a variant would otherwise rename that custom type.
+	for _, name := range sortedNames {
+		if _, err := getOrRegisterCustomTypeName(customTypes[name], nameRegistry); err != nil {
+			return err
+		}
+	}
+
 	// Generate type aliases for primitive custom types, enums for custom types with enum configs, and data classes for object custom types
 	for _, name := range sortedNames {
 		customType := customTypes[name]

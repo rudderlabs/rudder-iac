@@ -200,6 +200,29 @@ func GetMultiVariantPlan() *plan.TrackingPlan {
 		}},
 	}
 
+	// The pro case of "Seats Purchased" lists seats, which the base schema also
+	// lists as optional. The case requires it, so choosing pro makes it required.
+	baseSeatsPlanVariant := plan.Variant{
+		Type:          "discriminator",
+		Discriminator: "plan_tier",
+		Cases: []plan.VariantCase{
+			{
+				DisplayName: "Pro",
+				Match:       []any{"pro"},
+				Description: "Paid tier",
+				Schema: plan.ObjectSchema{Properties: map[string]plan.PropertySchema{
+					"seats": {Property: seats, Required: true},
+				}},
+			},
+			{
+				DisplayName: "Free",
+				Match:       []any{"free"},
+				Description: "Free tier",
+				Schema:      plan.ObjectSchema{Properties: map[string]plan.PropertySchema{}},
+			},
+		},
+	}
+
 	rules := []plan.EventRule{
 		{
 			Event: plan.Event{
@@ -245,6 +268,22 @@ func GetMultiVariantPlan() *plan.TrackingPlan {
 				"plan_tier":   {Property: planTier, Required: true},
 			}},
 			Variants: []plan.Variant{sharedDeviceVariant, sharedPlanVariant},
+		},
+		{
+			// A case lists seats, which is also a base property.
+			Event: plan.Event{
+				EventType:   plan.EventTypeTrack,
+				Name:        "Seats Purchased",
+				Description: "A case lists a base property",
+			},
+			Section: plan.IdentitySectionProperties,
+			Schema: plan.ObjectSchema{Properties: map[string]plan.PropertySchema{
+				"user_id":     {Property: userID, Required: true},
+				"device_type": {Property: deviceType, Required: true},
+				"plan_tier":   {Property: planTier, Required: true},
+				"seats":       {Property: seats},
+			}},
+			Variants: []plan.Variant{deviceVariant, baseSeatsPlanVariant},
 		},
 	}
 

@@ -277,6 +277,98 @@ export type DeviceRegistered = DeviceRegisteredDeviceType & DeviceRegisteredPlan
 
 
 /** Desktop device */
+export interface SeatsPurchasedDeviceTypeCaseDesktop {
+    /** Type of device */
+    deviceType: "desktop";
+    /** Number of attached monitors */
+    monitorCount?: number;
+    /** Subscription tier */
+    planTier: PropertyPlanTier;
+    /** Licensed seats */
+    seats?: number;
+    /** ID of the user */
+    userId: string;
+}
+
+
+/** Mobile device */
+export interface SeatsPurchasedDeviceTypeCaseMobile {
+    /** Type of device */
+    deviceType: "mobile";
+    /** Operating system version */
+    osVersion: string;
+    /** Subscription tier */
+    planTier: PropertyPlanTier;
+    /** Licensed seats */
+    seats?: number;
+    /** ID of the user */
+    userId: string;
+}
+
+
+/** Default case */
+export interface SeatsPurchasedDeviceTypeDefault {
+    /** Type of device */
+    deviceType: Exclude<PropertyDeviceType, "mobile" | "desktop">;
+    /** Subscription tier */
+    planTier: PropertyPlanTier;
+    /** Licensed seats */
+    seats?: number;
+    /** ID of the user */
+    userId: string;
+}
+
+
+/** Free tier */
+export interface SeatsPurchasedPlanTierCaseFree {
+    /** Type of device */
+    deviceType: PropertyDeviceType;
+    /** Subscription tier */
+    planTier: "free";
+    /** Licensed seats */
+    seats?: number;
+    /** ID of the user */
+    userId: string;
+}
+
+
+/** Paid tier */
+export interface SeatsPurchasedPlanTierCasePro {
+    /** Type of device */
+    deviceType: PropertyDeviceType;
+    /** Subscription tier */
+    planTier: "pro";
+    /** Licensed seats */
+    seats: number;
+    /** ID of the user */
+    userId: string;
+}
+
+
+/** Default case */
+export interface SeatsPurchasedPlanTierDefault {
+    /** Type of device */
+    deviceType: PropertyDeviceType;
+    /** Subscription tier */
+    planTier: Exclude<PropertyPlanTier, "pro" | "free">;
+    /** Licensed seats */
+    seats?: number;
+    /** ID of the user */
+    userId: string;
+}
+
+
+export type SeatsPurchasedDeviceType = SeatsPurchasedDeviceTypeCaseDesktop | SeatsPurchasedDeviceTypeCaseMobile | SeatsPurchasedDeviceTypeDefault;
+
+
+export type SeatsPurchasedPlanTier = SeatsPurchasedPlanTierCaseFree | SeatsPurchasedPlanTierCasePro | SeatsPurchasedPlanTierDefault;
+
+
+/** A case lists a base property */
+export type SeatsPurchased = SeatsPurchasedDeviceType & SeatsPurchasedPlanTier;
+
+
+/** Desktop device */
 export interface SubscriptionChangedDeviceTypeCaseDesktop {
     /** Type of device */
     deviceType: "desktop";
@@ -416,6 +508,14 @@ const DeviceRegisteredKeyMap: KeyMap = {
     userId: "user_id",
 };
 
+const SeatsPurchasedKeyMap: KeyMap = {
+    deviceType: "device_type",
+    monitorCount: "monitor_count",
+    osVersion: "os_version",
+    planTier: "plan_tier",
+    userId: "user_id",
+};
+
 const SubscriptionChangedKeyMap: KeyMap = {
     deviceType: "device_type",
     monitorCount: "monitor_count",
@@ -508,6 +608,26 @@ export class RudderTyper {
         this.analytics.track(
             "Device Registered",
             applyKeyMap(props, DeviceRegisteredKeyMap) as unknown as SDKApiObject,
+            this.withRudderTyperContext(options),
+            callback,
+        );
+    }
+
+    /**
+     * A case lists a base property
+     *
+     * @param props - The properties to include with this event
+     * @param options - Optional ApiOptions for additional event configuration
+     * @param callback - Optional callback fired after the call is dispatched
+     */
+    public trackSeatsPurchased(
+        props: SeatsPurchased,
+        options?: ApiOptions,
+        callback?: ApiCallback,
+    ): void {
+        this.analytics.track(
+            "Seats Purchased",
+            applyKeyMap(props, SeatsPurchasedKeyMap) as unknown as SDKApiObject,
             this.withRudderTyperContext(options),
             callback,
         );

@@ -393,51 +393,6 @@ func TestBuildVariantTypes_IntersectsOneUnionPerVariant(t *testing.T) {
 	}, group.UnionAlias)
 }
 
-func TestBuildVariantTypes_SingleVariantKeepsParentName(t *testing.T) {
-	base, variants := multiVariantFixture()
-
-	group, err := buildVariantTypes("Checkout", "", base, variants[:1], `event "Checkout"`, newTestRegistry())
-	require.NoError(t, err)
-
-	assert.Empty(t, group.PartAliases)
-	assert.Equal(t, "Checkout", group.UnionAlias.Alias)
-	assert.Equal(t, "CheckoutCaseMobile | CheckoutDefault", group.UnionAlias.Type)
-}
-
-func interfaceByName(t *testing.T, group *TSVariantGroup, name string) TSInterface {
-	t.Helper()
-	for _, iface := range group.CaseInterfaces {
-		if iface.Name == name {
-			return iface
-		}
-	}
-	require.Failf(t, "interface not found", "no case interface %q", name)
-	return TSInterface{}
-}
-
-func TestBuildVariantTypes_SharedPropertyKeepsRequirednessPerCase(t *testing.T) {
-	base, variants := multiVariantFixture()
-	str := plan.Property{Name: "p", Types: []plan.PropertyType{plan.PrimitiveTypeString}}
-	// os is required by the device case and optional in the tier case.
-	variants[1].Cases[0].Schema.Properties["os"] = plan.PropertySchema{Property: str}
-
-	group, err := buildVariantTypes("Checkout", "", base, variants, `event "Checkout"`, newTestRegistry())
-	require.NoError(t, err)
-
-	osOf := func(name string) TSInterfaceProperty {
-		for _, p := range interfaceByName(t, group, name).Properties {
-			if p.SerialName == "os" {
-				return p
-			}
-		}
-		require.Failf(t, "property not found", "no os in %q", name)
-		return TSInterfaceProperty{}
-	}
-	assert.False(t, osOf("CheckoutDeviceCaseMobile").Optional)
-	assert.True(t, osOf("CheckoutTierCasePro").Optional)
-	assert.Equal(t, "CheckoutDevice & CheckoutTier", group.UnionAlias.Type)
-}
-
 func TestBuildVariantTypes_RejectsConflictingProperty(t *testing.T) {
 	base, variants := multiVariantFixture()
 	variants[1].Cases[0].Schema.Properties["os"] = plan.PropertySchema{

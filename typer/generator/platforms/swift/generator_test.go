@@ -72,22 +72,3 @@ func TestGenerateMultiVariantRejectsConflictingProperty(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `event "Checkout Started": property "os_version" is defined by variant "device_type" and variant "plan_tier" with different types`)
 }
-
-func TestGenerateMultiVariantSharedProperty(t *testing.T) {
-	files, err := (&swift.Generator{}).Generate(testutils.GetMultiVariantPlan(), core.GenerateOptions{
-		RudderCLIVersion: "1.0.0",
-	}, swift.SwiftOptions{})
-	require.NoError(t, err)
-	require.Len(t, files, 1)
-
-	content := files[0].Content
-
-	// Each variant's case struct keeps its own field for the shared property.
-	assert.Contains(t, content, "public struct CaseMobile {\n        /// Type of device\n        public let deviceType: PropertyDeviceType = .mobile\n        /// Operating system version\n        public let osVersion: PropertyOsVersion\n")
-	assert.Contains(t, content, "public struct CasePro {\n        /// Operating system version\n        public let osVersion: PropertyOsVersion?\n")
-
-	// The wrapper merges the variants in order, so the later variant wins, and
-	// its doc comment says so.
-	assert.Contains(t, content, `Several variants list "os_version". Each variant keeps its own field, and the serialized properties take the value of the later variant when both set it`)
-	assert.Contains(t, content, "props.merge(deviceType.toProperties()) { _, new in new }\n        props.merge(planTier.toProperties()) { _, new in new }")
-}

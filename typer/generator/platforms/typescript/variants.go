@@ -68,7 +68,7 @@ func buildVariantTypes(
 		return buildVariantGroup(parentName, comment, baseSchema, &variants[0], nr)
 	}
 
-	if err := core.CheckVariantKeys(where, baseSchema, variants); err != nil {
+	if err := core.CheckVariantKeys(where, variants); err != nil {
 		return nil, err
 	}
 

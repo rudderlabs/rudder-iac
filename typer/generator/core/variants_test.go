@@ -40,39 +40,26 @@ func withEnum(p plan.Property, values ...any) plan.Property {
 	return p
 }
 
-func baseOf(keys ...string) *plan.ObjectSchema {
-	props := map[string]plan.PropertySchema{}
-	for _, k := range keys {
-		props[k] = plan.PropertySchema{Property: stringProp(k)}
-	}
-	return &plan.ObjectSchema{Properties: props}
-}
-
 func TestCheckVariantKeys(t *testing.T) {
 	tests := []struct {
 		name     string
-		base     *plan.ObjectSchema
 		variants []plan.Variant
 		wantErr  string
 	}{
 		{
 			name:     "single variant is never checked",
-			base:     baseOf("kind", "shared"),
 			variants: []plan.Variant{variantOf("kind", "shared")},
 		},
 		{
 			name:     "disjoint variants",
-			base:     baseOf("device", "tier", "id"),
 			variants: []plan.Variant{variantOf("device", "os"), variantOf("tier", "seats")},
 		},
 		{
 			name:     "two variants share the same property",
-			base:     baseOf("device", "tier"),
 			variants: []plan.Variant{variantOf("device", "x"), variantOf("tier", "x")},
 		},
 		{
 			name: "shared property differs only in requiredness and description",
-			base: baseOf("device", "tier"),
 			variants: []plan.Variant{
 				withProp(variantOf("device"), "x", plan.PropertySchema{Property: stringProp("x"), Required: true}),
 				withProp(variantOf("tier"), "x", plan.PropertySchema{Property: withDescription(stringProp("x"), "other")}),
@@ -80,7 +67,6 @@ func TestCheckVariantKeys(t *testing.T) {
 		},
 		{
 			name: "same key with different types",
-			base: baseOf("device", "tier"),
 			variants: []plan.Variant{
 				variantOf("device", "x"),
 				withProp(variantOf("tier"), "x", plan.PropertySchema{Property: plan.Property{
@@ -91,7 +77,6 @@ func TestCheckVariantKeys(t *testing.T) {
 		},
 		{
 			name: "same key with different enum config",
-			base: baseOf("device", "tier"),
 			variants: []plan.Variant{
 				withProp(variantOf("device"), "x", plan.PropertySchema{Property: withEnum(stringProp("x"), "a")}),
 				withProp(variantOf("tier"), "x", plan.PropertySchema{Property: withEnum(stringProp("x"), "b")}),
@@ -100,27 +85,23 @@ func TestCheckVariantKeys(t *testing.T) {
 		},
 		{
 			name:     "case property is another variant's discriminator",
-			base:     baseOf("device", "tier"),
 			variants: []plan.Variant{variantOf("device", "tier"), variantOf("tier", "seats")},
 			wantErr:  `property "tier" is defined by variant "device" and variant "tier"; a discriminator cannot also be a case property`,
 		},
 		{
 			name:     "variants share a discriminator",
-			base:     baseOf("device"),
 			variants: []plan.Variant{variantOf("device", "a"), variantOf("device", "b")},
 			wantErr:  `property "device" is defined by variant "device" and variant "device"`,
 		},
 		{
-			name:     "case property redefines a base property",
-			base:     baseOf("device", "tier", "id"),
+			name:     "case property is also a base property",
 			variants: []plan.Variant{variantOf("device", "id"), variantOf("tier", "seats")},
-			wantErr:  `property "id" is defined by the base schema and by variant "device"`,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := core.CheckVariantKeys("event \"E\"", tt.base, tt.variants)
+			err := core.CheckVariantKeys("event \"E\"", tt.variants)
 			if tt.wantErr == "" {
 				require.NoError(t, err)
 				return
@@ -129,14 +110,6 @@ func TestCheckVariantKeys(t *testing.T) {
 			assert.Contains(t, err.Error(), tt.wantErr)
 		})
 	}
-}
-
-func TestBaseKeysWithoutDiscriminators(t *testing.T) {
-	got := core.BaseKeysWithoutDiscriminators(
-		baseOf("device", "tier", "id", "name"),
-		[]plan.Variant{variantOf("device"), variantOf("tier")},
-	)
-	assert.Equal(t, []string{"id", "name"}, got)
 }
 
 func TestSharedKeys(t *testing.T) {
