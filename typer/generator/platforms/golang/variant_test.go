@@ -266,7 +266,10 @@ func TestGenerateVariantPlanShapes(t *testing.T) {
 				warnings []string
 				warn     = core.Warn
 			)
-			core.Warn = func(msg string) { warnings = append(warnings, msg) }
+			core.Warn = func(w core.Warning) {
+				assert.False(t, w.FailsStrict, w.Message)
+				warnings = append(warnings, w.Message)
+			}
 			t.Cleanup(func() { core.Warn = warn })
 
 			files, err := (&Generator{}).Generate(tt.plan, core.GenerateOptions{}, nil)

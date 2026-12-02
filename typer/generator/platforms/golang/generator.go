@@ -236,7 +236,7 @@ func eventRules(p *plan.TrackingPlan) ([]eventRule, []*customType, error) {
 		}
 
 		if msg := skipWarning(r.rule); msg != "" {
-			core.Warn(msg)
+			core.Warn(core.Warning{Message: msg, FailsStrict: true})
 			continue
 		}
 		var (
@@ -326,7 +326,7 @@ func warnDropped(fields []ruleField, where, path string) {
 	for _, f := range fields {
 		name := path + f.wireKey
 		if f.enum != nil && len(f.enum.dropped) > 0 {
-			core.Warn(fmt.Sprintf("leaving out the enum values %s of property %q (%s) of %s: its declared types do not allow them", jsonText(f.enum.dropped), name, declaredTypes(f.ps.Property), where))
+			core.Warn(core.Warning{Message: fmt.Sprintf("leaving out the enum values %s of property %q (%s) of %s: its declared types do not allow them", jsonText(f.enum.dropped), name, declaredTypes(f.ps.Property), where)})
 		}
 		if f.nested != nil {
 			warnDropped(f.nested.fields, where, name+".")
@@ -826,7 +826,7 @@ func addCustomTypes(ctx *GoContext, customTypes []*customType, propertyTypes map
 			return fmt.Errorf("mapping custom type %q: %w", ct.Name, err)
 		}
 		if e != nil && len(e.dropped) > 0 {
-			core.Warn(fmt.Sprintf("leaving out the enum values %s of custom type %q (%s): its declared types do not allow them", jsonText(e.dropped), ct.Name, declaredTypes(prop)))
+			core.Warn(core.Warning{Message: fmt.Sprintf("leaving out the enum values %s of custom type %q (%s): its declared types do not allow them", jsonText(e.dropped), ct.Name, declaredTypes(prop))})
 		}
 		if _, err := addPropertyType(ctx, registry, c.name, lead, prop, e); err != nil {
 			return fmt.Errorf("mapping custom type %q: %w", ct.Name, err)

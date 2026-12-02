@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rudderlabs/rudder-iac/typer/generator/core"
 	"github.com/rudderlabs/rudder-iac/typer/plan"
 )
 
@@ -36,7 +37,7 @@ func skipWarning(rule *plan.EventRule) string {
 	if event.Name != "" {
 		msg += fmt.Sprintf(" and event name %q", event.Name)
 	}
-	return msg
+	return msg + core.SectionHint(event.EventType)
 }
 
 // payloadNoun is what an event type's payload holds, which ends its type's

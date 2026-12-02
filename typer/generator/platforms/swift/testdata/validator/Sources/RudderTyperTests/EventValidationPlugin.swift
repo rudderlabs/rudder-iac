@@ -3,7 +3,7 @@ import XCTest
 import RudderStackAnalytics
 
 enum EventValidation {
-    case track(name: String, properties: [String: Any] = [:])
+    case track(name: String, properties: [String: Any] = [:], ruddertyper: [String: Any]? = nil)
     case identify(userId: String, traits: [String: Any] = [:])
     case screen(screenName: String, properties: [String: Any] = [:])
     case group(groupId: String, traits: [String: Any] = [:])
@@ -69,13 +69,16 @@ final class EventValidationPlugin: Plugin {
 
     private func validate(event: Event, against expected: EventValidation, file: StaticString, line: UInt) {
         switch expected {
-        case .track(let name, let properties):
+        case .track(let name, let properties, let ruddertyper):
             guard let track = event as? TrackEvent else {
                 XCTFail("Expected TrackEvent, got \(type(of: event))", file: file, line: line)
                 return
             }
             XCTAssertEqual(track.event, name, "Track event name mismatch", file: file, line: line)
             assertJSONEqual(track.properties, properties, label: "Track properties", file: file, line: line)
+            if let ruddertyper = ruddertyper {
+                assertJSONEqual(track.context?["ruddertyper"]?.value, ruddertyper, label: "Track ruddertyper context", file: file, line: line)
+            }
 
         case .identify(let userId, let traits):
             guard let identify = event as? IdentifyEvent else {
