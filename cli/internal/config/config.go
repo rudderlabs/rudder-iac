@@ -23,7 +23,7 @@ var (
 )
 
 const (
-	AccessTokenEnvVar = "RUDDERSTACK_ACCESS_TOKEN"
+	AccessTokenEnvVar = "RUDDERSTACK_ACCESS_TOKEN" //nolint:gosec // an environment variable name, not a credential
 	DefaultAppURL     = "https://app.rudderstack.com"
 
 	// TokenStoreKeychain marks a browser login: the token lives in the OS
