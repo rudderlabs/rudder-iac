@@ -28,11 +28,11 @@ func ValidateVariantSemanticV1(
 	)
 
 	for i, vt := range variants {
+		discriminatorPath := fmt.Sprintf("%s/variants/%d/discriminator", basePath, i)
 		shape := variantShape{
 			discriminator:        vt.Discriminator,
-			discriminatorPointer: fmt.Sprintf("%s/variants/%d/discriminator", basePath, i),
+			discriminatorPointer: discriminatorPath,
 		}
-		discriminatorPath := fmt.Sprintf("%s/variants/%d/discriminator", basePath, i)
 
 		if !slices.Contains(ownPropertyRefs, vt.Discriminator) {
 			results = append(results, rules.ValidationResult{
@@ -59,9 +59,8 @@ func ValidateVariantSemanticV1(
 		for c, vCase := range vt.Cases {
 			for p, prop := range vCase.Properties {
 				shape.refs = append(shape.refs, variantRef{
-					ref:      prop.Property,
-					required: prop.Required,
-					pointer:  fmt.Sprintf("%s/variants/%d/cases/%d/properties/%d/property", basePath, i, c, p),
+					ref:     prop.Property,
+					pointer: fmt.Sprintf("%s/variants/%d/cases/%d/properties/%d/property", basePath, i, c, p),
 				})
 			}
 			caseRef := fmt.Sprintf("%s/variants/%d/cases/%d/properties", basePath, i, c)
@@ -77,9 +76,8 @@ func ValidateVariantSemanticV1(
 
 		for p, prop := range vt.Default.Properties {
 			shape.refs = append(shape.refs, variantRef{
-				ref:      prop.Property,
-				required: prop.Required,
-				pointer:  fmt.Sprintf("%s/%d/property", defaultRef, p),
+				ref:     prop.Property,
+				pointer: fmt.Sprintf("%s/%d/property", defaultRef, p),
 			})
 		}
 		shapes = append(shapes, shape)

@@ -162,27 +162,27 @@ func TestGenerateEventTypes(t *testing.T) {
 		{
 			name:         "track on traits",
 			rules:        []plan.EventRule{rule(plan.EventTypeTrack, "Some Event", plan.IdentitySectionTraits)},
-			wantWarnings: []string{`invalid section "traits" for event type "track" and event name "Some Event"`},
+			wantWarnings: []string{`invalid section "traits" for event type "track" and event name "Some Event": track takes "properties"`},
 		},
 		{
 			name:         "identify on properties",
 			rules:        []plan.EventRule{rule(plan.EventTypeIdentify, "", plan.IdentitySectionProperties)},
-			wantWarnings: []string{`invalid section "properties" for event type "identify"`},
+			wantWarnings: []string{`invalid section "properties" for event type "identify": identify takes "traits" or "context.traits"`},
 		},
 		{
 			name:         "group on properties",
 			rules:        []plan.EventRule{rule(plan.EventTypeGroup, "", plan.IdentitySectionProperties)},
-			wantWarnings: []string{`invalid section "properties" for event type "group"`},
+			wantWarnings: []string{`invalid section "properties" for event type "group": group takes "traits" or "context.traits"`},
 		},
 		{
 			name:         "page on traits",
 			rules:        []plan.EventRule{rule(plan.EventTypePage, "", plan.IdentitySectionTraits)},
-			wantWarnings: []string{`invalid section "traits" for event type "page"`},
+			wantWarnings: []string{`invalid section "traits" for event type "page": page takes "properties"`},
 		},
 		{
 			name:         "screen on context.traits",
 			rules:        []plan.EventRule{rule(plan.EventTypeScreen, "", plan.IdentitySectionContextTraits)},
-			wantWarnings: []string{`invalid section "context.traits" for event type "screen"`},
+			wantWarnings: []string{`invalid section "context.traits" for event type "screen": screen takes "properties"`},
 		},
 		{
 			name:         "alias, which is not generated on any section",

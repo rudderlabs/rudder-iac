@@ -1084,12 +1084,32 @@ func TestJSONSchemaPlanProvider_MultipleVariantsKeepOrder(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, result.Rules, 1)
 
-	variants := result.Rules[0].Variants
-	require.Len(t, variants, 2)
-	assert.Equal(t, "method", variants[0].Discriminator)
-	assert.Equal(t, []any{"email"}, variants[0].Cases[0].Match)
-	assert.Equal(t, "plan", variants[1].Discriminator)
-	assert.Equal(t, []any{"pro"}, variants[1].Cases[0].Match)
+	assert.Equal(t, []plan.Variant{
+		{
+			Type:          "discriminator",
+			Discriminator: "method",
+			Cases: []plan.VariantCase{{
+				Match: []any{"email"},
+				Schema: plan.ObjectSchema{
+					Properties: map[string]plan.PropertySchema{
+						"email": constructPropertySchema("email", []plan.PropertyType{plan.PrimitiveTypeString}, true, nil, nil, nil),
+					},
+				},
+			}},
+		},
+		{
+			Type:          "discriminator",
+			Discriminator: "plan",
+			Cases: []plan.VariantCase{{
+				Match: []any{"pro"},
+				Schema: plan.ObjectSchema{
+					Properties: map[string]plan.PropertySchema{
+						"seats": constructPropertySchema("seats", []plan.PropertyType{plan.PrimitiveTypeInteger}, true, nil, nil, nil),
+					},
+				},
+			}},
+		},
+	}, result.Rules[0].Variants)
 }
 
 // apiResponses answers each API request with the body for its URL path.
