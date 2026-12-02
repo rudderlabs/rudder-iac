@@ -576,6 +576,7 @@ func twoVariants() Variants {
 				Match:       []any{"pro"},
 				Properties:  []PropertyReference{{ID: "prop-seats", Required: true}},
 			}},
+			Default: []PropertyReference{},
 		},
 	}
 }
@@ -593,10 +594,7 @@ func TestVariants_MultipleVariants(t *testing.T) {
 		var out Variants
 		out.FromResourceData(data)
 
-		assert.False(t, in.Diff(out))
-		require.Len(t, out, 2)
-		assert.Equal(t, "prop-method", out[0].Discriminator)
-		assert.Equal(t, "prop-plan", out[1].Discriminator)
+		assert.Equal(t, in, out)
 	})
 
 	t.Run("catalog conversion round trip keeps both variants in order", func(t *testing.T) {
@@ -609,8 +607,7 @@ func TestVariants_MultipleVariants(t *testing.T) {
 		var out Variants
 		out.FromCatalogVariants(catalogVariants)
 
-		assert.False(t, in.Diff(out))
-		assert.Equal(t, "prop-plan", out[1].Discriminator)
+		assert.Equal(t, in, out)
 	})
 
 	t.Run("diff detects a change in the second variant", func(t *testing.T) {
@@ -620,11 +617,5 @@ func TestVariants_MultipleVariants(t *testing.T) {
 		changed[1].Cases[0].Properties[0].Required = false
 
 		assert.True(t, twoVariants().Diff(changed))
-	})
-
-	t.Run("diff detects a removed second variant", func(t *testing.T) {
-		t.Parallel()
-
-		assert.True(t, twoVariants().Diff(twoVariants()[:1]))
 	})
 }

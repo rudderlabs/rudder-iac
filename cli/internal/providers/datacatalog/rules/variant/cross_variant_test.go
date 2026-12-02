@@ -27,6 +27,7 @@ func multiVariantGraph() *resources.Graph {
 	graph.AddResource(propertyResourceWithType("plan", "plan", "string"))
 	graph.AddResource(propertyResourceWithType("email", "email", "string"))
 	graph.AddResource(propertyResourceWithType("email_alt", "email", "string"))
+	graph.AddResource(propertyResourceWithType("method_alt", "method", "string"))
 	graph.AddResource(propertyResourceWithType("coupon", "coupon", "string"))
 	return graph
 }
@@ -88,18 +89,50 @@ func TestValidateVariantSemanticV1_MultipleVariants(t *testing.T) {
 		assert.Contains(t, results[0].Message, "same name 'email'")
 	})
 
-	t.Run("another variant's discriminator with a conflicting required flag", func(t *testing.T) {
+	t.Run("discriminator collides by name with a property of another variant", func(t *testing.T) {
 		t.Parallel()
 
 		variants := localcatalog.VariantsV1{
-			v1Variant("#property:method", localcatalog.PropertyReferenceV1{Property: "#property:method", Required: true}),
-			v1Variant("#property:plan", localcatalog.PropertyReferenceV1{Property: "#property:method", Required: false}),
+			v1Variant("#property:method", localcatalog.PropertyReferenceV1{Property: "#property:coupon"}),
+			v1Variant("#property:plan", localcatalog.PropertyReferenceV1{Property: "#property:method_alt"}),
 		}
 
 		results := ValidateVariantSemanticV1(variants, multiVariantOwn, multiVariantOwn, "/rules/0", multiVariantGraph())
 		require.Len(t, results, 1)
 		assert.Equal(t, "/rules/0/variants/1/cases/0/properties/0/property", results[0].Reference)
-		assert.Contains(t, results[0].Message, "required=false")
+		assert.Contains(t, results[0].Message, "same name 'method'")
+	})
+
+	t.Run("name collision is reported whatever the variant order", func(t *testing.T) {
+		t.Parallel()
+
+		twoInOne := v1Variant("#property:method",
+			localcatalog.PropertyReferenceV1{Property: "#property:email"},
+			localcatalog.PropertyReferenceV1{Property: "#property:email_alt"},
+		)
+		single := v1Variant("#property:plan", localcatalog.PropertyReferenceV1{Property: "#property:email"})
+
+		for name, variants := range map[string]localcatalog.VariantsV1{
+			"owner first": {twoInOne, single},
+			"owner last":  {single, twoInOne},
+		} {
+			results := ValidateVariantSemanticV1(variants, multiVariantOwn, multiVariantOwn, "/rules/0", multiVariantGraph())
+			assert.NotEmpty(t, results, name)
+		}
+	})
+
+	t.Run("a variant listing another variant's discriminator is rejected", func(t *testing.T) {
+		t.Parallel()
+
+		variants := localcatalog.VariantsV1{
+			v1Variant("#property:method", localcatalog.PropertyReferenceV1{Property: "#property:method", Required: true}),
+			v1Variant("#property:plan", localcatalog.PropertyReferenceV1{Property: "#property:method", Required: true}),
+		}
+
+		results := ValidateVariantSemanticV1(variants, multiVariantOwn, multiVariantOwn, "/rules/0", multiVariantGraph())
+		require.Len(t, results, 1)
+		assert.Equal(t, "/rules/0/variants/1/cases/0/properties/0/property", results[0].Reference)
+		assert.Equal(t, "variant 1 lists '#property:method', the discriminator of variant 0, remove it from this variant", results[0].Message)
 	})
 }
 

@@ -11,8 +11,7 @@ import (
 // variantRef is a property reference listed in a variant case or default,
 // normalised across the V0 ($ref) and V1 (property) spec shapes.
 type variantRef struct {
-	ref      string
-	required bool
+	ref string
 	// pointer is the JSON pointer of the reference field in the spec.
 	pointer string
 }
@@ -37,7 +36,7 @@ func validateCrossVariant(shapes []variantShape, graph *resources.Graph) []rules
 	var results []rules.ValidationResult
 	results = append(results, checkDuplicateDiscriminators(shapes)...)
 	results = append(results, checkPropertyNameCollisions(shapes, graph)...)
-	results = append(results, checkDiscriminatorRequiredConflicts(shapes)...)
+	results = append(results, checkForeignDiscriminators(shapes)...)
 	return results
 }
 
@@ -64,7 +63,8 @@ func checkDuplicateDiscriminators(shapes []variantShape) []rules.ValidationResul
 }
 
 // checkPropertyNameCollisions reports two different property refs in different
-// variants that resolve to the same property name. The same ref in two
+// variants that resolve to the same property name, like the control plane does.
+// The discriminator counts as a property of its variant. The same ref in two
 // variants is allowed, because the control plane keys properties by id.
 func checkPropertyNameCollisions(shapes []variantShape, graph *resources.Graph) []rules.ValidationResult {
 	type owner struct {
@@ -74,69 +74,56 @@ func checkPropertyNameCollisions(shapes []variantShape, graph *resources.Graph) 
 
 	var (
 		results []rules.ValidationResult
-		byName  = make(map[string]owner)
+		byName  = make(map[string][]owner)
 	)
 
 	for i, s := range shapes {
-		// A ref repeated inside one variant is reported elsewhere,
-		// so each ref is looked at once per variant.
-		seenInVariant := make(map[string]bool)
+		listings := append([]variantRef{{ref: s.discriminator, pointer: s.discriminatorPointer}}, s.refs...)
 
-		for _, r := range s.refs {
-			if seenInVariant[r.ref] {
-				continue
-			}
-			seenInVariant[r.ref] = true
-
+		for _, r := range listings {
 			name, ok := resolvePropertyName(r.ref, graph)
 			if !ok {
 				continue
 			}
 
-			prev, exists := byName[name]
-			if !exists {
-				byName[name] = owner{ref: r.ref, variant: i}
-				continue
+			// Every owner is kept, so the result does not depend on variant order.
+			var conflict *owner
+			for k, prev := range byName[name] {
+				if prev.variant != i && prev.ref != r.ref {
+					conflict = &byName[name][k]
+					break
+				}
 			}
-			if prev.ref == r.ref || prev.variant == i {
+			byName[name] = append(byName[name], owner{ref: r.ref, variant: i})
+			if conflict == nil {
 				continue
 			}
 			results = append(results, rules.ValidationResult{
 				Reference: r.pointer,
-				Message:   fmt.Sprintf("property '%s' has the same name '%s' as '%s' in variant %d, use one property reference", r.ref, name, prev.ref, prev.variant),
+				Message:   fmt.Sprintf("property '%s' has the same name '%s' as '%s' in variant %d, use one property reference", r.ref, name, conflict.ref, conflict.variant),
 			})
 		}
 	}
 	return results
 }
 
-// checkDiscriminatorRequiredConflicts reports a variant that lists another
-// variant's discriminator with a required flag its owner never uses.
-func checkDiscriminatorRequiredConflicts(shapes []variantShape) []rules.ValidationResult {
+// checkForeignDiscriminators rejects a variant that lists another variant's
+// discriminator in its cases or default. A variant may list its own.
+func checkForeignDiscriminators(shapes []variantShape) []rules.ValidationResult {
 	var results []rules.ValidationResult
 
 	for i, owner := range shapes {
-		ownerFlags := make(map[bool]bool)
-		for _, r := range owner.refs {
-			if r.ref == owner.discriminator {
-				ownerFlags[r.required] = true
-			}
-		}
-		if len(ownerFlags) == 0 {
-			continue
-		}
-
 		for j, other := range shapes {
 			if j == i {
 				continue
 			}
 			for _, r := range other.refs {
-				if r.ref != owner.discriminator || ownerFlags[r.required] {
+				if r.ref != owner.discriminator {
 					continue
 				}
 				results = append(results, rules.ValidationResult{
 					Reference: r.pointer,
-					Message:   fmt.Sprintf("discriminator '%s' of variant %d is listed here with required=%t, which conflicts with its required flag in variant %d", r.ref, i, r.required, i),
+					Message:   fmt.Sprintf("variant %d lists '%s', the discriminator of variant %d, remove it from this variant", j, r.ref, i),
 				})
 			}
 		}
