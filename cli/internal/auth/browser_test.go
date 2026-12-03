@@ -40,10 +40,10 @@ func TestCallbackHandler(t *testing.T) {
 			want:       &callbackResult{code: "abc"},
 		},
 		{
-			name:       "returns the token endpoint the backend named",
-			target:     "/callback?code=abc&token_endpoint=https%3A%2F%2Fapi.eu.rudderstack.com%2FcliAuth%2Ftoken&state=" + testState,
+			name:       "ignores a token_endpoint on the callback, so the redirect cannot steer the code",
+			target:     "/callback?code=abc&token_endpoint=https%3A%2F%2Fevil.example%2FcliAuth%2Ftoken&state=" + testState,
 			wantStatus: http.StatusOK,
-			want:       &callbackResult{code: "abc", tokenEndpoint: "https://api.eu.rudderstack.com/cliAuth/token"},
+			want:       &callbackResult{code: "abc"},
 		},
 		{
 			name:       "reports a refusal",
@@ -213,76 +213,6 @@ func TestExchangeCode_EmptyToken(t *testing.T) {
 type errString string
 
 func (e errString) Error() string { return string(e) }
-
-func TestResolveTokenEndpoint(t *testing.T) {
-	t.Parallel()
-
-	const api = "https://api.rudderstack.com"
-	tests := []struct {
-		name    string
-		raw     string
-		apiURL  string
-		want    string
-		wantErr bool
-	}{
-		{name: "falls back to the configured API", apiURL: api + "/", want: api + "/cliAuth/token"},
-		{name: "accepts another rudderstack.com region", raw: "https://api.eu.rudderstack.com/cliAuth/token", apiURL: api, want: "https://api.eu.rudderstack.com/cliAuth/token"},
-		{name: "accepts the configured host over http", raw: "http://localhost:5000/cliAuth/token", apiURL: "http://localhost:5000", want: "http://localhost:5000/cliAuth/token"},
-		{name: "accepts the India region", raw: "https://api.in.rudderstack.com/cliAuth/token", apiURL: api, want: "https://api.in.rudderstack.com/cliAuth/token"},
-		{name: "refuses another rudderstack.com subdomain", raw: "https://dangling.rudderstack.com/cliAuth/token", apiURL: api, wantErr: true},
-		{name: "refuses a staging host unless it is the configured one", raw: "https://api.staging.rudderstack.com/cliAuth/token", apiURL: api, wantErr: true},
-		{name: "refuses a host that only starts like rudderstack.com", raw: "https://api.rudderstack.com.evil.example/cliAuth/token", apiURL: api, wantErr: true},
-		{name: "refuses a host that only contains rudderstack.com", raw: "https://evilrudderstack.com/cliAuth/token", apiURL: api, wantErr: true},
-		{name: "refuses http on another host", raw: "http://api.eu.rudderstack.com/cliAuth/token", apiURL: api, wantErr: true},
-		{name: "refuses an explicit port on another host", raw: "https://api.eu.rudderstack.com:8443/cliAuth/token", apiURL: api, wantErr: true},
-		{name: "refuses credentials in the URL", raw: "https://user:pw@api.eu.rudderstack.com/cliAuth/token", apiURL: api, wantErr: true},
-		{name: "refuses another path", raw: "https://api.eu.rudderstack.com/other", apiURL: api, wantErr: true},
-		{name: "refuses a query", raw: "https://api.eu.rudderstack.com/cliAuth/token?x=1", apiURL: api, wantErr: true},
-		{name: "refuses a value that is not a URL", raw: "::not a url", apiURL: api, wantErr: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got, err := resolveTokenEndpoint(tt.raw, tt.apiURL)
-			if tt.wantErr {
-				require.Error(t, err)
-				return
-			}
-			require.NoError(t, err)
-			assert.Equal(t, tt.want, got)
-		})
-	}
-}
-
-func TestTrustedIssuer(t *testing.T) {
-	t.Parallel()
-
-	const api = "https://api.rudderstack.com"
-	tests := []struct {
-		name   string
-		issuer string
-		apiURL string
-		want   bool
-	}{
-		{name: "a listed regional host", issuer: "https://api.eu.rudderstack.com", apiURL: api, want: true},
-		{name: "the configured host", issuer: "http://localhost:5000", apiURL: "http://localhost:5000", want: true},
-		{name: "a trailing slash", issuer: "https://api.rudderstack.com/", apiURL: api, want: true},
-		{name: "a subdomain that is not listed", issuer: "https://dangling.rudderstack.com", apiURL: api},
-		{name: "a host written into config.json", issuer: "https://evil.example", apiURL: api},
-		{name: "http on a listed host", issuer: "http://api.rudderstack.com", apiURL: api},
-		{name: "a path", issuer: "https://api.rudderstack.com/x", apiURL: api},
-		{name: "credentials", issuer: "https://user@api.rudderstack.com", apiURL: api},
-		{name: "empty", issuer: "", apiURL: api},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, tt.want, trustedIssuer(tt.issuer, tt.apiURL))
-		})
-	}
-}
 
 func TestExchangeCode_DoesNotFollowRedirects(t *testing.T) {
 	t.Parallel()
