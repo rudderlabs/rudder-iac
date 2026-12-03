@@ -22,6 +22,8 @@ type TokenGrant struct {
 	WorkspaceID   string `json:"workspaceId"`
 	WorkspaceName string `json:"workspaceName"`
 	TokenName     string `json:"tokenName"`
+	// ExpiresAt is when the token stops working, RFC 3339. Empty when the backend sends none.
+	ExpiresAt string `json:"expiresAt"`
 	// Issuer is the base URL of the backend that redeemed the code, where the
 	// token is revoked later. The CLI sets it, the backend does not send it.
 	Issuer string `json:"-"`

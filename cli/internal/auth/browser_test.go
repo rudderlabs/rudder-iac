@@ -149,7 +149,7 @@ func TestExchangeCode(t *testing.T) {
 		assert.Empty(t, r.Header.Get("Authorization"))
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&got))
 
-		_, _ = w.Write([]byte(`{"accessToken":"pat","tokenType":"Bearer","workspaceId":"ws-1","workspaceName":"Prod","tokenName":"rudder-cli on host"}`))
+		_, _ = w.Write([]byte(`{"accessToken":"pat","tokenType":"Bearer","workspaceId":"ws-1","workspaceName":"Prod","tokenName":"rudder-cli on host","expiresAt":"2027-01-02T03:04:05.000Z"}`))
 	}))
 	t.Cleanup(srv.Close)
 
@@ -167,6 +167,7 @@ func TestExchangeCode(t *testing.T) {
 		WorkspaceID:   "ws-1",
 		WorkspaceName: "Prod",
 		TokenName:     "rudder-cli on host",
+		ExpiresAt:     "2027-01-02T03:04:05.000Z",
 	}, grant)
 }
 

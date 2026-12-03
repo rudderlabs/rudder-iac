@@ -52,7 +52,7 @@ func Login(ctx context.Context, opts LoginOptions) error {
 	}
 
 	record := func(g *TokenGrant) error {
-		return config.SetKeychainLogin(g.WorkspaceID, g.WorkspaceName, g.TokenName, g.Issuer)
+		return config.SetKeychainLogin(g.WorkspaceID, g.WorkspaceName, g.TokenName, g.Issuer, normalizeExpiry(g.ExpiresAt))
 	}
 	if err := saveLogin(NewKeychain(), KeychainAccount(cfg.APIURL), grant, previous, record); err != nil {
 		// Nothing holds the new token, so revoke it rather than leave it live.
@@ -73,16 +73,21 @@ func Login(ctx context.Context, opts LoginOptions) error {
 		return fmt.Errorf("fetching workspace information: %w", err)
 	}
 
+	expiresAt := normalizeExpiry(grant.ExpiresAt)
 	if opts.JSONOutput {
-		return json.NewEncoder(opts.Stdout).Encode(map[string]string{
+		out := map[string]string{
 			"status":        "authenticated",
 			"workspaceID":   workspace.ID,
 			"workspaceName": workspace.Name,
 			"tokenName":     grant.TokenName,
 			"tokenStore":    config.TokenStoreKeychain,
-		})
+		}
+		if expiresAt != "" {
+			out["expiresAt"] = expiresAt
+		}
+		return json.NewEncoder(opts.Stdout).Encode(out)
 	}
-	_, err = fmt.Fprintf(opts.Stdout, "Signed in to workspace %q (%s). The token is in the OS keychain.\n", workspace.Name, workspace.ID)
+	_, err = fmt.Fprintf(opts.Stdout, "Signed in to workspace %q (%s). The token is in the OS keychain%s.\n", workspace.Name, workspace.ID, expiryClause(expiresAt))
 	return err
 }
 
@@ -102,6 +107,15 @@ func saveLogin(store TokenStore, account string, grant *TokenGrant, previous *st
 		return fmt.Errorf("recording the login in the config file: %w", err)
 	}
 	return nil
+}
+
+// expiryClause is the end of the sign-in message: " and expires on 2 Jan 2027", or nothing.
+func expiryClause(expiresAt string) string {
+	t, err := time.Parse(time.RFC3339, expiresAt)
+	if err != nil {
+		return ""
+	}
+	return " and expires on " + t.UTC().Format("2 Jan 2006")
 }
 
 // clientName names the token after this machine. RUDDERSTACK_CLI_DEVICE_NAME
