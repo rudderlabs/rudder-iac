@@ -22,6 +22,9 @@ type TokenGrant struct {
 	WorkspaceID   string `json:"workspaceId"`
 	WorkspaceName string `json:"workspaceName"`
 	TokenName     string `json:"tokenName"`
+	// Issuer is the base URL of the backend that redeemed the code, where the
+	// token is revoked later. The CLI sets it, the backend does not send it.
+	Issuer string `json:"-"`
 }
 
 type BrowserLoginOptions struct {
@@ -38,8 +41,9 @@ type BrowserLoginOptions struct {
 }
 
 type callbackResult struct {
-	code string
-	err  error
+	code          string
+	tokenEndpoint string
+	err           error
 }
 
 // BrowserLogin runs the authorization code + PKCE flow over a loopback
@@ -48,6 +52,10 @@ func BrowserLogin(ctx context.Context, opts BrowserLoginOptions) (*TokenGrant, e
 	verifier, err := newCodeVerifier()
 	if err != nil {
 		return nil, fmt.Errorf("generating code verifier: %w", err)
+	}
+	confirmation, err := newConfirmationCode()
+	if err != nil {
+		return nil, err
 	}
 	state, err := newState()
 	if err != nil {
@@ -77,7 +85,8 @@ func BrowserLogin(ctx context.Context, opts BrowserLoginOptions) (*TokenGrant, e
 		}
 	}()
 
-	loginURL := authorizeURL(opts.AppURL, redirectURI, codeChallengeS256(verifier), state, opts.ClientName)
+	loginURL := authorizeURL(opts.AppURL, redirectURI, codeChallengeS256(verifier), state, opts.ClientName, confirmationHash(confirmation))
+	fmt.Fprintf(opts.Progress, "Confirmation code: %s\nThe sign-in page asks for it. Approve only a sign-in you started here.\n\n", confirmation)
 	fmt.Fprintf(opts.Progress, "Open this URL to sign in and pick a workspace:\n\n  %s\n\n", loginURL)
 	if !opts.NoBrowser {
 		if err := opts.OpenBrowser(loginURL); err != nil {
@@ -100,16 +109,51 @@ func BrowserLogin(ctx context.Context, opts BrowserLoginOptions) (*TokenGrant, e
 		return nil, res.err
 	}
 
-	return exchangeCode(ctx, opts.HTTPClient, opts.APIURL, res.code, verifier, redirectURI)
+	endpoint, err := resolveTokenEndpoint(res.tokenEndpoint, opts.APIURL)
+	if err != nil {
+		return nil, err
+	}
+	grant, err := exchangeCode(ctx, opts.HTTPClient, endpoint, res.code, verifier, redirectURI)
+	if err != nil {
+		return nil, err
+	}
+	u, _ := url.Parse(endpoint)
+	grant.Issuer = u.Scheme + "://" + u.Host
+	return grant, nil
 }
 
-func authorizeURL(appURL, redirectURI, challenge, state, clientName string) string {
+// resolveTokenEndpoint picks where to redeem the code. The backend that issued
+// it names its own endpoint, because an approval in one region cannot be
+// redeemed in another. The callback is reachable by other local processes, so
+// the CLI sends the code and verifier only to the host it already trusts or to
+// an HTTPS rudderstack.com host.
+func resolveTokenEndpoint(raw, apiURL string) (string, error) {
+	const tokenPath = "/cliAuth/token"
+	if raw == "" {
+		return strings.TrimSuffix(apiURL, "/") + tokenPath, nil
+	}
+
+	u, err := url.Parse(raw)
+	if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != tokenPath {
+		return "", fmt.Errorf("refusing token endpoint %q: not a %s URL", raw, tokenPath)
+	}
+	if api, err := url.Parse(apiURL); err == nil && u.Scheme == api.Scheme && u.Host == api.Host {
+		return u.String(), nil
+	}
+	if u.Scheme == "https" && u.Port() == "" && strings.HasSuffix(strings.ToLower(u.Hostname()), ".rudderstack.com") {
+		return u.String(), nil
+	}
+	return "", fmt.Errorf("refusing token endpoint %q: it is not an HTTPS rudderstack.com host", raw)
+}
+
+func authorizeURL(appURL, redirectURI, challenge, state, clientName, confirmation string) string {
 	q := url.Values{
 		"redirect_uri":          {redirectURI},
 		"code_challenge":        {challenge},
 		"code_challenge_method": {"S256"},
 		"state":                 {state},
 		"client_name":           {clientName},
+		"code_confirmation":     {confirmation},
 	}
 	return strings.TrimSuffix(appURL, "/") + "/cli-login?" + q.Encode()
 }
@@ -138,6 +182,7 @@ func newCallbackHandler(state string, done chan<- callbackResult) http.Handler {
 			res.err = errors.New("callback has no authorization code")
 		default:
 			res.code = q.Get("code")
+			res.tokenEndpoint = q.Get("token_endpoint")
 		}
 
 		if res.err != nil {
@@ -160,7 +205,7 @@ type tokenRequest struct {
 	RedirectURI  string `json:"redirectUri"`
 }
 
-func exchangeCode(ctx context.Context, httpClient *http.Client, apiURL, code, verifier, redirectURI string) (*TokenGrant, error) {
+func exchangeCode(ctx context.Context, httpClient *http.Client, endpoint, code, verifier, redirectURI string) (*TokenGrant, error) {
 	body, err := json.Marshal(tokenRequest{
 		GrantType:    "authorization_code",
 		Code:         code,
@@ -171,7 +216,6 @@ func exchangeCode(ctx context.Context, httpClient *http.Client, apiURL, code, ve
 		return nil, fmt.Errorf("encoding token request: %w", err)
 	}
 
-	endpoint := strings.TrimSuffix(apiURL, "/") + "/cliAuth/token"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("building token request: %w", err)

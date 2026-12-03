@@ -39,6 +39,12 @@ func TestCallbackHandler(t *testing.T) {
 			want:       &callbackResult{code: "abc"},
 		},
 		{
+			name:       "returns the token endpoint the backend named",
+			target:     "/callback?code=abc&token_endpoint=https%3A%2F%2Fapi.eu.rudderstack.com%2FcliAuth%2Ftoken&state=" + testState,
+			wantStatus: http.StatusOK,
+			want:       &callbackResult{code: "abc", tokenEndpoint: "https://api.eu.rudderstack.com/cliAuth/token"},
+		},
+		{
 			name:       "reports a refusal",
 			target:     "/callback?error=access_denied&state=" + testState,
 			wantStatus: http.StatusBadRequest,
@@ -116,7 +122,7 @@ func TestCallbackHandler_EscapesErrorInPage(t *testing.T) {
 func TestAuthorizeURL(t *testing.T) {
 	t.Parallel()
 
-	got := authorizeURL("http://localhost:13000/", "http://127.0.0.1:5555/callback", "chal", "st", "rudder-cli on host")
+	got := authorizeURL("http://localhost:13000/", "http://127.0.0.1:5555/callback", "chal", "st", "rudder-cli on host", "hash")
 
 	u, err := url.Parse(got)
 	require.NoError(t, err)
@@ -128,6 +134,7 @@ func TestAuthorizeURL(t *testing.T) {
 		"code_challenge_method": {"S256"},
 		"state":                 {"st"},
 		"client_name":           {"rudder-cli on host"},
+		"code_confirmation":     {"hash"},
 	}, u.Query())
 }
 
@@ -145,7 +152,7 @@ func TestExchangeCode(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	grant, err := exchangeCode(context.Background(), srv.Client(), srv.URL, "code", "verifier", "http://127.0.0.1:1/callback")
+	grant, err := exchangeCode(context.Background(), srv.Client(), srv.URL+"/cliAuth/token", "code", "verifier", "http://127.0.0.1:1/callback")
 
 	require.NoError(t, err)
 	assert.Equal(t, tokenRequest{
@@ -182,7 +189,7 @@ func TestExchangeCode_ErrorBody(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 
-			_, err := exchangeCode(context.Background(), srv.Client(), srv.URL, "code", "verifier", "http://127.0.0.1:1/callback")
+			_, err := exchangeCode(context.Background(), srv.Client(), srv.URL+"/cliAuth/token", "code", "verifier", "http://127.0.0.1:1/callback")
 
 			assert.EqualError(t, err, tc.want)
 		})
@@ -197,7 +204,7 @@ func TestExchangeCode_EmptyToken(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	_, err := exchangeCode(context.Background(), srv.Client(), srv.URL, "code", "verifier", "http://127.0.0.1:1/callback")
+	_, err := exchangeCode(context.Background(), srv.Client(), srv.URL+"/cliAuth/token", "code", "verifier", "http://127.0.0.1:1/callback")
 
 	assert.EqualError(t, err, "token response has no access token")
 }
@@ -205,3 +212,41 @@ func TestExchangeCode_EmptyToken(t *testing.T) {
 type errString string
 
 func (e errString) Error() string { return string(e) }
+
+func TestResolveTokenEndpoint(t *testing.T) {
+	t.Parallel()
+
+	const api = "https://api.rudderstack.com"
+	tests := []struct {
+		name    string
+		raw     string
+		apiURL  string
+		want    string
+		wantErr bool
+	}{
+		{name: "falls back to the configured API", apiURL: api + "/", want: api + "/cliAuth/token"},
+		{name: "accepts another rudderstack.com region", raw: "https://api.eu.rudderstack.com/cliAuth/token", apiURL: api, want: "https://api.eu.rudderstack.com/cliAuth/token"},
+		{name: "accepts the configured host over http", raw: "http://localhost:5000/cliAuth/token", apiURL: "http://localhost:5000", want: "http://localhost:5000/cliAuth/token"},
+		{name: "refuses a host that only starts like rudderstack.com", raw: "https://api.rudderstack.com.evil.example/cliAuth/token", apiURL: api, wantErr: true},
+		{name: "refuses a host that only contains rudderstack.com", raw: "https://evilrudderstack.com/cliAuth/token", apiURL: api, wantErr: true},
+		{name: "refuses http on another host", raw: "http://api.eu.rudderstack.com/cliAuth/token", apiURL: api, wantErr: true},
+		{name: "refuses an explicit port on another host", raw: "https://api.eu.rudderstack.com:8443/cliAuth/token", apiURL: api, wantErr: true},
+		{name: "refuses credentials in the URL", raw: "https://user:pw@api.eu.rudderstack.com/cliAuth/token", apiURL: api, wantErr: true},
+		{name: "refuses another path", raw: "https://api.eu.rudderstack.com/other", apiURL: api, wantErr: true},
+		{name: "refuses a query", raw: "https://api.eu.rudderstack.com/cliAuth/token?x=1", apiURL: api, wantErr: true},
+		{name: "refuses a value that is not a URL", raw: "::not a url", apiURL: api, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := resolveTokenEndpoint(tt.raw, tt.apiURL)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

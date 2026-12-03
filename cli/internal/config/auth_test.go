@@ -42,7 +42,7 @@ func TestSetKeychainLogin_RemovesFileToken(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte(`{"auth":{"accessToken":"old"},"debug":true}`), 0o600))
 	InitConfig(path)
 
-	SetKeychainLogin("ws-1", "Prod")
+	SetKeychainLogin("ws-1", "Prod", "tok", "https://api.rudderstack.com")
 
 	cfg := GetConfig()
 	assert.Equal(t, "", cfg.Auth.AccessToken)

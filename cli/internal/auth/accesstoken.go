@@ -35,6 +35,9 @@ func Login(ctx context.Context, opts LoginOptions) error {
 		httpClient = &http.Client{Timeout: 30 * time.Second}
 	)
 
+	// Read the previous login before the new token replaces it in the keychain.
+	previous := loadStoredLogin(cfg)
+
 	grant, err := BrowserLogin(ctx, BrowserLoginOptions{
 		AppURL:      cfg.AppURL,
 		APIURL:      cfg.APIURL,
@@ -50,9 +53,15 @@ func Login(ctx context.Context, opts LoginOptions) error {
 	}
 
 	if err := NewKeychain().Set(KeychainAccount(cfg.APIURL), grant.AccessToken); err != nil {
+		// Nothing holds the new token, so revoke it rather than leave it live.
+		revokeBestEffort(ctx, httpClient, opts.Stderr, grant.Issuer, grant.WorkspaceID, grant.TokenName, grant.AccessToken)
 		return fmt.Errorf("storing token in keychain (use `rudder-cli auth login --with-token` where no keychain exists): %w", err)
 	}
-	config.SetKeychainLogin(grant.WorkspaceID, grant.WorkspaceName)
+	config.SetKeychainLogin(grant.WorkspaceID, grant.WorkspaceName, grant.TokenName, grant.Issuer)
+	// Only now, with the new token stored, revoke the one it replaced.
+	if previous != nil && previous.name != grant.TokenName {
+		revokeBestEffort(ctx, httpClient, opts.Stderr, previous.issuer, previous.workspaceID, previous.name, previous.token)
+	}
 
 	c, err := client.New(grant.AccessToken, client.WithBaseURL(cfg.APIURL), client.WithUserAgent(opts.UserAgent))
 	if err != nil {
@@ -129,13 +138,25 @@ func readTokenLine(r io.Reader) (string, error) {
 // Logout removes the keychain token and every auth key from the config file.
 // A RUDDERSTACK_ACCESS_TOKEN in the environment stays in effect.
 func Logout(stderr io.Writer) error {
+	cfg := config.GetConfig()
+	revoked := false
+	if stored := loadStoredLogin(cfg); stored != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		revoked = revokeBestEffort(ctx, &http.Client{Timeout: 15 * time.Second}, stderr, stored.issuer, stored.workspaceID, stored.name, stored.token)
+	}
+
 	// Keep the marker when the delete fails, so a later logout looks again.
-	if err := removeKeychainToken(config.GetConfig()); err != nil {
+	if err := removeKeychainToken(cfg); err != nil {
 		return err
 	}
 	config.ClearAuth()
 
-	fmt.Fprintln(stderr, "Signed out. The token stays valid until you revoke it in the RudderStack app.")
+	if revoked {
+		fmt.Fprintln(stderr, "Signed out and revoked the token.")
+	} else {
+		fmt.Fprintln(stderr, "Signed out. The token stays valid until you revoke it in the RudderStack app.")
+	}
 	if os.Getenv(config.AccessTokenEnvVar) != "" {
 		fmt.Fprintf(stderr, "%s is still set in your environment.\n", config.AccessTokenEnvVar)
 	}
