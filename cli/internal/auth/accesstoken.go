@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -32,7 +31,7 @@ type LoginOptions struct {
 func Login(ctx context.Context, opts LoginOptions) error {
 	var (
 		cfg        = config.GetConfig()
-		httpClient = &http.Client{Timeout: 30 * time.Second}
+		httpClient = newHTTPClient(30 * time.Second)
 	)
 
 	// Read the previous login before the new token replaces it in the keychain.
@@ -52,12 +51,14 @@ func Login(ctx context.Context, opts LoginOptions) error {
 		return err
 	}
 
-	if err := NewKeychain().Set(KeychainAccount(cfg.APIURL), grant.AccessToken); err != nil {
+	record := func(g *TokenGrant) error {
+		return config.SetKeychainLogin(g.WorkspaceID, g.WorkspaceName, g.TokenName, g.Issuer)
+	}
+	if err := saveLogin(NewKeychain(), KeychainAccount(cfg.APIURL), grant, previous, record); err != nil {
 		// Nothing holds the new token, so revoke it rather than leave it live.
 		revokeBestEffort(ctx, httpClient, opts.Stderr, grant.Issuer, grant.WorkspaceID, grant.TokenName, grant.AccessToken)
-		return fmt.Errorf("storing token in keychain (use `rudder-cli auth login --with-token` where no keychain exists): %w", err)
+		return err
 	}
-	config.SetKeychainLogin(grant.WorkspaceID, grant.WorkspaceName, grant.TokenName, grant.Issuer)
 	// Only now, with the new token stored, revoke the one it replaced.
 	if previous != nil && previous.name != grant.TokenName {
 		revokeBestEffort(ctx, httpClient, opts.Stderr, previous.issuer, previous.workspaceID, previous.name, previous.token)
@@ -83,6 +84,24 @@ func Login(ctx context.Context, opts LoginOptions) error {
 	}
 	_, err = fmt.Fprintf(opts.Stdout, "Signed in to workspace %q (%s). The token is in the OS keychain.\n", workspace.Name, workspace.ID)
 	return err
+}
+
+// saveLogin stores the new token in the keychain and records it in the config. When the config
+// write fails it puts the keychain back as it was, so the previous login still works and the caller
+// can revoke the new token.
+func saveLogin(store TokenStore, account string, grant *TokenGrant, previous *storedLogin, record func(*TokenGrant) error) error {
+	if err := store.Set(account, grant.AccessToken); err != nil {
+		return fmt.Errorf("storing token in keychain (use `rudder-cli auth login --with-token` where no keychain exists): %w", err)
+	}
+	if err := record(grant); err != nil {
+		if previous != nil {
+			_ = store.Set(account, previous.token)
+		} else {
+			_ = store.Delete(account)
+		}
+		return fmt.Errorf("recording the login in the config file: %w", err)
+	}
+	return nil
 }
 
 // clientName names the token after this machine. RUDDERSTACK_CLI_DEVICE_NAME
@@ -143,7 +162,7 @@ func Logout(stderr io.Writer) error {
 	if stored := loadStoredLogin(cfg); stored != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		revoked = revokeBestEffort(ctx, &http.Client{Timeout: 15 * time.Second}, stderr, stored.issuer, stored.workspaceID, stored.name, stored.token)
+		revoked = revokeBestEffort(ctx, newHTTPClient(15*time.Second), stderr, stored.issuer, stored.workspaceID, stored.name, stored.token)
 	}
 
 	// Keep the marker when the delete fails, so a later logout looks again.
