@@ -62,7 +62,7 @@ func TestSetFileToken_DropsKeychainMarker(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte(`{"auth":{"tokenStore":"keychain","workspaceID":"ws-1"}}`), 0o600))
 	InitConfig(path)
 
-	SetFileToken("new")
+	require.NoError(t, SetFileToken("new"))
 
 	cfg := GetConfig()
 	assert.Equal(t, "new", cfg.Auth.AccessToken)

@@ -12,8 +12,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os/exec"
-	"runtime"
 	"strings"
 	"time"
 )
@@ -21,7 +19,6 @@ import (
 // TokenGrant is the config-backend reply to a code exchange.
 type TokenGrant struct {
 	AccessToken   string `json:"accessToken"`
-	TokenType     string `json:"tokenType"`
 	WorkspaceID   string `json:"workspaceId"`
 	WorkspaceName string `json:"workspaceName"`
 	TokenName     string `json:"tokenName"`
@@ -97,7 +94,7 @@ func BrowserLogin(ctx context.Context, opts BrowserLoginOptions) (*TokenGrant, e
 	select {
 	case res = <-done:
 	case <-ctx.Done():
-		return nil, fmt.Errorf("waiting for the browser: %w", ctx.Err())
+		return nil, fmt.Errorf("no sign-in within %s (%w). Run `rudder-cli auth login --no-browser` to print the URL, or pipe a token into `rudder-cli auth login --with-token`", opts.Timeout, ctx.Err())
 	}
 	if res.err != nil {
 		return nil, res.err
@@ -146,7 +143,7 @@ func newCallbackHandler(state string, done chan<- callbackResult) http.Handler {
 		if res.err != nil {
 			writePage(w, http.StatusBadRequest, "Sign-in failed", res.err.Error()+". Return to the terminal.")
 		} else {
-			writePage(w, http.StatusOK, "rudder-cli is signed in", "You can close this tab and return to your terminal or agent.")
+			writePage(w, http.StatusOK, "Authorization received", "Return to your terminal to finish signing in. You can close this tab.")
 		}
 
 		select {
@@ -221,18 +218,6 @@ func exchangeCode(ctx context.Context, httpClient *http.Client, apiURL, code, ve
 		return nil, errors.New("token response has no access token")
 	}
 	return grant, nil
-}
-
-// OpenBrowser opens u in the default browser without waiting for it.
-func OpenBrowser(u string) error {
-	switch runtime.GOOS {
-	case "darwin":
-		return exec.Command("open", u).Start()
-	case "windows":
-		return exec.Command("rundll32", "url.dll,FileProtocolHandler", u).Start()
-	default:
-		return exec.Command("xdg-open", u).Start()
-	}
 }
 
 func writePage(w http.ResponseWriter, status int, title, message string) {

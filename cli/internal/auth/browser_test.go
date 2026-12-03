@@ -156,7 +156,6 @@ func TestExchangeCode(t *testing.T) {
 	}, got)
 	assert.Equal(t, &TokenGrant{
 		AccessToken:   "pat",
-		TokenType:     "Bearer",
 		WorkspaceID:   "ws-1",
 		WorkspaceName: "Prod",
 		TokenName:     "rudder-cli on host",

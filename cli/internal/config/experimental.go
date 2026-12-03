@@ -36,6 +36,10 @@ type ExperimentalConfig struct {
 	// released yet (docs/oauth-account-handoff.md), so they cannot work against
 	// production and must stay opt-in until it ships.
 	OAuthAccounts bool `mapstructure:"oauthAccounts"`
+	// BrowserLogin makes `auth login` sign in through the browser and store the
+	// token in the OS keychain. It calls the config-backend /cliAuth endpoints and
+	// the web app /cli-login page, which are not released yet, so it stays opt-in.
+	BrowserLogin bool `mapstructure:"browserLogin"`
 }
 
 // getAvailableExperimentalFlags returns information about all available experimental flags

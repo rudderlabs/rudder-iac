@@ -14,6 +14,7 @@ import (
 
 	"github.com/rudderlabs/rudder-iac/api/client"
 	"github.com/rudderlabs/rudder-iac/cli/internal/config"
+	"github.com/rudderlabs/rudder-iac/cli/internal/oauthhandoff"
 	"github.com/rudderlabs/rudder-iac/cli/internal/ui"
 	"golang.org/x/term"
 )
@@ -38,10 +39,10 @@ func Login(ctx context.Context, opts LoginOptions) error {
 		AppURL:      cfg.AppURL,
 		APIURL:      cfg.APIURL,
 		ClientName:  clientName(),
-		NoBrowser:   opts.NoBrowser,
+		NoBrowser:   opts.NoBrowser || !oauthhandoff.CanOpenBrowser(),
 		Timeout:     5 * time.Minute,
 		Progress:    opts.Stderr,
-		OpenBrowser: OpenBrowser,
+		OpenBrowser: oauthhandoff.OpenBrowser,
 		HTTPClient:  httpClient,
 	})
 	if err != nil {
@@ -108,10 +109,13 @@ func LoginWithToken(stdin *os.File) error {
 		return errors.New("access token is empty")
 	}
 
-	// A keychain token outranks the file, so drop it to make this one current.
-	removeKeychainToken(config.GetConfig())
-	config.SetFileToken(accessToken)
-	return nil
+	// Write the file first: when the write is refused, the keychain login stays.
+	// A keychain token outranks the file, so drop it once the file holds the new one.
+	cfg := config.GetConfig()
+	if err := config.SetFileToken(accessToken); err != nil {
+		return err
+	}
+	return removeKeychainToken(cfg)
 }
 
 func readTokenLine(r io.Reader) (string, error) {
@@ -125,7 +129,10 @@ func readTokenLine(r io.Reader) (string, error) {
 // Logout removes the keychain token and every auth key from the config file.
 // A RUDDERSTACK_ACCESS_TOKEN in the environment stays in effect.
 func Logout(stderr io.Writer) error {
-	removeKeychainToken(config.GetConfig())
+	// Keep the marker when the delete fails, so a later logout looks again.
+	if err := removeKeychainToken(config.GetConfig()); err != nil {
+		return err
+	}
 	config.ClearAuth()
 
 	fmt.Fprintln(stderr, "Signed out. The token stays valid until you revoke it in the RudderStack app.")
@@ -137,12 +144,13 @@ func Logout(stderr io.Writer) error {
 
 // removeKeychainToken skips the keychain unless a browser login put a token
 // there, so CI runners with no Secret Service never touch it.
-func removeKeychainToken(cfg config.Config) {
+func removeKeychainToken(cfg config.Config) error {
 	if cfg.Auth.TokenStore != config.TokenStoreKeychain {
-		return
+		return nil
 	}
 	err := NewKeychain().Delete(KeychainAccount(cfg.APIURL))
 	if err != nil && !errors.Is(err, ErrTokenNotFound) {
-		log.Warn("removing token from keychain", "error", err)
+		return fmt.Errorf("removing token from keychain: %w", err)
 	}
+	return nil
 }

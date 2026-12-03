@@ -5,6 +5,7 @@ import (
 
 	"github.com/rudderlabs/rudder-iac/cli/internal/auth"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/telemetry"
+	"github.com/rudderlabs/rudder-iac/cli/internal/config"
 	"github.com/spf13/cobra"
 )
 
@@ -25,6 +26,8 @@ func NewCmdAuth() *cobra.Command {
 		Use:   "login",
 		Short: "Sign in through the browser and store a workspace token in the OS keychain",
 		Long: `Sign in through the browser and store a workspace token in the OS keychain.
+Browser sign-in is experimental: set RUDDERSTACK_CLI_EXPERIMENTAL=true and
+RUDDERSTACK_X_BROWSER_LOGIN=true. Without them, login prompts for a token.
 
 Use --with-token in CI or where no keychain exists: it reads a token from stdin
 and stores it in the config file.`,
@@ -37,7 +40,9 @@ and stores it in the config file.`,
 				telemetry.TrackCommand(telemetry.CommandName(cmd), err)
 			}()
 
-			if withToken {
+			// Without the flag, login keeps its old behavior: prompt for a token on a
+			// terminal, read it from stdin otherwise.
+			if withToken || !config.GetConfig().ExperimentalFlags.BrowserLogin {
 				return auth.LoginWithToken(os.Stdin)
 			}
 
@@ -54,6 +59,7 @@ and stores it in the config file.`,
 	loginCmd.Flags().BoolVar(&noBrowser, "no-browser", false, "Print the sign-in URL without opening a browser")
 	loginCmd.Flags().BoolVar(&jsonOutput, "json", false, "Print the result as one JSON line on stdout")
 	loginCmd.MarkFlagsMutuallyExclusive("with-token", "no-browser")
+	loginCmd.MarkFlagsMutuallyExclusive("with-token", "json")
 
 	var logoutCmd = &cobra.Command{
 		Use:   "logout",

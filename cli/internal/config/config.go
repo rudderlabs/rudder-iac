@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/rudderlabs/rudder-iac/api/client"
 	"github.com/rudderlabs/rudder-iac/cli/internal/logger"
@@ -144,6 +145,10 @@ func createConfigFileIfNotExists(cfgFile string) error {
 		if err := os.MkdirAll(configPath, 0o700); err != nil {
 			return fmt.Errorf("error creating config directory: %v", err)
 		}
+		// The logger can create the directory first with a wider mode.
+		if err := os.Chmod(configPath, 0o700); err != nil {
+			log.Warn("could not restrict the config directory to its owner", "location", configPath, "error", err)
+		}
 
 		file, err := os.OpenFile(cfgFile, os.O_CREATE|os.O_WRONLY, 0o600)
 		if err != nil {
@@ -159,10 +164,6 @@ func createConfigFileIfNotExists(cfgFile string) error {
 // keychain, so any token an earlier login left in the file is removed.
 func SetKeychainLogin(workspaceID, workspaceName string) {
 	updateConfig(func(data []byte) ([]byte, error) {
-		data, err := sjson.DeleteBytes(data, "auth.accessToken")
-		if err != nil {
-			return nil, err
-		}
 		return sjson.SetBytes(data, "auth", map[string]string{
 			"tokenStore":    TokenStoreKeychain,
 			"workspaceID":   workspaceID,
@@ -173,17 +174,23 @@ func SetKeychainLogin(workspaceID, workspaceName string) {
 
 // SetFileToken records a token login (`auth login --with-token`). It drops the
 // keychain marker so the new token is the one in use.
-func SetFileToken(accessToken string) {
+func SetFileToken(accessToken string) error {
 	// createConfigFileIfNotExists only warns when it cannot tighten the mode,
-	// so refuse here rather than write a token other users can read.
-	info, err := os.Stat(viper.ConfigFileUsed())
-	cobra.CheckErr(err)
-	if info.Mode().Perm()&0o077 != 0 {
-		cobra.CheckErr(fmt.Errorf("config file %s is readable by other users (mode %o): run chmod 600 on it, then log in again", viper.ConfigFileUsed(), info.Mode().Perm()))
+	// so refuse here rather than write a token other users can read. Windows
+	// reports every writable file as 0666, so the mode says nothing there.
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(viper.ConfigFileUsed())
+		if err != nil {
+			return err
+		}
+		if info.Mode().Perm()&0o077 != 0 {
+			return fmt.Errorf("config file %s is readable by other users (mode %o): run chmod 600 on it, then log in again", viper.ConfigFileUsed(), info.Mode().Perm())
+		}
 	}
 	updateConfig(func(data []byte) ([]byte, error) {
 		return sjson.SetBytes(data, "auth", map[string]string{"accessToken": accessToken})
 	})
+	return nil
 }
 
 func ClearAuth() {
