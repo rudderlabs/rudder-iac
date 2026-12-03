@@ -128,7 +128,7 @@ func BrowserLogin(ctx context.Context, opts BrowserLoginOptions) (*TokenGrant, e
 // the CLI sends the code and verifier only to the host it already trusts or to
 // an HTTPS rudderstack.com host.
 func resolveTokenEndpoint(raw, apiURL string) (string, error) {
-	const tokenPath = "/cliAuth/token"
+	const tokenPath = "/cliAuth/token" //nolint:gosec // a URL path, not a credential
 	if raw == "" {
 		return strings.TrimSuffix(apiURL, "/") + tokenPath, nil
 	}
