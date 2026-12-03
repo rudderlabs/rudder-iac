@@ -1402,7 +1402,7 @@ interface RudderTyperTransport {
  * To send events to another workspace, for example staging, pass that workspace's tracking plan
  * ID and version: `RudderTyper(transport, trackingPlanId = "...", trackingPlanVersion = 3)`. The
  * version has to exist for that plan. RudderStack validates the event against the plan version it
- * names, and an event that names a version the plan doesn't have is dropped without a violation.
+ * names, or against the plan's latest version if the plan doesn't have that version.
  */
 class RudderTyper(
     private val transport: RudderTyperTransport,
