@@ -42,7 +42,8 @@ type CreateAccountRequest struct {
 type UpdateAccountRequest struct {
 	Name    string          `json:"name"`
 	Options json.RawMessage `json:"options"`
-	Secret  json.RawMessage `json:"secret"`
+	// Secret is omitted when nil so an update can leave the stored secret alone.
+	Secret json.RawMessage `json:"secret,omitempty"`
 }
 
 type accounts struct {

@@ -29,3 +29,9 @@ func TestApplyTracksRunFailureAsErrored(t *testing.T) {
 		},
 	}}, *calls)
 }
+
+func TestApplyRotateSecretsDefaultsToTrue(t *testing.T) {
+	flag := NewCmdApply().Flags().Lookup("rotate-secrets")
+	require.NotNil(t, flag)
+	assert.Equal(t, "true", flag.DefValue)
+}

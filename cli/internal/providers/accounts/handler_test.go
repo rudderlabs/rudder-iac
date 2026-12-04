@@ -630,3 +630,37 @@ func TestDelete_LeavesOtherFailuresAlone(t *testing.T) {
 	require.Error(t, err)
 	assert.Same(t, failure, errors.Unwrap(err), "the failure must be wrapped as is, with no note added")
 }
+
+func TestUpdate_SendsSecretByDefaultAndOmitsItWhenRotationDisabled(t *testing.T) {
+	old := &AccountResource{AccountDefinitionName: "SOURCE_BIGQUERY"}
+
+	m := &mockStore{}
+	h := &HandlerImpl{store: m}
+	_, err := h.Update(context.Background(), bqResource("bq"), old, &AccountState{ID: "remote-1"})
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"credentials":"svc-account-json"}`, string(m.updated.Secret))
+
+	m = &mockStore{}
+	h = &HandlerImpl{store: m}
+	_, err = h.Update(secret.WithoutRotation(context.Background()), bqResource("bq"), old, &AccountState{ID: "remote-1"})
+	require.NoError(t, err)
+	assert.Nil(t, m.updated.Secret)
+	assert.Equal(t, "name-bq", m.updated.Name)
+
+	body, err := json.Marshal(m.updated)
+	require.NoError(t, err)
+	assert.NotContains(t, string(body), "secret")
+}
+
+func TestImport_NeverSendsSecret(t *testing.T) {
+	remote := &client.Account{ID: "remote-1"}
+	remote.Definition.Name = "SOURCE_BIGQUERY"
+	m := &mockStore{getAccount: remote}
+	h := &HandlerImpl{store: m}
+
+	_, err := h.Import(context.Background(), bqResource("bq"), "remote-1")
+	require.NoError(t, err)
+	require.NotNil(t, m.updated)
+	assert.Nil(t, m.updated.Secret)
+	assert.Equal(t, [2]string{"remote-1", "bq"}, m.externalIDSet)
+}
