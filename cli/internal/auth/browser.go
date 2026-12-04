@@ -24,9 +24,6 @@ type TokenGrant struct {
 	TokenName     string `json:"tokenName"`
 	// ExpiresAt is when the token stops working, RFC 3339. Empty when the backend sends none.
 	ExpiresAt string `json:"expiresAt"`
-	// Issuer is the base URL of the backend that redeemed the code, where the
-	// token is revoked later. The CLI sets it, the backend does not send it.
-	Issuer string `json:"-"`
 }
 
 type BrowserLoginOptions struct {
@@ -43,9 +40,8 @@ type BrowserLoginOptions struct {
 }
 
 type callbackResult struct {
-	code          string
-	tokenEndpoint string
-	err           error
+	code string
+	err  error
 }
 
 // BrowserLogin runs the authorization code + PKCE flow over a loopback
@@ -111,63 +107,9 @@ func BrowserLogin(ctx context.Context, opts BrowserLoginOptions) (*TokenGrant, e
 		return nil, res.err
 	}
 
-	endpoint, err := resolveTokenEndpoint(res.tokenEndpoint, opts.APIURL)
-	if err != nil {
-		return nil, err
-	}
-	grant, err := exchangeCode(ctx, opts.HTTPClient, endpoint, res.code, verifier, redirectURI)
-	if err != nil {
-		return nil, err
-	}
-	u, _ := url.Parse(endpoint)
-	grant.Issuer = u.Scheme + "://" + u.Host
-	return grant, nil
-}
-
-// trustedHosts are the regional API hosts the CLI sends a code and a token to besides the one in its
-// own config. A new region needs a CLI release, which is the price of not trusting every subdomain.
-var trustedHosts = map[string]bool{
-	"api.rudderstack.com":    true,
-	"api.eu.rudderstack.com": true,
-	"api.in.rudderstack.com": true,
-}
-
-// trustedOrigin reports whether the CLI may send a code or a token to u: the API host in its own
-// config, or a listed regional host over HTTPS on the default port.
-func trustedOrigin(u *url.URL, apiURL string) bool {
-	if api, err := url.Parse(apiURL); err == nil && u.Scheme == api.Scheme && u.Host == api.Host {
-		return true
-	}
-	return u.Scheme == "https" && u.Port() == "" && trustedHosts[strings.ToLower(u.Hostname())]
-}
-
-// trustedIssuer is trustedOrigin for a stored issuer, which is a bare scheme and host.
-func trustedIssuer(issuer, apiURL string) bool {
-	u, err := url.Parse(issuer)
-	if err != nil || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
-		return false
-	}
-	return trustedOrigin(u, apiURL)
-}
-
-// resolveTokenEndpoint picks where to redeem the code. The backend that issued it names its own
-// endpoint, because an approval in one region cannot be redeemed in another. The callback is
-// reachable by other local processes, so the CLI sends the code and verifier only to a trusted
-// origin and aborts otherwise.
-func resolveTokenEndpoint(raw, apiURL string) (string, error) {
-	const tokenPath = "/cliAuth/token" //nolint:gosec // a URL path, not a credential
-	if raw == "" {
-		return strings.TrimSuffix(apiURL, "/") + tokenPath, nil
-	}
-
-	u, err := url.Parse(raw)
-	if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != tokenPath {
-		return "", fmt.Errorf("refusing token endpoint %q: not a %s URL", raw, tokenPath)
-	}
-	if !trustedOrigin(u, apiURL) {
-		return "", fmt.Errorf("refusing token endpoint %q: not the configured API host or a RudderStack regional API host", raw)
-	}
-	return u.String(), nil
+	// The token endpoint is the CLI's own API host. Every region shares one code store, so a code
+	// issued in any region redeems here, and the redirect never names where to send the code.
+	return exchangeCode(ctx, opts.HTTPClient, strings.TrimSuffix(opts.APIURL, "/")+"/cliAuth/token", res.code, verifier, redirectURI)
 }
 
 func authorizeURL(appURL, redirectURI, challenge, state, clientName, confirmation string) string {
@@ -206,7 +148,6 @@ func newCallbackHandler(state string, done chan<- callbackResult) http.Handler {
 			res.err = errors.New("callback has no authorization code")
 		default:
 			res.code = q.Get("code")
-			res.tokenEndpoint = q.Get("token_endpoint")
 		}
 
 		if res.err != nil {
