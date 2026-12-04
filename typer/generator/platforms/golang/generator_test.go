@@ -266,7 +266,7 @@ func captureWarnings(t *testing.T) *[]string {
 	t.Helper()
 	var warnings []string
 	original := core.Warn
-	core.Warn = func(msg string) { warnings = append(warnings, msg) }
+	core.Warn = func(w core.Warning) { warnings = append(warnings, w.Message) }
 	t.Cleanup(func() { core.Warn = original })
 	return &warnings
 }

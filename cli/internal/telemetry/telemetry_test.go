@@ -17,6 +17,10 @@ import (
 // was there before.
 func setTelemetry(t *testing.T, disabled bool, anonymousID string) {
 	t.Helper()
+	// GetConfig applies the environment after viper, so a shell that exports an
+	// opt-out would otherwise beat the viper.Set below.
+	t.Setenv("DO_NOT_TRACK", "")
+	t.Setenv("RUDDERSTACK_CLI_TELEMETRY_DISABLED", "")
 	wasDisabled, wasID := viper.Get("telemetry.disabled"), viper.Get("telemetry.anonymousId")
 	viper.Set("telemetry.disabled", disabled)
 	viper.Set("telemetry.anonymousId", anonymousID)

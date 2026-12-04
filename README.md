@@ -125,12 +125,12 @@ make docker-build
 
 `rudder-cli` collects usage data to help us understand how the CLI is used and where it fails. Telemetry is on by default, and the CLI tells you so the first time it runs.
 
-The installation id stays the same until you delete `~/.rudder/config.json`, so it links your runs together. With the workspace id, the data is not anonymous.
+The installation id stays the same until you delete `~/.rudder/config.json`, so it links your runs together. The IP address that sends the data, an absolute project path or the installation id can each identify you, so treat the data as personal.
 
 ### What we collect
 
 - The command you run, the flags you pass, and whether the command failed.
-- The project location, exactly as you typed it, on `apply`, `validate`, `datagraph validate`, `transformations test`, `migrate` and `import retl-sources`. An absolute path can contain your username and folder names. `import retl-sources` also sends the local id, the remote id and the SQL file path.
+- The project location, exactly as you typed it, on `apply`, `validate`, `data-graphs validate`, `transformations test`, `migrate` and `import retl-sources`. An absolute path can contain your username and folder names. `import retl-sources` also sends the local id, the remote id and the SQL file path.
 - The IP address of your machine. Every event reaches RudderStack with it, and RudderStack stores it.
 - The CLI version and a random installation id, kept in `~/.rudder/config.json`.
 - The CI service the CLI runs in, if any.

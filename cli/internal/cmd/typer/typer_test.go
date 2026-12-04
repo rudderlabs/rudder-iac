@@ -79,6 +79,23 @@ func TestGenerateFromSnapshotNeedsNoCredentials(t *testing.T) {
 	assert.FileExists(t, filepath.Join(outDir, "Main.kt"))
 }
 
+// On Swift, identify on properties is skipped, which only
+// --strict turns into a failure.
+func TestGenerateStrictFailsOnSkippedEvents(t *testing.T) {
+	var (
+		dir          = t.TempDir()
+		snapshotPath = filepath.Join(dir, "plan.snapshot.json")
+	)
+	require.NoError(t, os.WriteFile(snapshotPath, []byte(`{"formatVersion": 1, "trackingPlan": {"id": "tp-1", "name": "Skips", "events": [
+		{"eventType": "identify", "identitySection": "properties", "rules": {"type": "object", "properties": {"properties": {"type": "object", "properties": {}}}}}
+	]}}`), 0o644))
+	telemetrytest.Record(t)
+
+	args := []string{"--platform", platformSwift, "--snapshot", snapshotPath, "-o", filepath.Join(dir, "out")}
+	err := telemetrytest.Execute(newCmdGenerate(), []string{"typer"}, append(args, "--strict"))
+	assert.EqualError(t, err, "--strict: 1 event(s) skipped, no files written; see the warnings above")
+}
+
 func TestGenerateRejectsLocalWithSnapshot(t *testing.T) {
 	telemetrytest.Record(t)
 

@@ -88,27 +88,22 @@ func TestGetConfig_DoNotTrack(t *testing.T) {
 		saved bool
 		want  bool
 	}{
+		// One row per branch: each on spelling, then off values, then unknown values.
 		{"1", false, true},
-		{"true", false, true},
+		{"t", false, true},
 		{"TRUE", false, true},
-		{"yes", false, true},
 		{"Yes", false, true},
 		{"on", false, true},
-		{"ON", false, true},
-		// Off values change nothing, so a saved opt-out survives.
+		// An opt-out fails closed: any other non-empty value disables.
+		{"y", false, true},
+		{"2", false, true},
+		// Off values and an empty value change nothing, so a saved opt-out survives.
 		{"0", true, true},
-		{"false", true, true},
-		{"no", true, true},
+		{"f", true, true},
 		{"off", true, true},
 		{"", true, true},
-		{"0", false, false},
 		{"false", false, false},
-		{"no", false, false},
-		{"off", false, false},
 		{"", false, false},
-		// An unknown value never crashes and changes nothing.
-		{"maybe", false, false},
-		{"maybe", true, true},
 	}
 
 	for _, tc := range cases {
@@ -130,8 +125,7 @@ func TestGetConfig_ToolVariable(t *testing.T) {
 		saved bool
 		want  bool
 	}{
-		{"true disables", "true", "", false, true},
-		{"yes disables", "yes", "", false, true},
+		{"on spelling disables", "t", "", false, true},
 		{"false enables over a saved opt-out", "false", "", true, false},
 		// Open design choice: the tool variable beats DO_NOT_TRACK.
 		{"false beats DO_NOT_TRACK=1", "false", "1", false, false},

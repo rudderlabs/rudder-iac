@@ -131,8 +131,14 @@ type TSAnalyticsMethod struct {
 // TSVariantGroup groups the case interfaces and union type alias for one
 // discriminated union (custom type or event rule variant). Each group
 // renders as N case interfaces followed by the union alias.
+//
+// A rule or custom type with several variants has one group too: CaseInterfaces
+// holds every variant's cases, PartAliases the union of each variant, and
+// UnionAlias the intersection of those unions. PartAliases is empty for a
+// single variant.
 type TSVariantGroup struct {
 	CaseInterfaces []TSInterface
+	PartAliases    []TSTypeAlias
 	UnionAlias     TSTypeAlias
 }
 

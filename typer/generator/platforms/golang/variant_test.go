@@ -217,7 +217,7 @@ func TestGenerateVariantPlanShapes(t *testing.T) {
 		{
 			name:    "two variants entries",
 			plan:    variantPlan(typed(plan.PrimitiveTypeBoolean), discriminate([]any{true}), discriminate([]any{false})),
-			wantErr: `mapping the variants of track event "Some Event": found 2 variants entries; a rule or custom type may have one`,
+			wantErr: `mapping the variants of track event "Some Event": found 2 variants entries; the Go generator does not support several variants yet`,
 		},
 		{
 			name:    "a case property without words",
@@ -266,7 +266,10 @@ func TestGenerateVariantPlanShapes(t *testing.T) {
 				warnings []string
 				warn     = core.Warn
 			)
-			core.Warn = func(msg string) { warnings = append(warnings, msg) }
+			core.Warn = func(w core.Warning) {
+				assert.False(t, w.FailsStrict, w.Message)
+				warnings = append(warnings, w.Message)
+			}
 			t.Cleanup(func() { core.Warn = warn })
 
 			files, err := (&Generator{}).Generate(tt.plan, core.GenerateOptions{}, nil)
