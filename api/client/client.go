@@ -10,8 +10,10 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -22,10 +24,14 @@ type HTTPClient interface {
 }
 
 type Client struct {
-	baseURL     string
-	accessToken string
-	userAgent   string
-	httpClient  HTTPClient
+	baseURL             string
+	urlMu               sync.RWMutex
+	regionMu            sync.Mutex
+	discoverRegion      bool
+	discoveredWorkspace *Workspace
+	accessToken         string
+	userAgent           string
+	httpClient          HTTPClient
 
 	Sources      *sources
 	Destinations *destinations
@@ -34,7 +40,10 @@ type Client struct {
 	Workspaces   *workspaces
 }
 
-const BASE_URL = "https://api.rudderstack.com"
+const (
+	BASE_URL    = "https://api.rudderstack.com"
+	BASE_URL_EU = "https://api.eu.rudderstack.com"
+)
 
 var (
 	ErrEmptyAccessToken  = fmt.Errorf("access token cannot be empty")
@@ -61,6 +70,12 @@ func New(accessToken string, options ...Option) (*Client, error) {
 			return nil, err
 		}
 	}
+	if client.discoverRegion {
+		client.discoverRegion = isDefaultBaseURL(client.baseURL)
+		if client.discoverRegion {
+			client.baseURL = BASE_URL
+		}
+	}
 
 	if client.accessToken == "" {
 		return nil, ErrEmptyAccessToken
@@ -70,6 +85,8 @@ func New(accessToken string, options ...Option) (*Client, error) {
 }
 
 func (c *Client) URL(path string) string {
+	c.urlMu.RLock()
+	defer c.urlMu.RUnlock()
 	if len(path) == 0 {
 		return c.baseURL
 	}
@@ -78,6 +95,15 @@ func (c *Client) URL(path string) string {
 }
 
 func (c *Client) Do(ctx context.Context, method, path string, body io.Reader) ([]byte, error) {
+	if c.discoverRegion {
+		if err := c.ensureRegion(ctx); err != nil {
+			return nil, fmt.Errorf("fetching workspace information: %w", err)
+		}
+	}
+	return c.do(ctx, method, path, body)
+}
+
+func (c *Client) do(ctx context.Context, method, path string, body io.Reader) ([]byte, error) {
 	res, err := c.doRequest(ctx, method, path, body)
 	if err != nil {
 		return nil, err
@@ -103,6 +129,38 @@ func (c *Client) Do(ctx context.Context, method, path string, body io.Reader) ([
 	}
 
 	return data, nil
+}
+
+// Discovery runs on demand so local-only commands can construct providers
+// without requiring the workspace endpoint.
+func (c *Client) ensureRegion(ctx context.Context) error {
+	c.regionMu.Lock()
+	defer c.regionMu.Unlock()
+	if c.discoveredWorkspace != nil {
+		return nil
+	}
+
+	workspace, err := c.Workspaces.getByAuthToken(ctx)
+	if err != nil {
+		return err
+	}
+	if strings.EqualFold(strings.TrimSpace(workspace.Region), "EU") {
+		c.urlMu.Lock()
+		c.baseURL = BASE_URL_EU
+		c.urlMu.Unlock()
+	}
+	c.discoveredWorkspace = workspace
+	return nil
+}
+
+// isDefaultBaseURL accepts harmless spellings of the US endpoint while leaving
+// custom gateways and URL paths under explicit caller control.
+func isDefaultBaseURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return false
+	}
+	return strings.EqualFold(u.Hostname(), "api.rudderstack.com") && (u.Port() == "" || u.Port() == "443")
 }
 
 const (

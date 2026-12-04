@@ -122,9 +122,10 @@ func NewOfflineDeps() (Deps, error) {
 }
 
 // newDeps is the single construction path for NewDeps and NewOfflineDeps, so a
-// client option or provider added here reaches both.
-func newDeps(token string) (Deps, error) {
-	c, err := setupClient(token, v)
+// client option or provider added here reaches both. Region discovery runs on
+// the first API request, so offline deps, which send none, never contact the API.
+func newDeps(token string, clientOptions ...client.Option) (Deps, error) {
+	c, err := setupClient(token, v, clientOptions...)
 	if err != nil {
 		return nil, fmt.Errorf("setup client: %w", err)
 	}
@@ -179,13 +180,13 @@ func composeProviders(c *client.Client) (provider.Provider, *Providers, error) {
 	return cp, rawProviders, nil
 }
 
-func setupClient(token, version string) (*client.Client, error) {
+func setupClient(token, version string, options ...client.Option) (*client.Client, error) {
 	cfg := config.GetConfig()
-	return client.New(
-		token,
+	return client.New(token, append([]client.Option{
 		client.WithBaseURL(cfg.APIURL),
 		client.WithUserAgent(telemetry.UserAgent(version)),
-	)
+		client.WithRegionDiscovery(),
+	}, options...)...)
 }
 
 // providerOrder is the order the composite aggregates import --merge matchers
