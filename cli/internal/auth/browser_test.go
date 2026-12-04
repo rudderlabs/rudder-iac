@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -227,6 +228,9 @@ func TestResolveTokenEndpoint(t *testing.T) {
 		{name: "falls back to the configured API", apiURL: api + "/", want: api + "/cliAuth/token"},
 		{name: "accepts another rudderstack.com region", raw: "https://api.eu.rudderstack.com/cliAuth/token", apiURL: api, want: "https://api.eu.rudderstack.com/cliAuth/token"},
 		{name: "accepts the configured host over http", raw: "http://localhost:5000/cliAuth/token", apiURL: "http://localhost:5000", want: "http://localhost:5000/cliAuth/token"},
+		{name: "accepts the India region", raw: "https://api.in.rudderstack.com/cliAuth/token", apiURL: api, want: "https://api.in.rudderstack.com/cliAuth/token"},
+		{name: "refuses another rudderstack.com subdomain", raw: "https://dangling.rudderstack.com/cliAuth/token", apiURL: api, wantErr: true},
+		{name: "refuses a staging host unless it is the configured one", raw: "https://api.staging.rudderstack.com/cliAuth/token", apiURL: api, wantErr: true},
 		{name: "refuses a host that only starts like rudderstack.com", raw: "https://api.rudderstack.com.evil.example/cliAuth/token", apiURL: api, wantErr: true},
 		{name: "refuses a host that only contains rudderstack.com", raw: "https://evilrudderstack.com/cliAuth/token", apiURL: api, wantErr: true},
 		{name: "refuses http on another host", raw: "http://api.eu.rudderstack.com/cliAuth/token", apiURL: api, wantErr: true},
@@ -249,4 +253,51 @@ func TestResolveTokenEndpoint(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestTrustedIssuer(t *testing.T) {
+	t.Parallel()
+
+	const api = "https://api.rudderstack.com"
+	tests := []struct {
+		name   string
+		issuer string
+		apiURL string
+		want   bool
+	}{
+		{name: "a listed regional host", issuer: "https://api.eu.rudderstack.com", apiURL: api, want: true},
+		{name: "the configured host", issuer: "http://localhost:5000", apiURL: "http://localhost:5000", want: true},
+		{name: "a trailing slash", issuer: "https://api.rudderstack.com/", apiURL: api, want: true},
+		{name: "a subdomain that is not listed", issuer: "https://dangling.rudderstack.com", apiURL: api},
+		{name: "a host written into config.json", issuer: "https://evil.example", apiURL: api},
+		{name: "http on a listed host", issuer: "http://api.rudderstack.com", apiURL: api},
+		{name: "a path", issuer: "https://api.rudderstack.com/x", apiURL: api},
+		{name: "credentials", issuer: "https://user@api.rudderstack.com", apiURL: api},
+		{name: "empty", issuer: "", apiURL: api},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, trustedIssuer(tt.issuer, tt.apiURL))
+		})
+	}
+}
+
+func TestExchangeCode_DoesNotFollowRedirects(t *testing.T) {
+	t.Parallel()
+
+	var hit bool
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hit = true }))
+	t.Cleanup(other.Close)
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL, http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(redirector.Close)
+
+	_, err := exchangeCode(context.Background(), newHTTPClient(time.Second), redirector.URL+"/cliAuth/token", "code", "verifier", "http://127.0.0.1:1/callback")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "HTTP 307")
+	assert.False(t, hit, "the redirect target must never receive the code and verifier")
 }

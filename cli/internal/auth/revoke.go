@@ -7,9 +7,19 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/rudderlabs/rudder-iac/cli/internal/config"
 )
+
+// newHTTPClient returns the client for the code exchange and the revoke. It refuses redirects: a 307
+// or 308 would send the code and verifier, or the PAT, to whatever host the response names.
+func newHTTPClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout:       timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
 
 // storedLogin is a browser login's token and what it takes to revoke it.
 type storedLogin struct {
@@ -24,6 +34,10 @@ type storedLogin struct {
 func loadStoredLogin(cfg config.Config) *storedLogin {
 	a := cfg.Auth
 	if a.TokenStore != config.TokenStoreKeychain || a.TokenName == "" || a.TokenIssuer == "" || a.WorkspaceID == "" {
+		return nil
+	}
+	// config.json is writable by any process of this user, so a changed issuer must not receive the PAT.
+	if !trustedIssuer(a.TokenIssuer, cfg.APIURL) {
 		return nil
 	}
 	token, err := NewKeychain().Get(KeychainAccount(cfg.APIURL))
