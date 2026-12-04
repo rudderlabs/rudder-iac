@@ -42,10 +42,8 @@ type Config = struct {
 		TokenStore    string `mapstructure:"tokenStore"`
 		WorkspaceID   string `mapstructure:"workspaceID"`
 		WorkspaceName string `mapstructure:"workspaceName"`
-		// TokenName and TokenIssuer identify a browser login's token, so it
-		// can be revoked at the backend that issued it.
-		TokenName   string `mapstructure:"tokenName"`
-		TokenIssuer string `mapstructure:"tokenIssuer"`
+		// TokenName identifies a browser login's token, so it can be revoked.
+		TokenName string `mapstructure:"tokenName"`
 	} `mapstructure:"auth"`
 	Telemetry struct {
 		Disabled     bool   `mapstructure:"disabled"`
@@ -166,14 +164,13 @@ func createConfigFileIfNotExists(cfgFile string) error {
 
 // SetKeychainLogin records a browser login. The token itself goes to the
 // keychain, so any token an earlier login left in the file is removed.
-func SetKeychainLogin(workspaceID, workspaceName, tokenName, tokenIssuer string) error {
+func SetKeychainLogin(workspaceID, workspaceName, tokenName string) error {
 	return updateConfigE(func(data []byte) ([]byte, error) {
 		return sjson.SetBytes(data, "auth", map[string]string{
 			"tokenStore":    TokenStoreKeychain,
 			"workspaceID":   workspaceID,
 			"workspaceName": workspaceName,
 			"tokenName":     tokenName,
-			"tokenIssuer":   tokenIssuer,
 		})
 	})
 }

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/rudderlabs/rudder-iac/cli/internal/config"
@@ -26,32 +27,26 @@ type storedLogin struct {
 	token       string
 	name        string
 	workspaceID string
-	issuer      string
 }
 
 // loadStoredLogin returns the browser login in the keychain, or nil when there
 // is none the CLI can revoke.
 func loadStoredLogin(cfg config.Config) *storedLogin {
 	a := cfg.Auth
-	if a.TokenStore != config.TokenStoreKeychain || a.TokenName == "" || a.TokenIssuer == "" || a.WorkspaceID == "" {
-		return nil
-	}
-	// config.json is writable by any process of this user, so a changed issuer must not receive the PAT.
-	if !trustedIssuer(a.TokenIssuer, cfg.APIURL) {
+	if a.TokenStore != config.TokenStoreKeychain || a.TokenName == "" || a.WorkspaceID == "" {
 		return nil
 	}
 	token, err := NewKeychain().Get(KeychainAccount(cfg.APIURL))
 	if err != nil || token == "" {
 		return nil
 	}
-	return &storedLogin{token: token, name: a.TokenName, workspaceID: a.WorkspaceID, issuer: a.TokenIssuer}
+	return &storedLogin{token: token, name: a.TokenName, workspaceID: a.WorkspaceID}
 }
 
 // revokeToken deletes a personal access token by name, with the token itself as
-// the credential. The issuing region's backend holds it, so issuer is the host
-// that redeemed the code.
-func revokeToken(ctx context.Context, httpClient *http.Client, issuer, workspaceID, name, token string) error {
-	endpoint := fmt.Sprintf("%s/workspaces/%s/accessTokens?name=%s", issuer, url.PathEscape(workspaceID), url.QueryEscape(name))
+// the credential, at the API host the token was issued for.
+func revokeToken(ctx context.Context, httpClient *http.Client, apiURL, workspaceID, name, token string) error {
+	endpoint := fmt.Sprintf("%s/workspaces/%s/accessTokens?name=%s", strings.TrimSuffix(apiURL, "/"), url.PathEscape(workspaceID), url.QueryEscape(name))
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, endpoint, nil)
 	if err != nil {
 		return fmt.Errorf("building revoke request: %w", err)
@@ -73,8 +68,8 @@ func revokeToken(ctx context.Context, httpClient *http.Client, issuer, workspace
 
 // revokeBestEffort revokes a token and warns instead of failing. A login or
 // logout must not break because the network is down or the token is already gone.
-func revokeBestEffort(ctx context.Context, httpClient *http.Client, stderr io.Writer, issuer, workspaceID, name, token string) bool {
-	err := revokeToken(ctx, httpClient, issuer, workspaceID, name, token)
+func revokeBestEffort(ctx context.Context, httpClient *http.Client, stderr io.Writer, apiURL, workspaceID, name, token string) bool {
+	err := revokeToken(ctx, httpClient, apiURL, workspaceID, name, token)
 	if err == nil {
 		return true
 	}

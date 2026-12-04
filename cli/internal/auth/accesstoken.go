@@ -52,16 +52,16 @@ func Login(ctx context.Context, opts LoginOptions) error {
 	}
 
 	record := func(g *TokenGrant) error {
-		return config.SetKeychainLogin(g.WorkspaceID, g.WorkspaceName, g.TokenName, g.Issuer)
+		return config.SetKeychainLogin(g.WorkspaceID, g.WorkspaceName, g.TokenName)
 	}
 	if err := saveLogin(NewKeychain(), KeychainAccount(cfg.APIURL), grant, previous, record); err != nil {
 		// Nothing holds the new token, so revoke it rather than leave it live.
-		revokeBestEffort(ctx, httpClient, opts.Stderr, grant.Issuer, grant.WorkspaceID, grant.TokenName, grant.AccessToken)
+		revokeBestEffort(ctx, httpClient, opts.Stderr, cfg.APIURL, grant.WorkspaceID, grant.TokenName, grant.AccessToken)
 		return err
 	}
 	// Only now, with the new token stored, revoke the one it replaced.
 	if previous != nil && previous.name != grant.TokenName {
-		revokeBestEffort(ctx, httpClient, opts.Stderr, previous.issuer, previous.workspaceID, previous.name, previous.token)
+		revokeBestEffort(ctx, httpClient, opts.Stderr, cfg.APIURL, previous.workspaceID, previous.name, previous.token)
 	}
 
 	c, err := client.New(grant.AccessToken, client.WithBaseURL(cfg.APIURL), client.WithUserAgent(opts.UserAgent))
@@ -162,7 +162,7 @@ func Logout(stderr io.Writer) error {
 	if stored := loadStoredLogin(cfg); stored != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		revoked = revokeBestEffort(ctx, newHTTPClient(15*time.Second), stderr, stored.issuer, stored.workspaceID, stored.name, stored.token)
+		revoked = revokeBestEffort(ctx, newHTTPClient(15*time.Second), stderr, cfg.APIURL, stored.workspaceID, stored.name, stored.token)
 	}
 
 	// Keep the marker when the delete fails, so a later logout looks again.
