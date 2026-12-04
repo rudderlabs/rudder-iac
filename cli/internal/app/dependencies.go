@@ -1,15 +1,16 @@
 package app
 
 import (
-	"context"
 	"fmt"
-	"sync"
+	"os"
+	"time"
 
 	"github.com/rudderlabs/rudder-iac/api/client"
 	"github.com/rudderlabs/rudder-iac/api/client/catalog"
 	dgClient "github.com/rudderlabs/rudder-iac/api/client/datagraph"
 	esClient "github.com/rudderlabs/rudder-iac/api/client/event-stream"
 	retlClient "github.com/rudderlabs/rudder-iac/api/client/retl"
+	"github.com/rudderlabs/rudder-iac/cli/internal/auth"
 	"github.com/rudderlabs/rudder-iac/cli/internal/config"
 	"github.com/rudderlabs/rudder-iac/cli/internal/project"
 	"github.com/rudderlabs/rudder-iac/cli/internal/project/importmanifest"
@@ -27,6 +28,7 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/ruledoc"
 	"github.com/rudderlabs/rudder-iac/cli/internal/syncer"
 	"github.com/rudderlabs/rudder-iac/cli/internal/syncer/reporters"
+	"github.com/rudderlabs/rudder-iac/cli/internal/telemetry"
 	"github.com/rudderlabs/rudder-iac/cli/internal/ui"
 	"github.com/rudderlabs/rudder-iac/cli/internal/validation/docs"
 	"github.com/rudderlabs/rudder-iac/cli/internal/validation/rules"
@@ -53,9 +55,6 @@ type Providers struct {
 
 type deps struct {
 	client            *client.Client
-	workspace         *client.Workspace
-	workspaceMu       sync.Mutex
-	offline           bool
 	providers         *Providers
 	compositeProvider provider.Provider
 }
@@ -66,10 +65,6 @@ type Deps interface {
 	// Deps from NewOfflineDeps carry a placeholder token, so calls through their
 	// client fail authentication.
 	Client() *client.Client
-
-	// Workspace fetches and caches the authenticated workspace. Offline deps
-	// cannot fetch it.
-	Workspace(context.Context) (*client.Workspace, error)
 
 	// Providers returns the initialized Providers struct containing all provider instances
 	// used in the application when individual provider access is needed.
@@ -96,8 +91,7 @@ func Initialise(version string) {
 }
 
 func validateDependencies() error {
-	cfg := config.GetConfig()
-	if cfg.Auth.AccessToken == "" {
+	if auth.AccessToken() == "" {
 		return fmt.Errorf("access token is required, please run `rudder-cli auth login`, or set the access token via the RUDDERSTACK_ACCESS_TOKEN environment variable")
 	}
 
@@ -105,15 +99,16 @@ func validateDependencies() error {
 }
 
 func NewDeps() (Deps, error) {
-	return newOnlineDeps()
-}
-
-func newOnlineDeps(clientOptions ...client.Option) (Deps, error) {
 	if err := validateDependencies(); err != nil {
 		return nil, err
 	}
 
-	return newDeps(config.GetConfig().Auth.AccessToken, true, clientOptions...)
+	if warning := auth.ExpiryWarning(config.GetConfig(), time.Now(), os.Getenv(config.AccessTokenEnvVar) != ""); warning != "" {
+		// stderr, so a command that prints JSON keeps its output clean.
+		fmt.Fprintln(os.Stderr, ui.Warning(warning))
+	}
+
+	return newDeps(auth.AccessToken())
 }
 
 // NewOfflineDeps builds the same providers as NewDeps (so it observes the same
@@ -123,21 +118,14 @@ func newOnlineDeps(clientOptions ...client.Option) (Deps, error) {
 // rejects an empty one; any API call made through it fails auth, which surfaces
 // an accidental network dependency instead of hiding it.
 func NewOfflineDeps() (Deps, error) {
-	return newOfflineDeps()
-}
-
-func newOfflineDeps(clientOptions ...client.Option) (Deps, error) {
-	return newDeps("offline", false, clientOptions...)
+	return newDeps("offline")
 }
 
 // newDeps is the single construction path for NewDeps and NewOfflineDeps, so a
-// client option or provider added here reaches both.
-func newDeps(token string, discoverRegion bool, clientOptions ...client.Option) (Deps, error) {
-	configuredURL := config.GetConfig().APIURL
-	if discoverRegion {
-		clientOptions = append([]client.Option{client.WithRegionDiscovery()}, clientOptions...)
-	}
-	c, err := setupClient(token, v, configuredURL, clientOptions...)
+// client option or provider added here reaches both. Region discovery runs on
+// the first API request, so offline deps, which send none, never contact the API.
+func newDeps(token string, clientOptions ...client.Option) (Deps, error) {
+	c, err := setupClient(token, v, clientOptions...)
 	if err != nil {
 		return nil, fmt.Errorf("setup client: %w", err)
 	}
@@ -149,7 +137,6 @@ func newDeps(token string, discoverRegion bool, clientOptions ...client.Option) 
 
 	return &deps{
 		client:            c,
-		offline:           !discoverRegion,
 		providers:         p,
 		compositeProvider: cp,
 	}, nil
@@ -193,10 +180,12 @@ func composeProviders(c *client.Client) (provider.Provider, *Providers, error) {
 	return cp, rawProviders, nil
 }
 
-func setupClient(token, version, apiURL string, options ...client.Option) (*client.Client, error) {
+func setupClient(token, version string, options ...client.Option) (*client.Client, error) {
+	cfg := config.GetConfig()
 	return client.New(token, append([]client.Option{
-		client.WithBaseURL(apiURL),
-		client.WithUserAgent("rudder-cli/" + version),
+		client.WithBaseURL(cfg.APIURL),
+		client.WithUserAgent(telemetry.UserAgent(version)),
+		client.WithRegionDiscovery(),
 	}, options...)...)
 }
 
@@ -306,29 +295,6 @@ func SyncReporter() syncer.SyncReporter {
 
 func (d *deps) Client() *client.Client {
 	return d.client
-}
-
-func (d *deps) Workspace(ctx context.Context) (*client.Workspace, error) {
-	if d.offline {
-		return nil, fmt.Errorf("workspace is unavailable for offline dependencies")
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	d.workspaceMu.Lock()
-	defer d.workspaceMu.Unlock()
-	if d.workspace != nil {
-		return d.workspace, nil
-	}
-	workspace, err := d.client.Workspaces.GetByAuthToken(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("fetching workspace information: %w", err)
-	}
-	if workspace == nil {
-		return nil, fmt.Errorf("fetching workspace information: workspace is missing")
-	}
-	d.workspace = workspace
-	return workspace, nil
 }
 
 func (d *deps) Providers() *Providers {

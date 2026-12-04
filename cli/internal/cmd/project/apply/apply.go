@@ -25,10 +25,6 @@ var (
 )
 
 func NewCmdApply() *cobra.Command {
-	return newCmdApply(app.NewDeps)
-}
-
-func newCmdApply(newDeps func() (app.Deps, error)) *cobra.Command {
 	var (
 		deps      app.Deps
 		p         project.Project
@@ -53,15 +49,17 @@ func newCmdApply(newDeps func() (app.Deps, error)) *cobra.Command {
 			$ rudder-cli apply --location </path/to/dir or file> --confirm=false
 		`),
 		PreRunE: func(cmd *cobra.Command, args []string) (err error) {
-			deps, err = newDeps()
+			deps, err = app.NewDeps()
 			if err != nil {
 				return fmt.Errorf("initialising dependencies: %w", err)
 			}
 
-			workspace, err = deps.Workspace(cmd.Context())
+			workspace, err = deps.Client().Workspaces.GetByAuthToken(context.Background())
 			if err != nil {
-				return err
+				return fmt.Errorf("fetching workspace information: %w", err)
 			}
+			telemetry.SetWorkspace(workspace)
+
 			printWorkspaceBanner(workspace, deps.Client().URL(""))
 
 			projectOpts, err := app.NewProjectOptions(varFiles)

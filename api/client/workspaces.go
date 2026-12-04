@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 )
 
 type Workspace struct {
@@ -43,6 +44,10 @@ func (w *workspaces) getByAuthToken(ctx context.Context) (*Workspace, error) {
 	response := &workspaceResponse{}
 	if err := json.Unmarshal(res, response); err != nil {
 		return nil, err
+	}
+
+	if response.Workspace == nil {
+		return nil, fmt.Errorf("workspace is missing")
 	}
 
 	return response.Workspace, nil

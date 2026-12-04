@@ -39,10 +39,11 @@ func NewCmdInfo() *cobra.Command {
 				return fmt.Errorf("initialising dependencies: %w", err)
 			}
 
-			workspace, err := d.Workspace(cmd.Context())
+			workspace, err := d.Client().Workspaces.GetByAuthToken(cmd.Context())
 			if err != nil {
-				return err
+				return fmt.Errorf("fetching workspace information: %w", err)
 			}
+			telemetry.SetWorkspace(workspace)
 
 			if jsonOutput {
 				return printWorkspaceInfoJSON(cmd, workspace)

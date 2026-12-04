@@ -81,10 +81,16 @@ typer-kotlin-validate: ## Validate generated Kotlin code inside a Kotlin project
 typer-kotlin-update-testdata: ## Update test data for Kotlin code generation
 	go run typer/generator/platforms/kotlin/testutils/generate_reference_plan.go
 
+.PHONY: typer-go-update-testdata
+typer-go-update-testdata: ## Update test data for Go code generation
+	go run ./typer/generator/platforms/golang/testutils/generate_reference_plan
+
 .PHONY: typer-swift-update-testdata
 typer-swift-update-testdata: ## Update test data for Swift code generation
 	go run typer/generator/platforms/swift/testutils/generate_reference_plan.go \
 	  > typer/generator/platforms/swift/testdata/RudderTyper.swift
+	go run ./typer/generator/platforms/swift/testutils/multi_variant \
+	  > typer/generator/platforms/swift/testdata/MultiVariant.swift
 
 .PHONY: typer-typescript-update-testdata
 typer-typescript-update-testdata: ## Update test data for TypeScript code generation
@@ -94,12 +100,29 @@ typer-typescript-update-testdata: ## Update test data for TypeScript code genera
 	  > typer/generator/platforms/typescript/testdata/IdentitySections.ts
 	go run ./typer/generator/platforms/typescript/testutils/empty_identity \
 	  > typer/generator/platforms/typescript/testdata/EmptyIdentity.ts
+	go run ./typer/generator/platforms/typescript/testutils/multi_variant \
+	  > typer/generator/platforms/typescript/testdata/MultiVariant.ts
+
+# gofmt's output is assigned before it is tested, so a gofmt that cannot run
+# or cannot parse a file fails the target instead of printing nothing. The
+# wire tests flush only on Close, so a short timeout fails a hung Close fast
+# instead of after go test's 10-minute default.
+.PHONY: typer-go-validate
+typer-go-validate: ## Validate generated Go code against the RudderStack Go SDK
+	cd typer/generator/platforms/golang/testdata/validator && \
+	  go vet ./... && \
+	  unformatted="$$("$$(go env GOROOT)/bin/gofmt" -l .)" && \
+	  { test -z "$$unformatted" || { echo "$$unformatted" >&2; false; }; } && \
+	  go test -race -timeout 30s ./...
 
 .PHONY: typer-swift-validate
 typer-swift-validate: ## Validate generated Swift code against the RudderStack Swift SDK
 	mkdir -p typer/generator/platforms/swift/testdata/validator/Sources/RudderTyper
 	cp typer/generator/platforms/swift/testdata/RudderTyper.swift \
 	   typer/generator/platforms/swift/testdata/validator/Sources/RudderTyper/RudderTyper.swift
+	mkdir -p typer/generator/platforms/swift/testdata/validator/Sources/MultiVariantTyper
+	cp typer/generator/platforms/swift/testdata/MultiVariant.swift \
+	   typer/generator/platforms/swift/testdata/validator/Sources/MultiVariantTyper/RudderTyper.swift
 	cd typer/generator/platforms/swift/testdata/validator && swift test --disable-swift-testing
 
 .PHONY: typer-typescript-validate
@@ -111,4 +134,6 @@ typer-typescript-validate: ## Validate generated TypeScript code against the Rud
 	   typer/generator/platforms/typescript/testdata/validator/src/RudderTyper/IdentitySections.ts
 	cp typer/generator/platforms/typescript/testdata/EmptyIdentity.ts \
 	   typer/generator/platforms/typescript/testdata/validator/src/RudderTyper/EmptyIdentity.ts
+	cp typer/generator/platforms/typescript/testdata/MultiVariant.ts \
+	   typer/generator/platforms/typescript/testdata/validator/src/RudderTyper/MultiVariant.ts
 	cd typer/generator/platforms/typescript/testdata/validator && docker compose run --rm -T validator

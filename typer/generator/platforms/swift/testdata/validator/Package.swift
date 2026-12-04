@@ -17,10 +17,20 @@ let package = Package(
                 .product(name: "RudderStackAnalytics", package: "rudder-sdk-swift"),
             ]
         ),
+        // Generated from the multi-variant plan. A second module because its
+        // top-level names (RudderTyperAnalytics, Property*) would collide with
+        // the reference plan's if both lived in RudderTyper.
+        .target(
+            name: "MultiVariantTyper",
+            dependencies: [
+                .product(name: "RudderStackAnalytics", package: "rudder-sdk-swift"),
+            ]
+        ),
         .testTarget(
             name: "RudderTyperTests",
             dependencies: [
                 "RudderTyper",
+                "MultiVariantTyper",
                 .product(name: "RudderStackAnalytics", package: "rudder-sdk-swift"),
             ]
         ),

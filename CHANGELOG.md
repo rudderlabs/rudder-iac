@@ -1,11 +1,81 @@
 # Changelog
 
-## Unreleased
+## [1.4.0](https://github.com/rudderlabs/rudder-iac/compare/v1.3.0...v1.4.0) (2026-11-23)
+
+
+### Features
+
+* **accounts:** adopt OAuth integration accounts and reference them from destinations ([#1042](https://github.com/rudderlabs/rudder-iac/issues/1042)) ([331a643](https://github.com/rudderlabs/rudder-iac/commit/331a64300753cd5d88a275b620f4e1562fb6c85f))
+* **accounts:** create and re-authorize OAuth accounts through a browser handoff ([#1043](https://github.com/rudderlabs/rudder-iac/issues/1043)) ([1feb9d1](https://github.com/rudderlabs/rudder-iac/commit/1feb9d11c57046c3e851e949bd6b3cc4e4133362))
+* **retl:** accept maxcompute in SQL model and table source specs ([#1048](https://github.com/rudderlabs/rudder-iac/issues/1048)) ([5c71996](https://github.com/rudderlabs/rudder-iac/commit/5c7199657983cc324012e596a896be2463c8745f))
+* **telemetry:** name the coding agent and tie command events to a workspace ([#1054](https://github.com/rudderlabs/rudder-iac/issues/1054)) ([eb563e3](https://github.com/rudderlabs/rudder-iac/commit/eb563e33d5c2b0155aa42df42a5e1084473855a9))
+* **typer:** add Go generator skeleton with track events ([#945](https://github.com/rudderlabs/rudder-iac/issues/945)) ([cbc4f13](https://github.com/rudderlabs/rudder-iac/commit/cbc4f134da98c4e26838ec38f1a6106fc868d55d))
+* **typer:** add Go serialization runtime with deep-copy snapshots, nil rules and synchronous errors ([#946](https://github.com/rudderlabs/rudder-iac/issues/946)) ([0563f55](https://github.com/rudderlabs/rudder-iac/commit/0563f5516d12e4eac88d8a64318465fae7ee338b))
+* **typer:** generate Go custom types and hoisted nested objects ([#965](https://github.com/rudderlabs/rudder-iac/issues/965)) ([5330726](https://github.com/rudderlabs/rudder-iac/commit/533072668565799f43bdaf1e9ef85306005e71af))
+* **typer:** generate Go enums as defined types with constants, Values and IsValid ([#964](https://github.com/rudderlabs/rudder-iac/issues/964)) ([785f702](https://github.com/rudderlabs/rudder-iac/commit/785f7026e3f222556b5af16520faff3a09994ee7))
+* **typer:** generate Go identify, group, page and screen events with WithCategory ([#969](https://github.com/rudderlabs/rudder-iac/issues/969)) ([8f29c9b](https://github.com/rudderlabs/rudder-iac/commit/8f29c9bb10500e175a3fa5ae5f83af07e981e5a9))
+* **typer:** generate Go multi-type unions, Nullable, Null and typed arrays ([#957](https://github.com/rudderlabs/rudder-iac/issues/957)) ([4c03659](https://github.com/rudderlabs/rudder-iac/commit/4c03659a4700ab5a244f48184e0a26d25595f96c))
+* **typer:** generate Go variants as sealed interfaces with case, Absent and Default structs ([#967](https://github.com/rudderlabs/rudder-iac/issues/967)) ([1ad8eb2](https://github.com/rudderlabs/rudder-iac/commit/1ad8eb2455d3ac577d99674001dba65e5ac9eb6e))
+
 
 ### Bug Fixes
 
-* **cli:** route EU workspace requests to the EU API and show the region in the apply banner (RUD-3474).
-* **cli:** allow `migrate` and `retl-sources validate` without an access token; both read local project files without API requests (DEX-942).
+* **ci:** stop reporting an evicted e2e job as a test failure ([#873](https://github.com/rudderlabs/rudder-iac/issues/873)) ([ce8ea09](https://github.com/rudderlabs/rudder-iac/commit/ce8ea093b6e65643feabedcb6e0abc712b2af9e5))
+* **devlisten:** start the summary wait clock before the timeout ([#992](https://github.com/rudderlabs/rudder-iac/issues/992)) ([3a92c14](https://github.com/rudderlabs/rudder-iac/commit/3a92c14a595ab11c10ca30ad6ad39e9ca827981e))
+* **telemetry:** name the CI service when the workflow does not set it ([#996](https://github.com/rudderlabs/rudder-iac/issues/996)) ([77838e0](https://github.com/rudderlabs/rudder-iac/commit/77838e0c7feabb93642031928efa05abf55d5ea7))
+
+
+### Miscellaneous
+
+* **accounts:** run TestAccountsImportWorkspace in the e2e lane ([#923](https://github.com/rudderlabs/rudder-iac/issues/923)) ([b676c43](https://github.com/rudderlabs/rudder-iac/commit/b676c437fb449b5f751db7f8582efb96261c7aae))
+* **typer:** add core track and serialization validator coverage ([#956](https://github.com/rudderlabs/rudder-iac/issues/956)) ([d4f004f](https://github.com/rudderlabs/rudder-iac/commit/d4f004f582b34cae19a5e52d11869b5802ca3f8c))
+* **typer:** add Go type-system validator coverage for unions, nullables, enums, custom types and nested objects ([#966](https://github.com/rudderlabs/rudder-iac/issues/966)) ([9ac72ef](https://github.com/rudderlabs/rudder-iac/commit/9ac72efc04d003e3a82f1cb7d6c68b3fdeb8ba7a))
+* **typer:** add Go validator module with a track smoke test ([#947](https://github.com/rudderlabs/rudder-iac/issues/947)) ([81f2666](https://github.com/rudderlabs/rudder-iac/commit/81f2666e2a32a7e583447e215254b3b71b23a8b5))
+* **typer:** add Go validator workflow ([#948](https://github.com/rudderlabs/rudder-iac/issues/948)) ([e9adf20](https://github.com/rudderlabs/rudder-iac/commit/e9adf2082305ed0ee703bca3d25e27ef9112826d))
+* **typer:** cover Go identify, group, page and screen on the wire ([#970](https://github.com/rudderlabs/rudder-iac/issues/970)) ([fa0861b](https://github.com/rudderlabs/rudder-iac/commit/fa0861bbbf99155e61d8cd56c22a64a275f4a5ec))
+* **typer:** pin Go variant cases, Defaults, nil shapes and open branches on the wire ([#968](https://github.com/rudderlabs/rudder-iac/issues/968)) ([dfd34de](https://github.com/rudderlabs/rudder-iac/commit/dfd34dec926b113c4e919d7651209056d20b9102))
+* **typer:** walk the Go Validation Checklist and Parity Matrix and add the rows it found missing ([#972](https://github.com/rudderlabs/rudder-iac/issues/972)) ([65aa8ea](https://github.com/rudderlabs/rudder-iac/commit/65aa8eaa0bc290b5798d8d8d9d61fc76122242d9))
+
+## [1.3.0](https://github.com/rudderlabs/rudder-iac/compare/v1.2.0...v1.3.0) (2026-11-19)
+
+
+### Features
+
+* **destination:** onboard the three customer-requested vdm-next audiences ([#1026](https://github.com/rudderlabs/rudder-iac/issues/1026)) ([903bee8](https://github.com/rudderlabs/rudder-iac/commit/903bee816e22c8b280690dee9f63294a0796e56f))
+* **destination:** preview import changes, reference required secrets, imply cloud warehouse mode ([#1041](https://github.com/rudderlabs/rudder-iac/issues/1041)) ([19afcdc](https://github.com/rudderlabs/rudder-iac/commit/19afcdc50ee407af8417da30a78468e5f5d6cebf))
+
+
+### Bug Fixes
+
+* **retl:** keep constants off a PUT that must not carry them ([#1029](https://github.com/rudderlabs/rudder-iac/issues/1029)) ([827b846](https://github.com/rudderlabs/rudder-iac/commit/827b8463896668f4b2f40dac5a7595e42bd9c8fa))
+
+## [1.2.0](https://github.com/rudderlabs/rudder-iac/compare/v1.1.0...v1.2.0) (2026-11-17)
+
+
+### Features
+
+* **typer:** add emit=common for SDK-free Kotlin multiplatform output ([#1035](https://github.com/rudderlabs/rudder-iac/issues/1035)) ([92b4ae2](https://github.com/rudderlabs/rudder-iac/commit/92b4ae2ae4633dfb36ecede6e7dac2b097d989d1))
+
+## [1.1.0](https://github.com/rudderlabs/rudder-iac/compare/v1.0.0...v1.1.0) (2026-11-13)
+
+
+### Features
+
+* **typer:** generate from a snapshot file or a pinned tracking plan version ([#1032](https://github.com/rudderlabs/rudder-iac/issues/1032)) ([6a3436c](https://github.com/rudderlabs/rudder-iac/commit/6a3436c226dfa893a858c7e5215eab37895f4db3))
+
+
+### Bug Fixes
+
+* **client:** retry rate-limited requests and honour Retry-After ([#1033](https://github.com/rudderlabs/rudder-iac/issues/1033)) ([2b60ef5](https://github.com/rudderlabs/rudder-iac/commit/2b60ef5f0893ac1d394a8f4ff30bf6934c644d6d))
+* **retl:** allow mirror sync on the visual mapper v2 flow ([#1022](https://github.com/rudderlabs/rudder-iac/issues/1022)) ([b80e73f](https://github.com/rudderlabs/rudder-iac/commit/b80e73ff936515916dcfd331a17a0fd8f4fa5bac))
+* **retl:** refuse a remote sync_behaviour import cannot express ([#1027](https://github.com/rudderlabs/rudder-iac/issues/1027)) ([f02bb59](https://github.com/rudderlabs/rudder-iac/commit/f02bb59d8d9cfc782ede3dbbe460a24cdb42a4e1))
+
+
+### Miscellaneous
+
+* **ci:** move codecov-action to v7.1.1 ([#985](https://github.com/rudderlabs/rudder-iac/issues/985)) ([a5ff4ae](https://github.com/rudderlabs/rudder-iac/commit/a5ff4aee56b567b4ec2f28f1d33122f7c61ae1f1))
+* **ci:** move the PR title check to check-pr-title v2.0.3 ([#1020](https://github.com/rudderlabs/rudder-iac/issues/1020)) ([de5f96c](https://github.com/rudderlabs/rudder-iac/commit/de5f96cd3466efa41e9f7c78a975d9b3903065d8))
+* remove release-as now that 1.0.0 is released ([#1018](https://github.com/rudderlabs/rudder-iac/issues/1018)) ([d9f87ed](https://github.com/rudderlabs/rudder-iac/commit/d9f87edd29ebee39328016a03f3ddd6d611da46e))
 
 ## [1.0.0](https://github.com/rudderlabs/rudder-iac/compare/v0.29.1...v1.0.0) (2026-10-30)
 

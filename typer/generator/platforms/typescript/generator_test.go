@@ -10,6 +10,7 @@ import (
 	"github.com/rudderlabs/rudder-iac/typer/plan"
 	"github.com/rudderlabs/rudder-iac/typer/plan/testutils"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 //go:embed testdata/RudderTyper.ts
@@ -20,6 +21,9 @@ var identitySectionsTS string
 
 //go:embed testdata/EmptyIdentity.ts
 var emptyIdentityTS string
+
+//go:embed testdata/MultiVariant.ts
+var multiVariantTS string
 
 func TestGenerate(t *testing.T) {
 	trackingPlan := testutils.GetReferenceTrackingPlan()
@@ -53,6 +57,7 @@ func TestGenerateAuxiliaryGoldens(t *testing.T) {
 	}{
 		{"identity sections", testutils.GetIdentitySectionsPlan(), "IdentitySections.ts", identitySectionsTS},
 		{"empty identity", testutils.GetEmptyIdentityPlan(), "EmptyIdentity.ts", emptyIdentityTS},
+		{"multi variant", testutils.GetMultiVariantPlan(), "MultiVariant.ts", multiVariantTS},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			generator := &typescript.Generator{}
@@ -144,4 +149,13 @@ func TestGenerateWithCustomOutputFileName(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Len(t, files, 1)
 	assert.Equal(t, "Analytics.ts", files[0].Path)
+}
+
+func TestGenerateMultiVariantRejectsConflictingProperty(t *testing.T) {
+	_, err := (&typescript.Generator{}).Generate(testutils.GetMultiVariantConflictingPropertyPlan(), core.GenerateOptions{
+		RudderCLIVersion: "1.0.0",
+	}, typescript.TypeScriptOptions{})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `event "Checkout Started": property "os_version" is defined by variant "device_type" and variant "plan_tier" with different types`)
 }

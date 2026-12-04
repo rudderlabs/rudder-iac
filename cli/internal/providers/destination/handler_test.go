@@ -13,6 +13,7 @@ import (
 	"github.com/rudderlabs/rudder-iac/api/client"
 	"github.com/rudderlabs/rudder-iac/cli/internal/project/importmanifest"
 	"github.com/rudderlabs/rudder-iac/cli/internal/project/specs"
+	"github.com/rudderlabs/rudder-iac/cli/internal/providers/accounts"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/converter"
@@ -170,6 +171,7 @@ func resolvedRef(urn, value string) *resources.PropertyRef {
 // urnResolver is a minimal URNResolver for MapRemoteToState tests.
 type urnResolver struct {
 	transformationURNByID map[string]string // remote ID -> URN
+	accountURNByID        map[string]string // remote ID -> URN
 }
 
 func (r urnResolver) GetURNByID(resourceType string, remoteID string) (string, error) {
@@ -178,6 +180,17 @@ func (r urnResolver) GetURNByID(resourceType string, remoteID string) (string, e
 			return urn, nil
 		}
 		return "", resources.ErrRemoteResourceExternalIdNotFound
+	}
+	if resourceType == accounts.AccountResourceType {
+		if urn, ok := r.accountURNByID[remoteID]; ok {
+			return urn, nil
+		}
+		// The real collection holds only accounts that already carry an
+		// external ID (LoadRemoteResources lists with WithHasExternalID(true)),
+		// so an unadopted account is missing outright rather than present
+		// without one. Answering ErrRemoteResourceExternalIdNotFound here would
+		// hide that the remote mapping has to tolerate both.
+		return "", resources.ErrRemoteResourceNotFound
 	}
 	return "", resources.ErrRemoteResourceExternalIdNotFound
 }
@@ -1385,7 +1398,7 @@ func TestHandlerImpl_FormatForExport(t *testing.T) {
 		assert.Equal(t, "G-123", config["measurement_id"], "non-secret keys are left untouched")
 	})
 
-	t.Run("does not invent secret keys omitted by the API", func(t *testing.T) {
+	t.Run("writes a reference for a required secret the API omits", func(t *testing.T) {
 		h := destination.NewHandler(nil, registry)
 
 		collection := map[string]*destination.RemoteDestination{
@@ -1395,7 +1408,10 @@ func TestHandlerImpl_FormatForExport(t *testing.T) {
 				Type:      "GA4",
 				Version:   1,
 				IsEnabled: true,
-				// API strips secrets; export must not scaffold placeholders for them.
+				// The API strips this secret from every response. The test
+				// definition requires api_secret, so export scaffolds a reference
+				// for it; an optional one stays out (see
+				// TestHandlerImpl_FormatForExport_RequiredSecretsTheAPIStrips).
 				Config: []byte(`{"measurementId":"G-123"}`),
 			}},
 		}
@@ -1408,7 +1424,7 @@ func TestHandlerImpl_FormatForExport(t *testing.T) {
 		require.True(t, ok)
 		config, ok := spec.Spec["config"].(map[string]any)
 		require.True(t, ok)
-		assert.NotContains(t, config, "api_secret")
+		assert.Equal(t, "{{ .GA4_PRODUCTION_API_SECRET }}", config["api_secret"])
 		assert.Equal(t, "G-123", config["measurement_id"])
 	})
 
@@ -1506,6 +1522,7 @@ func TestHandlerImpl_FormatForExport(t *testing.T) {
 				Version:   1,
 				IsEnabled: true,
 				Config: []byte(`{
+					"apiSecret": "",
 					"measurementId": "G-123",
 					"blacklistedEvents": [{"eventName": ""}, {"eventName": null}],
 					"advancedOptions": {"provider": "", "categories": [], "overrides": {"enabledFor": null}}
@@ -1536,7 +1553,7 @@ func TestHandlerImpl_FormatForExport(t *testing.T) {
 				Type:      "GA4",
 				Version:   1,
 				IsEnabled: true,
-				Config:    []byte(`{"blacklistedEvents":[{"eventName":""},{"eventName":"Order Completed"}]}`),
+				Config:    []byte(`{"apiSecret":"","blacklistedEvents":[{"eventName":""},{"eventName":"Order Completed"}]}`),
 			}},
 		}
 

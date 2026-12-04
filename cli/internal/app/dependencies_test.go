@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -108,7 +107,7 @@ func TestNewDestinationRegistryFlagMatrix(t *testing.T) {
 		{
 			name:                   "unverifiedDestinations enabled registers verified and unverified destinations",
 			unverifiedDestinations: true,
-			wantTypes:              []string{"active_campaign", "adj", "adobe_analytics", "am", "attentive_tag", "bingads_offline_conversions", "bq", "bqstream", "braze", "confluent_cloud", "customerio", "customerio_audience", "facebook_conversions", "facebook_pixel", "firebase", "ga", "ga4", "gcs", "google_adwords_offline_conversions", "googleads", "googlepubsub", "googlesheets", "gtm", "hs", "http", "intercom", "iterable", "kafka", "kinesis", "linkedin_ads", "linkedin_insight_tag", "marketo", "mp", "postgres", "posthog", "qualtrics", "redis", "rs", "s3", "s3_datalake", "salesforce", "sentry", "slack", "snowflake", "snowpipe_streaming", "statsig", "tiktok_ads", "vwo", "webhook", "zendesk"},
+			wantTypes:              []string{"active_campaign", "adj", "adobe_analytics", "am", "attentive_tag", "bingads_offline_conversions", "bq", "bqstream", "braze", "confluent_cloud", "customerio", "customerio_audience", "facebook_conversions", "facebook_pixel", "fb_custom_audience", "firebase", "ga", "ga4", "gcs", "google_adwords_offline_conversions", "google_adwords_remarketing_lists", "googleads", "googlepubsub", "googlesheets", "gtm", "hs", "http", "intercom", "iterable", "iterable_audience", "kafka", "kinesis", "linkedin_ads", "linkedin_insight_tag", "marketo", "mp", "postgres", "posthog", "qualtrics", "redis", "rs", "s3", "s3_datalake", "salesforce", "sentry", "slack", "snowflake", "snowpipe_streaming", "statsig", "tiktok_ads", "vwo", "webhook", "zendesk"},
 		},
 	}
 
@@ -199,7 +198,6 @@ func (f workspaceHTTPClientFunc) Do(r *http.Request) (*http.Response, error) {
 func TestNewDepsDiscoversEUWorkspaceBeforeProviderRequest(t *testing.T) {
 	t.Setenv("RUDDERSTACK_API_URL", "")
 	config.InitConfig(filepath.Join(t.TempDir(), "config.json"))
-	testutils.SetConfig(t, "auth.accessToken", "test-token")
 
 	var workspaceRequests atomic.Int32
 	var providerRequests atomic.Int32
@@ -214,57 +212,26 @@ func TestNewDepsDiscoversEUWorkspaceBeforeProviderRequest(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
 	})
 
-	d, err := newOnlineDeps(client.WithHTTPClient(httpClient))
+	d, err := newDeps("test-token", client.WithHTTPClient(httpClient))
 	require.NoError(t, err)
 	assert.EqualValues(t, 0, workspaceRequests.Load()) // Construction stays request-free.
+
+	// A call through the composed provider, not the client, so a provider built
+	// on a different client would route to the US host and fail here.
 	_, err = d.Providers().RETL.LoadResourcesFromRemote(t.Context())
 	require.NoError(t, err)
 	assert.Positive(t, providerRequests.Load())
 	assert.Equal(t, client.BASE_URL_EU, d.Client().URL(""))
-	workspace, err := d.Workspace(t.Context())
+
+	workspace, err := d.Client().Workspaces.GetByAuthToken(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, &client.Workspace{ID: "ws-eu", Region: "EU"}, workspace)
-	_, err = d.Workspace(t.Context())
-	require.NoError(t, err)
 	assert.EqualValues(t, 1, workspaceRequests.Load())
-}
-
-func TestNewDepsDiscoveryUsesCallerContext(t *testing.T) {
-	t.Setenv("RUDDERSTACK_API_URL", "")
-	config.InitConfig(filepath.Join(t.TempDir(), "config.json"))
-	testutils.SetConfig(t, "auth.accessToken", "test-token")
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	httpClient := workspaceHTTPClientFunc(func(r *http.Request) (*http.Response, error) {
-		return nil, r.Context().Err()
-	})
-
-	d, err := newOnlineDeps(client.WithHTTPClient(httpClient))
-	require.NoError(t, err)
-	_, err = d.Workspace(ctx)
-	require.ErrorIs(t, err, context.Canceled)
-}
-
-func TestNewDepsDiscoveryHasNoExtraDeadline(t *testing.T) {
-	t.Setenv("RUDDERSTACK_API_URL", "")
-	config.InitConfig(filepath.Join(t.TempDir(), "config.json"))
-	testutils.SetConfig(t, "auth.accessToken", "test-token")
-	httpClient := workspaceHTTPClientFunc(func(r *http.Request) (*http.Response, error) {
-		_, hasDeadline := r.Context().Deadline()
-		assert.False(t, hasDeadline)
-		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"workspace":{"id":"ws-eu"}}`))}, nil
-	})
-
-	d, err := newOnlineDeps(client.WithHTTPClient(httpClient))
-	require.NoError(t, err)
-	_, err = d.Workspace(nil) // Direct Cobra PreRunE calls may not have a context.
-	require.NoError(t, err)
 }
 
 func TestNewDepsKeepsExplicitAPIURL(t *testing.T) {
 	t.Setenv("RUDDERSTACK_API_URL", "")
 	config.InitConfig(filepath.Join(t.TempDir(), "config.json"))
-	testutils.SetConfig(t, "auth.accessToken", "test-token")
 	const apiURL = "https://api.custom.test"
 	testutils.SetConfig(t, "apiURL", apiURL)
 
@@ -275,61 +242,29 @@ func TestNewDepsKeepsExplicitAPIURL(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"workspace":{"id":"ws-eu","region":"EU"}}`))}, nil
 	})
 
-	d, err := newOnlineDeps(client.WithHTTPClient(httpClient))
+	d, err := newDeps("test-token", client.WithHTTPClient(httpClient))
 	require.NoError(t, err)
 	assert.EqualValues(t, 0, requests.Load())
-	workspace, err := d.Workspace(t.Context())
+
+	workspace, err := d.Client().Workspaces.GetByAuthToken(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, "EU", workspace.Region)
-	_, err = d.Workspace(t.Context())
-	require.NoError(t, err)
-	assert.EqualValues(t, 1, requests.Load())
 	assert.Equal(t, apiURL, d.Client().URL(""))
 }
 
-func TestNewDepsRejectsMissingWorkspace(t *testing.T) {
-	t.Setenv("RUDDERSTACK_API_URL", "")
-	config.InitConfig(filepath.Join(t.TempDir(), "config.json"))
-	testutils.SetConfig(t, "auth.accessToken", "test-token")
-	httpClient := workspaceHTTPClientFunc(func(r *http.Request) (*http.Response, error) {
-		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
-	})
-	d, err := newOnlineDeps(client.WithHTTPClient(httpClient))
-	require.NoError(t, err)
-	_, err = d.Workspace(t.Context())
-	require.ErrorContains(t, err, "workspace is missing")
-}
-
-func TestNewDepsPropagatesWorkspaceLookupFailure(t *testing.T) {
-	t.Setenv("RUDDERSTACK_API_URL", "")
-	config.InitConfig(filepath.Join(t.TempDir(), "config.json"))
-	testutils.SetConfig(t, "auth.accessToken", "test-token")
-	var requests atomic.Int32
-	httpClient := workspaceHTTPClientFunc(func(r *http.Request) (*http.Response, error) {
-		requests.Add(1)
-		return &http.Response{StatusCode: http.StatusForbidden, Body: io.NopCloser(strings.NewReader(`{"message":"forbidden"}`))}, nil
-	})
-
-	d, err := newOnlineDeps(client.WithHTTPClient(httpClient))
-	require.NoError(t, err)
-	_, err = d.Workspace(t.Context())
-	require.ErrorContains(t, err, "http status code: 403")
-	assert.EqualValues(t, 1, requests.Load())
-}
-
-func TestNewOfflineDepsSkipsWorkspaceRequest(t *testing.T) {
+func TestNewOfflineDepsSendsNoRequest(t *testing.T) {
 	t.Setenv("RUDDERSTACK_API_URL", "")
 	config.InitConfig(filepath.Join(t.TempDir(), "config.json"))
 	var requests atomic.Int32
 	httpClient := workspaceHTTPClientFunc(func(r *http.Request) (*http.Response, error) {
 		requests.Add(1)
-		return nil, fmt.Errorf("unexpected workspace request")
+		return nil, fmt.Errorf("unexpected request")
 	})
 
-	d, err := newOfflineDeps(client.WithHTTPClient(httpClient))
+	// Offline deps differ from online deps only by the placeholder token, so
+	// this seam covers the path NewOfflineDeps takes.
+	_, err := newDeps("offline", client.WithHTTPClient(httpClient))
 	require.NoError(t, err)
-	_, err = d.Workspace(t.Context())
-	require.ErrorContains(t, err, "offline dependencies")
 	assert.EqualValues(t, 0, requests.Load())
 }
 

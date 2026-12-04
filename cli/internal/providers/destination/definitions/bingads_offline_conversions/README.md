@@ -49,9 +49,10 @@ The above example has RudderStack hash email addresses and phone numbers before 
 ID of the RudderStack account that holds the OAuth connection to Microsoft Advertising. RudderStack authenticates every upload with that account, so the destination config carries no Microsoft credentials of its own.
 
 > [!NOTE]
-> Rudder CLI can't create this account. It's an OAuth connection, made by signing in to Microsoft from the RudderStack dashboard: create it there, then write its ID here. `rudder-cli workspace accounts list` lists the workspace's accounts with their IDs.
+> Rudder CLI can't create this account, and can't adopt it into the project either. It's an OAuth connection, made by signing in to Microsoft from the RudderStack dashboard: create it there, then write its ID here. `rudder-cli workspace accounts list` lists the workspace's accounts with their IDs.
 
 - Rudder CLI doesn't check the value — neither that the account exists nor that it's a Microsoft Advertising account.
+- This key takes a literal ID only. A `#account:<id>` reference to an [`account` spec](../../../accounts/docs) isn't available for BingAds Offline Conversions: `bingads_offline_conversions` has no account definition, so its accounts come from an older OAuth flow and carry no definition name for `import workspace` to match on. Whether this key takes a reference is a property of the destination type: Google Ads Offline Conversions is the one account-taking destination whose account can be adopted, so it's the one imported as a reference. A reference written here fails validation.
 
 #### `customer_account_id` — string, required
 
@@ -85,7 +86,7 @@ Both keys are objects keyed by the local source type — the tokens listed under
 
 Maps each source type you connect to the mode its events reach BingAds Offline Conversions in. BingAds Offline Conversions accepts only `warehouse: cloud`.
 
-- The entry is required to connect a Reverse ETL source — see [Connect a source](#connect-a-source).
+- The entry is optional: `cloud` is the only mode a warehouse source runs in, so a Reverse ETL connection without it runs in `cloud` — see [Connect a source](#connect-a-source).
 
 ```yaml
 connection_mode:
@@ -120,11 +121,7 @@ destination 'bing-offline-conversions-prod' (type 'bingads_offline_conversions')
 source type 'web' is not among supported source types: warehouse
 ```
 
-**The destination config must carry a `connection_mode` entry for `warehouse`.** This lives on the destination spec, not on the connection spec. Without it:
-
-```text
-destination 'bing-offline-conversions-prod' config has no 'connection_mode' entry for source type 'warehouse'
-```
+**The destination config needs no `connection_mode` entry for `warehouse`.** `cloud` is the only mode a warehouse source runs in, so an absent entry means `cloud`. A written entry must be `cloud`.
 
 **The connection needs a sync behaviour that both sides offer, and none is left.** BingAds Offline Conversions accepts only `mirror`, and a spec can carry `mirror` on the visual-mapper-v2 flow alone, which this destination does not run. So the two sides share nothing whatever the connection sets, and every `sync_behaviour` is refused with the same message. One that sets `object` runs object mapping and reports:
 
