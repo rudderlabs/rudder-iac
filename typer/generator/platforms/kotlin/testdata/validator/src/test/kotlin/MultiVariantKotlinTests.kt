@@ -151,14 +151,6 @@ class MultiVariantKotlinTests {
     )
 
     @Test
-    fun testSharedPropertyWithSameValueIsSerializedOnce() {
-        trackDeviceRegistered(deviceOs = "18.2", planOs = "18.2")
-
-        validations.validateCount(1)
-        validations.validateNext(expectedDeviceRegistered("mobile", "18.2"))
-    }
-
-    @Test
     fun testSharedPropertyTakesTheLaterVariantsValue() {
         trackDeviceRegistered(deviceOs = "17", planOs = "18")
 

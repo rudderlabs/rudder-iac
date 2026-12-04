@@ -673,7 +673,7 @@ func primitiveToMultiTypeCase(t plan.PrimitiveType) (SwiftMultiTypeCase, error) 
 // toProperties() merges all of them.
 func addVariantTypes(ctx *SwiftContext, name, comment, serializeMethod string, baseSchema *plan.ObjectSchema, variants []plan.Variant, where string, nr *core.NameRegistry, typeSerializeSuffix map[string]string) error {
 	if len(variants) == 1 {
-		variantEnum, err := buildVariantEnum(name, comment, baseSchema, &variants[0], false, nr, typeSerializeSuffix)
+		variantEnum, err := buildVariantEnum(name, comment, baseSchema, &variants[0], nr, typeSerializeSuffix)
 		if err != nil {
 			return err
 		}
@@ -681,10 +681,8 @@ func addVariantTypes(ctx *SwiftContext, name, comment, serializeMethod string, b
 		return nil
 	}
 
-	if len(variants) == 0 {
-		return fmt.Errorf("%s has no variants", where)
-	}
-	if err := core.CheckVariantKeys(where, variants); err != nil {
+	sharedKeys, err := core.CheckVariantKeys(where, variants)
+	if err != nil {
 		return err
 	}
 
@@ -694,7 +692,7 @@ func addVariantTypes(ctx *SwiftContext, name, comment, serializeMethod string, b
 	for _, v := range variants {
 		delete(ownBase.Properties, v.Discriminator)
 	}
-	wrapper, err := createSwiftStruct(name, core.WithSharedKeysNote(comment, variants), serializeMethod, ownBase, nr, typeSerializeSuffix)
+	wrapper, err := createSwiftStruct(name, core.WithSharedKeysNote(comment, sharedKeys), serializeMethod, ownBase, nr, typeSerializeSuffix)
 	if err != nil {
 		return err
 	}
@@ -713,7 +711,15 @@ func addVariantTypes(ctx *SwiftContext, name, comment, serializeMethod string, b
 		if ps, ok := baseSchema.Properties[v.Discriminator]; ok {
 			discSchema.Properties[v.Discriminator] = ps
 		}
-		variantEnum, err := buildVariantEnum(enumName, "", discSchema, v, true, nr, typeSerializeSuffix)
+		// The wrapper has no base properties of its own, so the default case
+		// carries the discriminator too, or it would never reach the wire.
+		withDefault := *v
+		defaultSchema := withDefault.DefaultSchema
+		if defaultSchema == nil {
+			defaultSchema = &plan.ObjectSchema{Properties: map[string]plan.PropertySchema{}}
+		}
+		withDefault.DefaultSchema = mergeSchemas(discSchema, defaultSchema)
+		variantEnum, err := buildVariantEnum(enumName, "", discSchema, &withDefault, nr, typeSerializeSuffix)
 		if err != nil {
 			return err
 		}
@@ -737,11 +743,8 @@ func addVariantTypes(ctx *SwiftContext, name, comment, serializeMethod string, b
 	return nil
 }
 
-// buildVariantEnum builds the enum for one variant. withDiscriminator makes the
-// default case carry the discriminator too. A single-variant enum leaves it
-// out (its output is fixed); a multi-variant enum has no base properties of its
-// own, so without it the discriminator would never reach the wire.
-func buildVariantEnum(name, comment string, baseSchema *plan.ObjectSchema, variant *plan.Variant, withDiscriminator bool, nr *core.NameRegistry, typeSerializeSuffix map[string]string) (*SwiftVariantEnum, error) {
+// buildVariantEnum builds the enum for one variant.
+func buildVariantEnum(name, comment string, baseSchema *plan.ObjectSchema, variant *plan.Variant, nr *core.NameRegistry, typeSerializeSuffix map[string]string) (*SwiftVariantEnum, error) {
 	var cases []SwiftVariantCase
 	var payloadStructs []SwiftStruct
 
@@ -805,9 +808,6 @@ func buildVariantEnum(name, comment string, baseSchema *plan.ObjectSchema, varia
 			Properties:           map[string]plan.PropertySchema{},
 			AdditionalProperties: false,
 		}
-	}
-	if withDiscriminator {
-		defaultSchema = mergeSchemas(baseSchema, defaultSchema)
 	}
 	defaultStruct, err := createSwiftStruct("Default", "Default case for unmatched discriminator values", "toProperties", defaultSchema, nr, typeSerializeSuffix)
 	if err != nil {

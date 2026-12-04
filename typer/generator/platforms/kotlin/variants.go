@@ -106,12 +106,8 @@ func addVariantTypes(
 	where string,
 	nameRegistry *core.NameRegistry,
 ) error {
-	if len(variants) == 0 {
-		return fmt.Errorf("%s has no variants", where)
-	}
-
 	if len(variants) == 1 {
-		sealedClass, err := createVariantSealedClass(name, comment, baseSchema, variants, nameRegistry, ctx.PackageName)
+		sealedClass, err := createVariantSealedClass(name, comment, baseSchema, &variants[0], nameRegistry, ctx.PackageName)
 		if err != nil {
 			return err
 		}
@@ -119,7 +115,8 @@ func addVariantTypes(
 		return nil
 	}
 
-	if err := core.CheckVariantKeys(where, variants); err != nil {
+	sharedKeys, err := core.CheckVariantKeys(where, variants)
+	if err != nil {
 		return err
 	}
 
@@ -129,7 +126,7 @@ func addVariantTypes(
 	for _, v := range variants {
 		delete(ownBase.Properties, v.Discriminator)
 	}
-	wrapper, err := createDataClass(name, core.WithSharedKeysNote(comment, variants), ownBase, nameRegistry, ctx.PackageName)
+	wrapper, err := createDataClass(name, core.WithSharedKeysNote(comment, sharedKeys), ownBase, nameRegistry, ctx.PackageName)
 	if err != nil {
 		return err
 	}
@@ -150,7 +147,7 @@ func addVariantTypes(
 			discSchema.Properties[v.Discriminator] = discProp
 		}
 
-		sealedClass, err := createVariantSealedClass(sealedName, "", discSchema, []plan.Variant{*v}, nameRegistry, ctx.PackageName)
+		sealedClass, err := createVariantSealedClass(sealedName, "", discSchema, v, nameRegistry, ctx.PackageName)
 		if err != nil {
 			return err
 		}
@@ -178,21 +175,10 @@ func createVariantSealedClass(
 	name string,
 	comment string,
 	baseSchema *plan.ObjectSchema,
-	variants []plan.Variant,
+	variant *plan.Variant,
 	nameRegistry *core.NameRegistry,
 	packageName string,
 ) (*KotlinSealedClass, error) {
-	if len(variants) == 0 {
-		return nil, fmt.Errorf("no variants provided")
-	}
-
-	// Several variants are split into one sealed class each by addVariantTypes.
-	if len(variants) > 1 {
-		return nil, fmt.Errorf("expected one variant for %q; got %d", name, len(variants))
-	}
-
-	variant := variants[0]
-
 	// Create abstract discriminator property
 	var abstractProperties []KotlinProperty
 	if discriminatorProp, exists := baseSchema.Properties[variant.Discriminator]; exists {

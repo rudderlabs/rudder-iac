@@ -640,6 +640,22 @@ func processEventRules(p *plan.TrackingPlan, ctx *TSContext, nr *core.NameRegist
 	}
 	sort.Strings(sortedKeys)
 
+	// Event interface names go first so a variant type name ({Event}{Discriminator})
+	// never takes the name of an event that sorts after its parent; adding a
+	// second variant would otherwise rename that event's interface.
+	for _, key := range sortedKeys {
+		rule := ruleMap[key]
+		if !isSupportedEventType(rule.Event.EventType) || !validateEventSection(rule) {
+			continue
+		}
+		if len(rule.Variants) == 0 && isEmptySchema(&rule.Schema) {
+			continue
+		}
+		if _, err := getOrRegisterEventInterfaceName(rule, nr); err != nil {
+			return err
+		}
+	}
+
 	for _, key := range sortedKeys {
 		rule := ruleMap[key]
 

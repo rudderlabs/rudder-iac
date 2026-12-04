@@ -31,14 +31,18 @@ import (
 //
 // A single variant is never checked: its case and default schemas are merged
 // with the base schema inside each case type, which tolerates overlap.
-func CheckVariantKeys(where string, variants []plan.Variant) error {
+func CheckVariantKeys(where string, variants []plan.Variant) ([]string, error) {
 	if len(variants) < 2 {
-		return nil
+		return nil, nil
 	}
 
+	type keyUse struct {
+		first  int             // index of the first variant that lists the key
+		defs   []plan.Property // every definition seen so far, from every variant
+		shared bool
+	}
 	var (
-		owner          = make(map[string]int)           // property key -> index of the first variant that lists it
-		definition     = make(map[string]plan.Property) // property key -> definition from that variant
+		uses           = make(map[string]*keyUse)
 		discriminators = make(map[string]bool, len(variants))
 	)
 	for _, v := range variants {
@@ -46,54 +50,68 @@ func CheckVariantKeys(where string, variants []plan.Variant) error {
 	}
 
 	for i, v := range variants {
-		for _, key := range VariantKeys(&v) {
-			prev, seen := owner[key]
-			if seen && prev != i {
-				if discriminators[key] {
-					return fmt.Errorf(
-						"%s: property %q is defined by variant %q and variant %q; a discriminator cannot also be a case property of another variant",
-						where, key, variants[prev].Discriminator, v.Discriminator)
-				}
-				if !allSameDefinition(definition[key], variantProperties(&v, key)) {
-					return fmt.Errorf(
-						"%s: property %q is defined by variant %q and variant %q with different types; variants may share a property only when its definition is identical",
-						where, key, variants[prev].Discriminator, v.Discriminator)
-				}
-			}
+		defs := variantDefinitions(&v)
+		keys := make([]string, 0, len(defs))
+		for key := range defs {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+
+		for _, key := range keys {
+			use, seen := uses[key]
 			if !seen {
-				owner[key] = i
-				definition[key] = variantProperties(&v, key)[0]
+				uses[key] = &keyUse{first: i, defs: defs[key]}
+				continue
 			}
+			if discriminators[key] {
+				return nil, fmt.Errorf(
+					"%s: property %q is defined by variant %q and variant %q; a discriminator cannot also be a case property of another variant",
+					where, key, variants[use.first].Discriminator, v.Discriminator)
+			}
+			// Every definition from both variants is compared, so the result
+			// does not depend on the order of the variants.
+			all := append(use.defs, defs[key]...)
+			if !allSameDefinition(all) {
+				return nil, fmt.Errorf(
+					"%s: property %q is defined by variant %q and variant %q with different types; variants may share a property only when its definition is identical",
+					where, key, variants[use.first].Discriminator, v.Discriminator)
+			}
+			use.defs, use.shared = all, true
 		}
 	}
-	return nil
+
+	var shared []string
+	for key, use := range uses {
+		if use.shared {
+			shared = append(shared, key)
+		}
+	}
+	sort.Strings(shared)
+	return shared, nil
 }
 
-// variantProperties returns the definitions of key in every case and default
-// schema of v that lists it, or one zero value when none does. The discriminator
-// has no entry in the case schemas, so it yields the zero value, which only the
-// discriminator check above reaches.
-func variantProperties(v *plan.Variant, key string) []plan.Property {
-	var props []plan.Property
-	for _, c := range v.Cases {
-		if ps, ok := c.Schema.Properties[key]; ok {
-			props = append(props, ps.Property)
+// variantDefinitions returns, for every property key one variant owns, the
+// definitions of that key in its cases and default schema. The discriminator
+// has no definition in the case schemas, so it maps to an empty list.
+func variantDefinitions(v *plan.Variant) map[string][]plan.Property {
+	defs := map[string][]plan.Property{v.Discriminator: nil}
+	add := func(schema *plan.ObjectSchema) {
+		for key, ps := range schema.Properties {
+			defs[key] = append(defs[key], ps.Property)
 		}
+	}
+	for _, c := range v.Cases {
+		add(&c.Schema)
 	}
 	if v.DefaultSchema != nil {
-		if ps, ok := v.DefaultSchema.Properties[key]; ok {
-			props = append(props, ps.Property)
-		}
+		add(v.DefaultSchema)
 	}
-	if len(props) == 0 {
-		return []plan.Property{{}}
-	}
-	return props
+	return defs
 }
 
-func allSameDefinition(want plan.Property, got []plan.Property) bool {
-	for _, p := range got {
-		if !sameDefinition(want, p) {
+func allSameDefinition(props []plan.Property) bool {
+	for _, p := range props[min(1, len(props)):] {
+		if !sameDefinition(props[0], p) {
 			return false
 		}
 	}
@@ -108,56 +126,12 @@ func sameDefinition(a, b plan.Property) bool {
 		reflect.DeepEqual(a.Config, b.Config)
 }
 
-// VariantKeys returns the sorted property keys one variant owns: its
-// discriminator plus every property of its cases and default schema.
-func VariantKeys(v *plan.Variant) []string {
-	set := map[string]bool{v.Discriminator: true}
-	for _, c := range v.Cases {
-		for key := range c.Schema.Properties {
-			set[key] = true
-		}
-	}
-	if v.DefaultSchema != nil {
-		for key := range v.DefaultSchema.Properties {
-			set[key] = true
-		}
-	}
-
-	keys := make([]string, 0, len(set))
-	for key := range set {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
-// SharedKeys returns the sorted property keys that more than one variant
-// lists. CheckVariantKeys has already ensured they share one definition.
-func SharedKeys(variants []plan.Variant) []string {
-	count := make(map[string]int)
-	for i := range variants {
-		for _, key := range VariantKeys(&variants[i]) {
-			count[key]++
-		}
-	}
-
-	var keys []string
-	for key, n := range count {
-		if n > 1 {
-			keys = append(keys, key)
-		}
-	}
-	sort.Strings(keys)
-	return keys
-}
-
 // WithSharedKeysNote appends to comment a sentence that says how a multi-variant
 // payload resolves the keys several variants list. Platforms whose payload
 // merges the variants at serialization time (Kotlin, Swift) need it, because
 // the rule is not visible in the field types. It returns comment unchanged when
 // no key is shared.
-func WithSharedKeysNote(comment string, variants []plan.Variant) string {
-	shared := SharedKeys(variants)
+func WithSharedKeysNote(comment string, shared []string) string {
 	if len(shared) == 0 {
 		return comment
 	}

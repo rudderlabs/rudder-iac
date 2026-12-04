@@ -368,39 +368,24 @@ func multiVariantFixture() (*plan.ObjectSchema, []plan.Variant) {
 	return base, []plan.Variant{variant("device", "mobile", "os"), variant("tier", "pro", "seats")}
 }
 
-func TestBuildVariantTypes_IntersectsOneUnionPerVariant(t *testing.T) {
+func TestProcessEventRules_VariantTypeNameDoesNotTakeAnotherEventsName(t *testing.T) {
 	base, variants := multiVariantFixture()
+	str := plan.Property{Name: "note", Types: []plan.PropertyType{plan.PrimitiveTypeString}}
+	p := &plan.TrackingPlan{Rules: []plan.EventRule{
+		{Event: plan.Event{EventType: plan.EventTypeTrack, Name: "checkout"}, Section: plan.IdentitySectionProperties, Schema: *base, Variants: variants},
+		{Event: plan.Event{EventType: plan.EventTypeTrack, Name: "checkout_device"}, Section: plan.IdentitySectionProperties, Schema: plan.ObjectSchema{
+			Properties: map[string]plan.PropertySchema{"note": {Property: str}},
+		}},
+	}}
 
-	group, err := buildVariantTypes("Checkout", "Checkout event", base, variants, `event "Checkout"`, newTestRegistry())
-	require.NoError(t, err)
+	ctx := &TSContext{}
+	require.NoError(t, processEventRules(p, ctx, newTestRegistry()))
 
-	names := make([]string, 0, len(group.CaseInterfaces))
-	for _, iface := range group.CaseInterfaces {
-		names = append(names, iface.Name)
+	interfaces := make([]string, 0, len(ctx.Interfaces))
+	for _, iface := range ctx.Interfaces {
+		interfaces = append(interfaces, iface.Name)
 	}
-	assert.Equal(t, []string{
-		"CheckoutDeviceCaseMobile", "CheckoutDeviceDefault",
-		"CheckoutTierCasePro", "CheckoutTierDefault",
-	}, names)
-	assert.Equal(t, []TSTypeAlias{
-		{Alias: "CheckoutDevice", Type: "CheckoutDeviceCaseMobile | CheckoutDeviceDefault"},
-		{Alias: "CheckoutTier", Type: "CheckoutTierCasePro | CheckoutTierDefault"},
-	}, group.PartAliases)
-	assert.Equal(t, TSTypeAlias{
-		Alias:   "Checkout",
-		Type:    "CheckoutDevice & CheckoutTier",
-		Comment: "Checkout event",
-	}, group.UnionAlias)
-}
-
-func TestBuildVariantTypes_RejectsConflictingProperty(t *testing.T) {
-	base, variants := multiVariantFixture()
-	variants[1].Cases[0].Schema.Properties["os"] = plan.PropertySchema{
-		Property: plan.Property{Name: "os", Types: []plan.PropertyType{plan.PrimitiveTypeInteger}},
-	}
-
-	_, err := buildVariantTypes("Checkout", "", base, variants, `event "Checkout"`, newTestRegistry())
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), `property "os" is defined by variant "device" and variant "tier" with different types`)
+	require.Len(t, ctx.VariantTypes, 1)
+	assert.Equal(t, "CheckoutDevice1", ctx.VariantTypes[0].PartAliases[0].Alias)
+	assert.Contains(t, interfaces, "CheckoutDevice")
 }

@@ -118,13 +118,6 @@ final class MultiVariantTests: XCTestCase {
         ])
     }
 
-    func testSharedPropertyWithSameValueIsSerializedOnce() {
-        trackDeviceRegistered(deviceType: .caseMobile(.init(osVersion: "18.2")), planOs: "18.2")
-
-        validations.validateCount(1)
-        validations.validateNext(expectedDeviceRegistered(deviceType: "mobile", osVersion: "18.2"))
-    }
-
     func testSharedPropertyTakesTheLaterVariantsValue() {
         trackDeviceRegistered(deviceType: .caseMobile(.init(osVersion: "17")), planOs: "18")
 

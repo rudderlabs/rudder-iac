@@ -61,14 +61,11 @@ func buildVariantTypes(
 	where string,
 	nr *core.NameRegistry,
 ) (*TSVariantGroup, error) {
-	if len(variants) == 0 {
-		return nil, fmt.Errorf("%s has no variants", where)
-	}
 	if len(variants) == 1 {
 		return buildVariantGroup(parentName, comment, baseSchema, &variants[0], nr)
 	}
 
-	if err := core.CheckVariantKeys(where, variants); err != nil {
+	if _, err := core.CheckVariantKeys(where, variants); err != nil {
 		return nil, err
 	}
 
