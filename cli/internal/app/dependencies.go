@@ -2,6 +2,8 @@ package app
 
 import (
 	"fmt"
+	"os"
+	"time"
 
 	"github.com/rudderlabs/rudder-iac/api/client"
 	"github.com/rudderlabs/rudder-iac/api/client/catalog"
@@ -99,6 +101,11 @@ func validateDependencies() error {
 func NewDeps() (Deps, error) {
 	if err := validateDependencies(); err != nil {
 		return nil, err
+	}
+
+	if warning := auth.ExpiryWarning(config.GetConfig(), time.Now(), os.Getenv(config.AccessTokenEnvVar) != ""); warning != "" {
+		// stderr, so a command that prints JSON keeps its output clean.
+		fmt.Fprintln(os.Stderr, ui.Warning(warning))
 	}
 
 	return newDeps(auth.AccessToken())
