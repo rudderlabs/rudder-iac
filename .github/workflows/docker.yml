@@ -11,6 +11,8 @@ permissions:
 
 jobs:
   docker:
+    # Dependabot runs see only Dependabot secrets, so the Docker Hub login fails there.
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - name: Harden the runner (Audit all outbound calls)
