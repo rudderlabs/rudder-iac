@@ -597,7 +597,7 @@ func TestJSONSchemaPlanProvider_ErrorCases(t *testing.T) {
 					}]}]
 				}
 			}`),
-			expectedErrorMsg: "parsing variants: match value -1e400 of 'code' does not fit in float64",
+			expectedErrorMsg: "parsing variants: parsing variant 0: match value -1e400 of 'code' does not fit in float64",
 		},
 	}
 

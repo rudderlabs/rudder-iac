@@ -2,6 +2,7 @@ package variant
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/rudderlabs/rudder-iac/cli/internal/provider/rules/funcs"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
@@ -26,8 +27,8 @@ type variantShape struct {
 }
 
 // validateCrossVariant checks rules that only apply when a parent has more
-// than one variant. Variants are evaluated in order, and a problem is
-// reported on the later variant so the earlier one stays the reference.
+// than one variant. Duplicate discriminators and name collisions are reported
+// on the later variant, so the earlier one stays the reference.
 func validateCrossVariant(shapes []variantShape, graph *resources.Graph) []rules.ValidationResult {
 	if len(shapes) < 2 {
 		return nil
@@ -87,20 +88,20 @@ func checkPropertyNameCollisions(shapes []variantShape, graph *resources.Graph) 
 			}
 
 			// Every owner is kept, so the result does not depend on variant order.
-			var conflict *owner
-			for k, prev := range byName[name] {
-				if prev.variant != i && prev.ref != r.ref {
-					conflict = &byName[name][k]
-					break
-				}
+			k := slices.IndexFunc(byName[name], func(prev owner) bool {
+				return prev.variant != i && prev.ref != r.ref
+			})
+			var conflict owner
+			if k >= 0 {
+				conflict = byName[name][k]
 			}
 			byName[name] = append(byName[name], owner{ref: r.ref, variant: i})
-			if conflict == nil {
+			if k < 0 {
 				continue
 			}
 			results = append(results, rules.ValidationResult{
 				Reference: r.pointer,
-				Message:   fmt.Sprintf("property '%s' has the same name '%s' as '%s' in variant %d, use one property reference", r.ref, name, conflict.ref, conflict.variant),
+				Message:   fmt.Sprintf("property '%s' has the same name '%s' as '%s' in variant %d, rename or remove one of them", r.ref, name, conflict.ref, conflict.variant),
 			})
 		}
 	}

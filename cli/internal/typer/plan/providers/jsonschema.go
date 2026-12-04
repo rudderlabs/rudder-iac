@@ -493,7 +493,7 @@ func parseVariants(def map[string]any, customTypes map[string]*plan.CustomType) 
 
 		cases, discriminator, defaultSchema, err := parseVariantCases(variantAllOfList, customTypes)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("parsing variant %d: %w", i, err)
 		}
 
 		variants = append(variants, plan.Variant{

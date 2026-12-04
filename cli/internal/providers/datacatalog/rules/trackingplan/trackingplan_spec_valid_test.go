@@ -917,6 +917,9 @@ func TestTrackingPlanSpecSyntaxValidRule_VariantReferencePaths(t *testing.T) {
 			},
 		}
 
+		secondVariant := validVariant
+		secondVariant.Discriminator = "#/properties/signup-props/plan"
+
 		spec := localcatalog.TrackingPlan{
 			LocalID: "test_tp",
 			Name:    "Test TP",
@@ -925,7 +928,7 @@ func TestTrackingPlanSpecSyntaxValidRule_VariantReferencePaths(t *testing.T) {
 					Type:     "event_rule",
 					LocalID:  "rule1",
 					Event:    &localcatalog.TPRuleEvent{Ref: "#/events/user-events/signup"},
-					Variants: localcatalog.Variants{validVariant, validVariant},
+					Variants: localcatalog.Variants{validVariant, secondVariant},
 				},
 			},
 		}
@@ -1233,10 +1236,13 @@ func TestTrackingPlanSpecSyntaxValidRule_V1Variants(t *testing.T) {
 	t.Run("more than one variant is accepted", func(t *testing.T) {
 		t.Parallel()
 
+		second := validVariant()
+		second.Discriminator = "#property:plan"
+
 		spec := localcatalog.TrackingPlanV1{
 			LocalID: "tp_v1",
 			Name:    "Test TP V1",
-			Rules:   []*localcatalog.TPRuleV1{baseRule(localcatalog.VariantsV1{validVariant(), validVariant()})},
+			Rules:   []*localcatalog.TPRuleV1{baseRule(localcatalog.VariantsV1{validVariant(), second})},
 		}
 
 		results := validateTrackingPlanSpecV1(localcatalog.KindTrackingPlansV1, specs.SpecVersionV1, nil, spec)

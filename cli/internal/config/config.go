@@ -44,6 +44,9 @@ type Config = struct {
 		WorkspaceName string `mapstructure:"workspaceName"`
 		// TokenName identifies a browser login's token, so it can be revoked.
 		TokenName string `mapstructure:"tokenName"`
+		// TokenExpiresAt is when a browser login's token stops working, as RFC 3339 UTC.
+		// Empty means the backend sent no expiry.
+		TokenExpiresAt string `mapstructure:"tokenExpiresAt"`
 	} `mapstructure:"auth"`
 	Telemetry struct {
 		Disabled     bool   `mapstructure:"disabled"`
@@ -164,13 +167,14 @@ func createConfigFileIfNotExists(cfgFile string) error {
 
 // SetKeychainLogin records a browser login. The token itself goes to the
 // keychain, so any token an earlier login left in the file is removed.
-func SetKeychainLogin(workspaceID, workspaceName, tokenName string) error {
+func SetKeychainLogin(workspaceID, workspaceName, tokenName, tokenExpiresAt string) error {
 	return updateConfigE(func(data []byte) ([]byte, error) {
 		return sjson.SetBytes(data, "auth", map[string]string{
-			"tokenStore":    TokenStoreKeychain,
-			"workspaceID":   workspaceID,
-			"workspaceName": workspaceName,
-			"tokenName":     tokenName,
+			"tokenStore":     TokenStoreKeychain,
+			"workspaceID":    workspaceID,
+			"workspaceName":  workspaceName,
+			"tokenName":      tokenName,
+			"tokenExpiresAt": tokenExpiresAt,
 		})
 	})
 }

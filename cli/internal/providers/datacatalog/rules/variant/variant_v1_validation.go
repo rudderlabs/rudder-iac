@@ -57,13 +57,13 @@ func ValidateVariantSemanticV1(
 			)...)
 
 		for c, vCase := range vt.Cases {
+			caseRef := fmt.Sprintf("%s/variants/%d/cases/%d/properties", basePath, i, c)
 			for p, prop := range vCase.Properties {
 				shape.refs = append(shape.refs, variantRef{
 					ref:     prop.Property,
-					pointer: fmt.Sprintf("%s/variants/%d/cases/%d/properties/%d/property", basePath, i, c, p),
+					pointer: fmt.Sprintf("%s/%d/property", caseRef, p),
 				})
 			}
-			caseRef := fmt.Sprintf("%s/variants/%d/cases/%d/properties", basePath, i, c)
 			results = append(
 				results,
 				checkDuplicatePropertyRefsV1(vCase.Properties, caseRef)...)

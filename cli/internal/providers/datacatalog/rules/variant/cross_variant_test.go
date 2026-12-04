@@ -5,8 +5,8 @@ import (
 
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/datacatalog/localcatalog"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
+	"github.com/rudderlabs/rudder-iac/cli/internal/validation/rules"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func v1Variant(discriminator string, props ...localcatalog.PropertyReferenceV1) localcatalog.VariantV1 {
@@ -70,9 +70,10 @@ func TestValidateVariantSemanticV1_MultipleVariants(t *testing.T) {
 		}
 
 		results := ValidateVariantSemanticV1(variants, multiVariantOwn, multiVariantOwn, "/rules/0", multiVariantGraph())
-		require.Len(t, results, 1)
-		assert.Equal(t, "/rules/0/variants/1/discriminator", results[0].Reference)
-		assert.Contains(t, results[0].Message, "already used by variant 0")
+		assert.Equal(t, []rules.ValidationResult{{
+			Reference: "/rules/0/variants/1/discriminator",
+			Message:   "discriminator '#property:method' is already used by variant 0, each variant needs its own discriminator",
+		}}, results)
 	})
 
 	t.Run("different refs with the same property name collide", func(t *testing.T) {
@@ -84,9 +85,10 @@ func TestValidateVariantSemanticV1_MultipleVariants(t *testing.T) {
 		}
 
 		results := ValidateVariantSemanticV1(variants, multiVariantOwn, multiVariantOwn, "/rules/0", multiVariantGraph())
-		require.Len(t, results, 1)
-		assert.Equal(t, "/rules/0/variants/1/cases/0/properties/0/property", results[0].Reference)
-		assert.Contains(t, results[0].Message, "same name 'email'")
+		assert.Equal(t, []rules.ValidationResult{{
+			Reference: "/rules/0/variants/1/cases/0/properties/0/property",
+			Message:   "property '#property:email_alt' has the same name 'email' as '#property:email' in variant 0, rename or remove one of them",
+		}}, results)
 	})
 
 	t.Run("discriminator collides by name with a property of another variant", func(t *testing.T) {
@@ -98,9 +100,10 @@ func TestValidateVariantSemanticV1_MultipleVariants(t *testing.T) {
 		}
 
 		results := ValidateVariantSemanticV1(variants, multiVariantOwn, multiVariantOwn, "/rules/0", multiVariantGraph())
-		require.Len(t, results, 1)
-		assert.Equal(t, "/rules/0/variants/1/cases/0/properties/0/property", results[0].Reference)
-		assert.Contains(t, results[0].Message, "same name 'method'")
+		assert.Equal(t, []rules.ValidationResult{{
+			Reference: "/rules/0/variants/1/cases/0/properties/0/property",
+			Message:   "property '#property:method_alt' has the same name 'method' as '#property:method' in variant 0, rename or remove one of them",
+		}}, results)
 	})
 
 	t.Run("name collision is reported whatever the variant order", func(t *testing.T) {
@@ -112,12 +115,27 @@ func TestValidateVariantSemanticV1_MultipleVariants(t *testing.T) {
 		)
 		single := v1Variant("#property:plan", localcatalog.PropertyReferenceV1{Property: "#property:email"})
 
-		for name, variants := range map[string]localcatalog.VariantsV1{
-			"owner first": {twoInOne, single},
-			"owner last":  {single, twoInOne},
+		for name, tc := range map[string]struct {
+			variants localcatalog.VariantsV1
+			expected []rules.ValidationResult
+		}{
+			"owner first": {
+				variants: localcatalog.VariantsV1{twoInOne, single},
+				expected: []rules.ValidationResult{{
+					Reference: "/rules/0/variants/1/cases/0/properties/0/property",
+					Message:   "property '#property:email' has the same name 'email' as '#property:email_alt' in variant 0, rename or remove one of them",
+				}},
+			},
+			"owner last": {
+				variants: localcatalog.VariantsV1{single, twoInOne},
+				expected: []rules.ValidationResult{{
+					Reference: "/rules/0/variants/1/cases/0/properties/1/property",
+					Message:   "property '#property:email_alt' has the same name 'email' as '#property:email' in variant 0, rename or remove one of them",
+				}},
+			},
 		} {
-			results := ValidateVariantSemanticV1(variants, multiVariantOwn, multiVariantOwn, "/rules/0", multiVariantGraph())
-			assert.NotEmpty(t, results, name)
+			results := ValidateVariantSemanticV1(tc.variants, multiVariantOwn, multiVariantOwn, "/rules/0", multiVariantGraph())
+			assert.Equal(t, tc.expected, results, name)
 		}
 	})
 
@@ -130,9 +148,10 @@ func TestValidateVariantSemanticV1_MultipleVariants(t *testing.T) {
 		}
 
 		results := ValidateVariantSemanticV1(variants, multiVariantOwn, multiVariantOwn, "/rules/0", multiVariantGraph())
-		require.Len(t, results, 1)
-		assert.Equal(t, "/rules/0/variants/1/cases/0/properties/0/property", results[0].Reference)
-		assert.Equal(t, "variant 1 lists '#property:method', the discriminator of variant 0, remove it from this variant", results[0].Message)
+		assert.Equal(t, []rules.ValidationResult{{
+			Reference: "/rules/0/variants/1/cases/0/properties/0/property",
+			Message:   "variant 1 lists '#property:method', the discriminator of variant 0, remove it from this variant",
+		}}, results)
 	})
 }
 
@@ -172,8 +191,10 @@ func TestValidateVariantSemanticV0_MultipleVariants(t *testing.T) {
 		}
 
 		results := ValidateVariantSemanticV0(variants, multiVariantOwn, multiVariantOwn, "/rules/0", multiVariantGraph())
-		require.Len(t, results, 1)
-		assert.Equal(t, "/rules/0/variants/1/discriminator", results[0].Reference)
+		assert.Equal(t, []rules.ValidationResult{{
+			Reference: "/rules/0/variants/1/discriminator",
+			Message:   "discriminator '#property:method' is already used by variant 0, each variant needs its own discriminator",
+		}}, results)
 	})
 
 	t.Run("name collision across variants", func(t *testing.T) {
@@ -185,7 +206,9 @@ func TestValidateVariantSemanticV0_MultipleVariants(t *testing.T) {
 		}
 
 		results := ValidateVariantSemanticV0(variants, multiVariantOwn, multiVariantOwn, "/rules/0", multiVariantGraph())
-		require.Len(t, results, 1)
-		assert.Equal(t, "/rules/0/variants/1/cases/0/properties/0/$ref", results[0].Reference)
+		assert.Equal(t, []rules.ValidationResult{{
+			Reference: "/rules/0/variants/1/cases/0/properties/0/$ref",
+			Message:   "property '#property:email_alt' has the same name 'email' as '#property:email' in variant 0, rename or remove one of them",
+		}}, results)
 	})
 }
