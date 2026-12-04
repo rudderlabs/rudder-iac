@@ -2,3 +2,4 @@
 .swiftpm/
 Package.resolved
 Sources/RudderTyper/*.swift
+Sources/MultiVariantTyper/*.swift

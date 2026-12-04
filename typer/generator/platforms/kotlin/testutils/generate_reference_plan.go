@@ -7,6 +7,7 @@ import (
 
 	"github.com/rudderlabs/rudder-iac/typer/generator/core"
 	"github.com/rudderlabs/rudder-iac/typer/generator/platforms/kotlin"
+	"github.com/rudderlabs/rudder-iac/typer/plan"
 	"github.com/rudderlabs/rudder-iac/typer/plan/testutils"
 )
 
@@ -20,18 +21,25 @@ func main() {
 		root = os.Args[1]
 	}
 
-	plan := testutils.GetReferenceTrackingPlan()
+	referencePlan := testutils.GetReferenceTrackingPlan()
 	gen := &kotlin.Generator{}
 
+	// The multi-variant plan is generated apart from the reference plan: the
+	// Go generator takes the reference plan and accepts one variant only.
+	multiVariant := testutils.GetMultiVariantPlan()
+
 	variants := []struct {
+		plan *plan.TrackingPlan
 		path string
 		opts kotlin.KotlinOptions
 	}{
 		{
+			plan: referencePlan,
 			path: filepath.Join(root, "com/rudderstack/ruddertyper/Main.kt"),
 			opts: kotlin.KotlinOptions{},
 		},
 		{
+			plan: referencePlan,
 			path: filepath.Join(root, "com/rudderstack/ruddertyper/composeimmutable/Main.kt"),
 			opts: kotlin.KotlinOptions{
 				PackageName:      "com.rudderstack.ruddertyper.composeimmutable",
@@ -39,16 +47,22 @@ func main() {
 			},
 		},
 		{
+			plan: referencePlan,
 			path: filepath.Join(root, "com/rudderstack/ruddertyper/common/Main.kt"),
 			opts: kotlin.KotlinOptions{
 				PackageName: "com.rudderstack.ruddertyper.common",
 				Emit:        kotlin.EmitCommon,
 			},
 		},
+		{
+			plan: multiVariant,
+			path: filepath.Join(root, "com/rudderstack/ruddertyper/multivariant/Main.kt"),
+			opts: kotlin.KotlinOptions{PackageName: "com.rudderstack.ruddertyper.multivariant"},
+		},
 	}
 
 	for _, v := range variants {
-		files, err := gen.Generate(plan, core.GenerateOptions{RudderCLIVersion: "1.0.0"}, v.opts)
+		files, err := gen.Generate(v.plan, core.GenerateOptions{RudderCLIVersion: "1.0.0"}, v.opts)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "generating %s: %v\n", v.path, err)
 			os.Exit(1)

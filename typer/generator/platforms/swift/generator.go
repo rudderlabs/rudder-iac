@@ -234,6 +234,15 @@ func processCustomTypesIntoContext(customTypes map[string]*plan.CustomType, ctx 
 	}
 	sort.Strings(sortedNames)
 
+	// Custom type names go first so a variant type name ({Type}{Discriminator})
+	// never takes the name of a custom type that sorts after its parent; adding
+	// a variant would otherwise rename that custom type.
+	for _, name := range sortedNames {
+		if _, err := getOrRegisterCustomTypeName(customTypes[name], nr); err != nil {
+			return err
+		}
+	}
+
 	for _, name := range sortedNames {
 		ct := customTypes[name]
 
@@ -242,11 +251,9 @@ func processCustomTypesIntoContext(customTypes map[string]*plan.CustomType, ctx 
 			if err != nil {
 				return err
 			}
-			variantEnum, err := createVariantEnum(typeName, ct.Description, ct.Schema, ct.Variants, nr, nil)
-			if err != nil {
+			if err := addVariantTypes(ctx, typeName, ct.Description, "toProperties", ct.Schema, ct.Variants, fmt.Sprintf("custom type %q", ct.Name), nr, nil); err != nil {
 				return err
 			}
-			ctx.VariantEnums = append(ctx.VariantEnums, *variantEnum)
 		} else if ct.Type == plan.PrimitiveTypeObject && ct.Schema != nil && isEmptySchema(ct.Schema) {
 			typeName, err := getOrRegisterCustomTypeName(ct, nr)
 			if err != nil {
@@ -460,11 +467,9 @@ func processEventRules(p *plan.TrackingPlan, ctx *SwiftContext, nr *core.NameReg
 			if err != nil {
 				return err
 			}
-			variantEnum, err := createVariantEnum(structName, rule.Event.Description, &rule.Schema, rule.Variants, nr, typeSerializeSuffix)
-			if err != nil {
+			if err := addVariantTypes(ctx, structName, rule.Event.Description, sectionToSerializeMethod(rule.Section), &rule.Schema, rule.Variants, fmt.Sprintf("event %q", rule.Event.Name), nr, typeSerializeSuffix); err != nil {
 				return err
 			}
-			ctx.VariantEnums = append(ctx.VariantEnums, *variantEnum)
 		} else if isEmptySchema(&rule.Schema) && rule.Schema.AdditionalProperties {
 			// allow_unplanned: true → typealias to [String: Any]
 			structName, err := getOrRegisterEventStructName(rule, nr)
@@ -659,15 +664,87 @@ func primitiveToMultiTypeCase(t plan.PrimitiveType) (SwiftMultiTypeCase, error) 
 
 // ========== Variant Enum Builder ==========
 
-func createVariantEnum(name, comment string, baseSchema *plan.ObjectSchema, variants []plan.Variant, nr *core.NameRegistry, typeSerializeSuffix map[string]string) (*SwiftVariantEnum, error) {
-	if len(variants) == 0 {
-		return nil, fmt.Errorf("no variants provided for %q", name)
-	}
-	if len(variants) > 1 {
-		return nil, fmt.Errorf("multiple variants per type not supported; found %d for %q", len(variants), name)
+// addVariantTypes adds the types for a rule or custom type with variants.
+//
+// One variant becomes one enum holding a payload struct per case. Several
+// variants are satisfied independently, one case from each, so each gets its
+// own enum named after its discriminator and the type itself becomes a struct
+// holding the base properties plus one field per variant enum. Its
+// toProperties() merges all of them.
+func addVariantTypes(ctx *SwiftContext, name, comment, serializeMethod string, baseSchema *plan.ObjectSchema, variants []plan.Variant, where string, nr *core.NameRegistry, typeSerializeSuffix map[string]string) error {
+	if len(variants) == 1 {
+		variantEnum, err := buildVariantEnum(name, comment, baseSchema, &variants[0], nr, typeSerializeSuffix)
+		if err != nil {
+			return err
+		}
+		ctx.VariantEnums = append(ctx.VariantEnums, *variantEnum)
+		return nil
 	}
 
-	variant := variants[0]
+	sharedKeys, err := core.CheckVariantKeys(where, variants)
+	if err != nil {
+		return err
+	}
+
+	// The wrapper carries the base properties; the discriminators live in the
+	// variant enums, which fix or accept their value per case.
+	ownBase := &plan.ObjectSchema{Properties: maps.Clone(baseSchema.Properties)}
+	for _, v := range variants {
+		delete(ownBase.Properties, v.Discriminator)
+	}
+	wrapper, err := createSwiftStruct(name, core.WithSharedKeysNote(comment, sharedKeys), serializeMethod, ownBase, nr, typeSerializeSuffix)
+	if err != nil {
+		return err
+	}
+
+	for i := range variants {
+		v := &variants[i]
+
+		enumName, err := nr.RegisterName(
+			"variant:"+name+":"+v.Discriminator, globalTypeScope, FormatTypeName(name, v.Discriminator))
+		if err != nil {
+			return err
+		}
+
+		// Each variant sees only its discriminator from the base schema.
+		discSchema := &plan.ObjectSchema{Properties: map[string]plan.PropertySchema{}}
+		if ps, ok := baseSchema.Properties[v.Discriminator]; ok {
+			discSchema.Properties[v.Discriminator] = ps
+		}
+		// The wrapper has no base properties of its own, so the default case
+		// carries the discriminator too, or it would never reach the wire.
+		withDefault := *v
+		defaultSchema := withDefault.DefaultSchema
+		if defaultSchema == nil {
+			defaultSchema = &plan.ObjectSchema{Properties: map[string]plan.PropertySchema{}}
+		}
+		withDefault.DefaultSchema = mergeSchemas(discSchema, defaultSchema)
+		variantEnum, err := buildVariantEnum(enumName, "", discSchema, &withDefault, nr, typeSerializeSuffix)
+		if err != nil {
+			return err
+		}
+		ctx.VariantEnums = append(ctx.VariantEnums, *variantEnum)
+
+		fieldName, err := getOrRegisterPropertyFieldName(name, v.Discriminator, nr)
+		if err != nil {
+			return err
+		}
+		wrapper.Properties = append(wrapper.Properties, SwiftStructProperty{
+			Name:          fieldName,
+			SerialName:    v.Discriminator,
+			Type:          enumName,
+			Comment:       discSchema.Properties[v.Discriminator].Property.Description,
+			SerializeExpr: fieldName + ".toProperties()",
+			Merge:         true,
+		})
+	}
+
+	ctx.Structs = append(ctx.Structs, *wrapper)
+	return nil
+}
+
+// buildVariantEnum builds the enum for one variant.
+func buildVariantEnum(name, comment string, baseSchema *plan.ObjectSchema, variant *plan.Variant, nr *core.NameRegistry, typeSerializeSuffix map[string]string) (*SwiftVariantEnum, error) {
 	var cases []SwiftVariantCase
 	var payloadStructs []SwiftStruct
 
