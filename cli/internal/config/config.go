@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/rudderlabs/rudder-iac/api/client"
 	"github.com/rudderlabs/rudder-iac/cli/internal/logger"
@@ -22,12 +23,30 @@ var (
 	TelemetryDataplaneURL = ""
 )
 
+const (
+	AccessTokenEnvVar = "RUDDERSTACK_ACCESS_TOKEN" //nolint:gosec // an environment variable name, not a credential
+	DefaultAppURL     = "https://app.rudderstack.com"
+
+	// TokenStoreKeychain marks a browser login: the token lives in the OS
+	// keychain and the config file holds none.
+	TokenStoreKeychain = "keychain"
+)
+
 type Config = struct {
 	Debug   bool   `mapstructure:"debug"`
 	Verbose bool   `mapstructure:"verbose"`
 	APIURL  string `mapstructure:"apiURL"`
+	AppURL  string `mapstructure:"appURL"`
 	Auth    struct {
-		AccessToken string `mapstructure:"accessToken"`
+		AccessToken   string `mapstructure:"accessToken"`
+		TokenStore    string `mapstructure:"tokenStore"`
+		WorkspaceID   string `mapstructure:"workspaceID"`
+		WorkspaceName string `mapstructure:"workspaceName"`
+		// TokenName identifies a browser login's token, so it can be revoked.
+		TokenName string `mapstructure:"tokenName"`
+		// TokenExpiresAt is when a browser login's token stops working, as RFC 3339 UTC.
+		// Empty means the backend sent no expiry.
+		TokenExpiresAt string `mapstructure:"tokenExpiresAt"`
 	} `mapstructure:"auth"`
 	Telemetry struct {
 		Disabled     bool   `mapstructure:"disabled"`
@@ -77,6 +96,7 @@ func InitConfig(cfgFile string) {
 	viper.SetDefault("debug", false)
 	viper.SetDefault("verbose", false)
 	viper.SetDefault("apiURL", client.BASE_URL)
+	viper.SetDefault("appURL", DefaultAppURL)
 	viper.SetDefault("telemetry.disabled", false)
 	viper.SetDefault("telemetry.writeKey", TelemetryWriteKey)
 	viper.SetDefault("telemetry.dataplaneURL", TelemetryDataplaneURL)
@@ -86,8 +106,9 @@ func InitConfig(cfgFile string) {
 	viper.SetDefault("concurrency.catalogProvider", 4)
 	viper.SetDefault("concurrency.dataGraph", 4)
 
-	viper.BindEnv("auth.accessToken", "RUDDERSTACK_ACCESS_TOKEN")
+	viper.BindEnv("auth.accessToken", AccessTokenEnvVar)
 	viper.BindEnv("apiURL", "RUDDERSTACK_API_URL")
+	viper.BindEnv("appURL", "RUDDERSTACK_APP_URL")
 	viper.BindEnv("telemetry.writeKey", "RUDDERSTACK_CLI_TELEMETRY_WRITE_KEY")
 	viper.BindEnv("telemetry.dataplaneURL", "RUDDERSTACK_CLI_TELEMETRY_DATAPLANE_URL")
 	// DO_NOT_TRACK is the opt-out several tools share (consoledonottrack.com).
@@ -110,14 +131,31 @@ func InitConfig(cfgFile string) {
 func createConfigFileIfNotExists(cfgFile string) error {
 	configPath := filepath.Dir(cfgFile)
 
-	if _, err := os.Stat(cfgFile); os.IsNotExist(err) {
+	info, err := os.Stat(cfgFile)
+	if err == nil {
+		// Older releases created the file 0644 while it held the access token,
+		// and WriteFile keeps the mode of an existing file. A file the user
+		// cannot chmod (read-only mount, ConfigMap) still works, so only warn.
+		if info.Mode().Perm()&0o077 != 0 {
+			if err := os.Chmod(cfgFile, 0o600); err != nil {
+				log.Warn("could not restrict the config file to its owner", "location", cfgFile, "error", err)
+			}
+		}
+		return nil
+	}
+
+	if os.IsNotExist(err) {
 		log.Info("Config file not found, creating default configuration", "location", cfgFile)
 
-		if err := os.MkdirAll(configPath, 0755); err != nil {
+		if err := os.MkdirAll(configPath, 0o700); err != nil {
 			return fmt.Errorf("error creating config directory: %v", err)
 		}
+		// The logger can create the directory first with a wider mode.
+		if err := os.Chmod(configPath, 0o700); err != nil {
+			log.Warn("could not restrict the config directory to its owner", "location", configPath, "error", err)
+		}
 
-		file, err := os.Create(cfgFile)
+		file, err := os.OpenFile(cfgFile, os.O_CREATE|os.O_WRONLY, 0o600)
 		if err != nil {
 			return fmt.Errorf("error creating config file: %v", err)
 		}
@@ -127,9 +165,44 @@ func createConfigFileIfNotExists(cfgFile string) error {
 	return nil
 }
 
-func SetAccessToken(accessToken string) {
+// SetKeychainLogin records a browser login. The token itself goes to the
+// keychain, so any token an earlier login left in the file is removed.
+func SetKeychainLogin(workspaceID, workspaceName, tokenName, tokenExpiresAt string) error {
+	return updateConfigE(func(data []byte) ([]byte, error) {
+		return sjson.SetBytes(data, "auth", map[string]string{
+			"tokenStore":     TokenStoreKeychain,
+			"workspaceID":    workspaceID,
+			"workspaceName":  workspaceName,
+			"tokenName":      tokenName,
+			"tokenExpiresAt": tokenExpiresAt,
+		})
+	})
+}
+
+// SetFileToken records a token login (`auth login --with-token`). It drops the
+// keychain marker so the new token is the one in use.
+func SetFileToken(accessToken string) error {
+	// createConfigFileIfNotExists only warns when it cannot tighten the mode,
+	// so refuse here rather than write a token other users can read. Windows
+	// reports every writable file as 0666, so the mode says nothing there.
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(viper.ConfigFileUsed())
+		if err != nil {
+			return err
+		}
+		if info.Mode().Perm()&0o077 != 0 {
+			return fmt.Errorf("config file %s is readable by other users (mode %o): run chmod 600 on it, then log in again", viper.ConfigFileUsed(), info.Mode().Perm())
+		}
+	}
 	updateConfig(func(data []byte) ([]byte, error) {
-		return sjson.SetBytes(data, "auth.accessToken", accessToken)
+		return sjson.SetBytes(data, "auth", map[string]string{"accessToken": accessToken})
+	})
+	return nil
+}
+
+func ClearAuth() {
+	updateConfig(func(data []byte) ([]byte, error) {
+		return sjson.DeleteBytes(data, "auth")
 	})
 }
 
@@ -169,19 +242,29 @@ func ResetExperimentalFlags() {
 }
 
 func updateConfig(f func(data []byte) ([]byte, error)) {
+	cobra.CheckErr(updateConfigE(f))
+}
+
+// updateConfigE is updateConfig for a caller that must clean up before it exits, such as a login
+// that has already stored a token.
+func updateConfigE(f func(data []byte) ([]byte, error)) error {
 	configFile := viper.ConfigFileUsed()
 	data, err := os.ReadFile(configFile)
-	cobra.CheckErr(err)
+	if err != nil {
+		return err
+	}
 
 	newData, err := f(data)
-	cobra.CheckErr(err)
+	if err != nil {
+		return err
+	}
 
-	formattedData := pretty.Pretty(newData)
-
-	err = os.WriteFile(configFile, formattedData, 0644)
-	cobra.CheckErr(err)
+	if err := os.WriteFile(configFile, pretty.Pretty(newData), 0o600); err != nil {
+		return err
+	}
 
 	_ = viper.ReadInConfig()
+	return nil
 }
 
 func GetConfig() Config {

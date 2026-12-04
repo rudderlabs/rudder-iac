@@ -89,6 +89,8 @@ typer-go-update-testdata: ## Update test data for Go code generation
 typer-swift-update-testdata: ## Update test data for Swift code generation
 	go run typer/generator/platforms/swift/testutils/generate_reference_plan.go \
 	  > typer/generator/platforms/swift/testdata/RudderTyper.swift
+	go run ./typer/generator/platforms/swift/testutils/multi_variant \
+	  > typer/generator/platforms/swift/testdata/MultiVariant.swift
 
 .PHONY: typer-typescript-update-testdata
 typer-typescript-update-testdata: ## Update test data for TypeScript code generation
@@ -98,6 +100,8 @@ typer-typescript-update-testdata: ## Update test data for TypeScript code genera
 	  > typer/generator/platforms/typescript/testdata/IdentitySections.ts
 	go run ./typer/generator/platforms/typescript/testutils/empty_identity \
 	  > typer/generator/platforms/typescript/testdata/EmptyIdentity.ts
+	go run ./typer/generator/platforms/typescript/testutils/multi_variant \
+	  > typer/generator/platforms/typescript/testdata/MultiVariant.ts
 
 # gofmt's output is assigned before it is tested, so a gofmt that cannot run
 # or cannot parse a file fails the target instead of printing nothing. The
@@ -116,6 +120,9 @@ typer-swift-validate: ## Validate generated Swift code against the RudderStack S
 	mkdir -p typer/generator/platforms/swift/testdata/validator/Sources/RudderTyper
 	cp typer/generator/platforms/swift/testdata/RudderTyper.swift \
 	   typer/generator/platforms/swift/testdata/validator/Sources/RudderTyper/RudderTyper.swift
+	mkdir -p typer/generator/platforms/swift/testdata/validator/Sources/MultiVariantTyper
+	cp typer/generator/platforms/swift/testdata/MultiVariant.swift \
+	   typer/generator/platforms/swift/testdata/validator/Sources/MultiVariantTyper/RudderTyper.swift
 	cd typer/generator/platforms/swift/testdata/validator && swift test --disable-swift-testing
 
 .PHONY: typer-typescript-validate
@@ -127,4 +134,6 @@ typer-typescript-validate: ## Validate generated TypeScript code against the Rud
 	   typer/generator/platforms/typescript/testdata/validator/src/RudderTyper/IdentitySections.ts
 	cp typer/generator/platforms/typescript/testdata/EmptyIdentity.ts \
 	   typer/generator/platforms/typescript/testdata/validator/src/RudderTyper/EmptyIdentity.ts
+	cp typer/generator/platforms/typescript/testdata/MultiVariant.ts \
+	   typer/generator/platforms/typescript/testdata/validator/src/RudderTyper/MultiVariant.ts
 	cd typer/generator/platforms/typescript/testdata/validator && docker compose run --rm -T validator

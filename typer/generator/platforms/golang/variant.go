@@ -114,7 +114,7 @@ func (res *resolver) variant(s *plan.ObjectSchema, base *objectSchema, variants 
 // cases cover every value, since it could then hold only invalid ones.
 func (res *resolver) mergeVariant(s *plan.ObjectSchema, base *objectSchema, variants []plan.Variant, where string) (*variantSchema, error) {
 	if len(variants) > 1 {
-		return nil, fmt.Errorf("found %d variants entries; a rule or custom type may have one", len(variants))
+		return nil, fmt.Errorf("found %d variants entries; the Go generator does not support several variants yet", len(variants))
 	}
 	vr := variants[0]
 	disc, ok := s.Properties[vr.Discriminator]

@@ -9,10 +9,14 @@ import (
 	"github.com/rudderlabs/rudder-iac/typer/generator/platforms/swift"
 	"github.com/rudderlabs/rudder-iac/typer/plan/testutils"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 //go:embed testdata/RudderTyper.swift
 var rudderTyperSwift string
+
+//go:embed testdata/MultiVariant.swift
+var multiVariantSwift string
 
 func TestGenerate(t *testing.T) {
 	trackingPlan := testutils.GetReferenceTrackingPlan()
@@ -45,4 +49,26 @@ func TestGenerateWithCustomOutputFileName(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Len(t, files, 1)
 	assert.Equal(t, "Analytics.swift", files[0].Path)
+}
+
+func TestGenerateMultiVariant(t *testing.T) {
+	files, err := (&swift.Generator{}).Generate(testutils.GetMultiVariantPlan(), core.GenerateOptions{
+		RudderCLIVersion: "1.0.0",
+	}, swift.SwiftOptions{})
+
+	assert.NoError(t, err)
+	assert.Len(t, files, 1)
+
+	if diff := cmp.Diff(multiVariantSwift, files[0].Content); diff != "" {
+		t.Errorf("generated content does not match testdata/MultiVariant.swift (-want +got):\n%s\nRun 'make typer-swift-update-testdata' to update the golden file.", diff)
+	}
+}
+
+func TestGenerateMultiVariantRejectsConflictingProperty(t *testing.T) {
+	_, err := (&swift.Generator{}).Generate(testutils.GetMultiVariantConflictingPropertyPlan(), core.GenerateOptions{
+		RudderCLIVersion: "1.0.0",
+	}, swift.SwiftOptions{})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `event "Checkout Started": property "os_version" is defined by variant "device_type" and variant "plan_tier" with different types`)
 }

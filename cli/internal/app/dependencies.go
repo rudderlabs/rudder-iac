@@ -2,12 +2,15 @@ package app
 
 import (
 	"fmt"
+	"os"
+	"time"
 
 	"github.com/rudderlabs/rudder-iac/api/client"
 	"github.com/rudderlabs/rudder-iac/api/client/catalog"
 	dgClient "github.com/rudderlabs/rudder-iac/api/client/datagraph"
 	esClient "github.com/rudderlabs/rudder-iac/api/client/event-stream"
 	retlClient "github.com/rudderlabs/rudder-iac/api/client/retl"
+	"github.com/rudderlabs/rudder-iac/cli/internal/auth"
 	"github.com/rudderlabs/rudder-iac/cli/internal/config"
 	"github.com/rudderlabs/rudder-iac/cli/internal/project"
 	"github.com/rudderlabs/rudder-iac/cli/internal/project/importmanifest"
@@ -88,8 +91,7 @@ func Initialise(version string) {
 }
 
 func validateDependencies() error {
-	cfg := config.GetConfig()
-	if cfg.Auth.AccessToken == "" {
+	if auth.AccessToken() == "" {
 		return fmt.Errorf("access token is required, please run `rudder-cli auth login`, or set the access token via the RUDDERSTACK_ACCESS_TOKEN environment variable")
 	}
 
@@ -101,7 +103,12 @@ func NewDeps() (Deps, error) {
 		return nil, err
 	}
 
-	return newDeps(config.GetConfig().Auth.AccessToken)
+	if warning := auth.ExpiryWarning(config.GetConfig(), time.Now(), os.Getenv(config.AccessTokenEnvVar) != ""); warning != "" {
+		// stderr, so a command that prints JSON keeps its output clean.
+		fmt.Fprintln(os.Stderr, ui.Warning(warning))
+	}
+
+	return newDeps(auth.AccessToken())
 }
 
 // NewOfflineDeps builds the same providers as NewDeps (so it observes the same
