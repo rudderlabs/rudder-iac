@@ -1,6 +1,8 @@
 package app
 
 import (
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -16,6 +18,7 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/common"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/retl/connection"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/retl/table"
+	"github.com/rudderlabs/rudder-iac/cli/internal/testutils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -184,6 +187,85 @@ func modelsConnectionMode(def *definitions.RegisteredDefinition) bool {
 		}
 	}
 	return true
+}
+
+type workspaceHTTPClientFunc func(*http.Request) (*http.Response, error)
+
+func (f workspaceHTTPClientFunc) Do(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
+func TestNewDepsDiscoversEUWorkspaceBeforeProviderRequest(t *testing.T) {
+	t.Setenv("RUDDERSTACK_API_URL", "")
+	config.InitConfig(filepath.Join(t.TempDir(), "config.json"))
+
+	var workspaceRequests atomic.Int32
+	var providerRequests atomic.Int32
+	httpClient := workspaceHTTPClientFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/v2/workspace" {
+			workspaceRequests.Add(1)
+			assert.Equal(t, "api.rudderstack.com", r.URL.Host)
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"workspace":{"id":"ws-eu","region":"EU"}}`))}, nil
+		}
+		providerRequests.Add(1)
+		assert.Equal(t, "api.eu.rudderstack.com", r.URL.Host)
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+	})
+
+	d, err := newDeps("test-token", client.WithHTTPClient(httpClient))
+	require.NoError(t, err)
+	assert.EqualValues(t, 0, workspaceRequests.Load()) // Construction stays request-free.
+
+	// A call through the composed provider, not the client, so a provider built
+	// on a different client would route to the US host and fail here.
+	_, err = d.Providers().RETL.LoadResourcesFromRemote(t.Context())
+	require.NoError(t, err)
+	assert.Positive(t, providerRequests.Load())
+	assert.Equal(t, client.BASE_URL_EU, d.Client().URL(""))
+
+	workspace, err := d.Client().Workspaces.GetByAuthToken(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, &client.Workspace{ID: "ws-eu", Region: "EU"}, workspace)
+	assert.EqualValues(t, 1, workspaceRequests.Load())
+}
+
+func TestNewDepsKeepsExplicitAPIURL(t *testing.T) {
+	t.Setenv("RUDDERSTACK_API_URL", "")
+	config.InitConfig(filepath.Join(t.TempDir(), "config.json"))
+	const apiURL = "https://api.custom.test"
+	testutils.SetConfig(t, "apiURL", apiURL)
+
+	var requests atomic.Int32
+	httpClient := workspaceHTTPClientFunc(func(r *http.Request) (*http.Response, error) {
+		requests.Add(1)
+		assert.Equal(t, apiURL+"/v2/workspace", r.URL.String())
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"workspace":{"id":"ws-eu","region":"EU"}}`))}, nil
+	})
+
+	d, err := newDeps("test-token", client.WithHTTPClient(httpClient))
+	require.NoError(t, err)
+	assert.EqualValues(t, 0, requests.Load())
+
+	workspace, err := d.Client().Workspaces.GetByAuthToken(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "EU", workspace.Region)
+	assert.Equal(t, apiURL, d.Client().URL(""))
+}
+
+func TestNewOfflineDepsSendsNoRequest(t *testing.T) {
+	t.Setenv("RUDDERSTACK_API_URL", "")
+	config.InitConfig(filepath.Join(t.TempDir(), "config.json"))
+	var requests atomic.Int32
+	httpClient := workspaceHTTPClientFunc(func(r *http.Request) (*http.Response, error) {
+		requests.Add(1)
+		return nil, fmt.Errorf("unexpected request")
+	})
+
+	// Offline deps differ from online deps only by the placeholder token, so
+	// this seam covers the path NewOfflineDeps takes.
+	_, err := newDeps("offline", client.WithHTTPClient(httpClient))
+	require.NoError(t, err)
+	assert.EqualValues(t, 0, requests.Load())
 }
 
 func TestNewOfflineDepsNeedsNoToken(t *testing.T) {

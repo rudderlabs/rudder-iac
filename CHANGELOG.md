@@ -1,5 +1,35 @@
 # Changelog
 
+## [2.0.0](https://github.com/rudderlabs/rudder-iac/compare/v1.4.0...v2.0.0) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* **datacatalog:** validate and apply fail on any variant whose discriminator is not marked required: true. Set required: true on the discriminator property in the event rule or custom type. See BREAKING_CHANGES.md.
+
+### Features
+
+* **auth:** make browser login the default for auth login ([#1074](https://github.com/rudderlabs/rudder-iac/issues/1074)) ([9c65197](https://github.com/rudderlabs/rudder-iac/commit/9c65197aefbdea1c50270fe2b093ab7b8069a0c9))
+* **auth:** sign in through the browser with PKCE ([#1069](https://github.com/rudderlabs/rudder-iac/issues/1069)) ([88e49ad](https://github.com/rudderlabs/rudder-iac/commit/88e49ad9a1a6a4067c4a65814676df85747e5933))
+* **cli:** discover regional API URL from workspace ([#1031](https://github.com/rudderlabs/rudder-iac/issues/1031)) ([2c25e23](https://github.com/rudderlabs/rudder-iac/commit/2c25e230a5f3fb5ce4dc41d322a38e85dc81a347))
+* **cli:** record and show the browser login token's expiry ([#1073](https://github.com/rudderlabs/rudder-iac/issues/1073)) ([318ac5a](https://github.com/rudderlabs/rudder-iac/commit/318ac5aa8b787b48b5141e4bbab6025005a6e00b))
+* **datacatalog:** accept multiple variants per event rule and custom type [DEX-1185] ([#1065](https://github.com/rudderlabs/rudder-iac/issues/1065)) ([fc91e9e](https://github.com/rudderlabs/rudder-iac/commit/fc91e9e0e8c428ad5436f2946e746e183dde2612))
+* **typer:** accept tracking plan ID and version as Swift RudderTyperAnalytics init arguments ([#1062](https://github.com/rudderlabs/rudder-iac/issues/1062)) ([816a3ce](https://github.com/rudderlabs/rudder-iac/commit/816a3cea733b6c851d5ab9b169bda160b49ca0cd))
+* **typer:** add --strict to typer generate so skipped events fail the run ([#1063](https://github.com/rudderlabs/rudder-iac/issues/1063)) ([80d5093](https://github.com/rudderlabs/rudder-iac/commit/80d5093905fb51ecec3cc4e3d15d62d85afa1bbe))
+
+
+### Bug Fixes
+
+* **cli:** harden the browser login against the STRIDE findings ([#1071](https://github.com/rudderlabs/rudder-iac/issues/1071)) ([21a1846](https://github.com/rudderlabs/rudder-iac/commit/21a18469e8f14ec1f178b46f0da1ecd4a3c784ab))
+* **datacatalog:** reject a variant discriminator that is not required [DEX-1187] ([#1064](https://github.com/rudderlabs/rudder-iac/issues/1064)) ([572901e](https://github.com/rudderlabs/rudder-iac/commit/572901ec622c136288de227fd71ea7b5e4a8da40))
+* **telemetry:** honour DO_NOT_TRACK, send nothing without a write key, state what is collected ([#1059](https://github.com/rudderlabs/rudder-iac/issues/1059)) ([23d95ad](https://github.com/rudderlabs/rudder-iac/commit/23d95ad65a209a1cd2cfdbc8599488ee145d389b))
+
+
+### Miscellaneous
+
+* **ci:** bump step-security/harden-runner to 2.23.0 ([#1068](https://github.com/rudderlabs/rudder-iac/issues/1068)) ([ef2d128](https://github.com/rudderlabs/rudder-iac/commit/ef2d1284bdee7fbc64bd060b08dbb7e410b36a7a))
+* **cli:** redeem the sign-in code at the configured API host ([#1072](https://github.com/rudderlabs/rudder-iac/issues/1072)) ([b1782c8](https://github.com/rudderlabs/rudder-iac/commit/b1782c8796819147b49de28496d470efdc975fba))
+
 ## [1.4.0](https://github.com/rudderlabs/rudder-iac/compare/v1.3.0...v1.4.0) (2026-11-23)
 
 

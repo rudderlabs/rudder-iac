@@ -53,7 +53,7 @@ jobs:
       code: ${{ steps.filter.outputs.code }}
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@fa2e9d605c4eeb9fcad4c99c224cee0c6c7f3594 # v2.16.0
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
 
@@ -80,7 +80,7 @@ jobs:
     runs-on: "ubuntu-24.04"
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@fa2e9d605c4eeb9fcad4c99c224cee0c6c7f3594 # v2.16.0
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
 
@@ -105,17 +105,8 @@ jobs:
       # No concurrency group on purpose: unit runs are free to overlap across PRs,
       # which is what keeps a fast signal on every PR now that queued e2e runs get
       # superseded.
-      #
-      # `make test` excludes ./cli/tests, but it is not offline: cli/pkg/exp/project's
-      # TestProjectLoad calls project.Load, which builds app deps and so requires a
-      # token before it ever reads a spec off disk. It performs no writes — Load only
-      # loads specs locally and returns a resource graph — so this job stays outside
-      # the e2e mutex.
       - name: running unit tests
         run: make test
-        env:
-          RUDDERSTACK_API_URL: ${{ vars.RUDDERSTACK_API_URL }}
-          RUDDERSTACK_ACCESS_TOKEN: ${{ secrets.RUDDERSTACK_ACCESS_TOKEN }}
 
       - name: upload unit coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
@@ -163,7 +154,7 @@ jobs:
       cancel-in-progress: false
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@fa2e9d605c4eeb9fcad4c99c224cee0c6c7f3594 # v2.16.0
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
 

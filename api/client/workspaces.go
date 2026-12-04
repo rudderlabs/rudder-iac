@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 )
 
 type Workspace struct {
@@ -23,7 +24,19 @@ type workspaceResponse struct {
 }
 
 func (w *workspaces) GetByAuthToken(ctx context.Context) (*Workspace, error) {
-	res, err := w.client.Do(ctx, "GET", "/v2/workspace", nil)
+	if w.client.discoverRegion {
+		if err := w.client.ensureRegion(ctx); err != nil {
+			return nil, err
+		}
+		w.client.regionMu.Lock()
+		defer w.client.regionMu.Unlock()
+		return w.client.discoveredWorkspace, nil
+	}
+	return w.getByAuthToken(ctx)
+}
+
+func (w *workspaces) getByAuthToken(ctx context.Context) (*Workspace, error) {
+	res, err := w.client.do(ctx, "GET", "/v2/workspace", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -31,6 +44,10 @@ func (w *workspaces) GetByAuthToken(ctx context.Context) (*Workspace, error) {
 	response := &workspaceResponse{}
 	if err := json.Unmarshal(res, response); err != nil {
 		return nil, err
+	}
+
+	if response.Workspace == nil {
+		return nil, fmt.Errorf("workspace is missing")
 	}
 
 	return response.Workspace, nil
