@@ -22,6 +22,8 @@ type TokenGrant struct {
 	WorkspaceID   string `json:"workspaceId"`
 	WorkspaceName string `json:"workspaceName"`
 	TokenName     string `json:"tokenName"`
+	// ExpiresAt is when the token stops working, RFC 3339. Empty when the backend sends none.
+	ExpiresAt string `json:"expiresAt"`
 }
 
 type BrowserLoginOptions struct {
