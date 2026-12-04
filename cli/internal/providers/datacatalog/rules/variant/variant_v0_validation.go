@@ -20,6 +20,7 @@ var validDiscriminatorTypes = []string{"string", "integer", "boolean"}
 //  2. Discriminator ownership — must reference a property in the parent's own properties.
 //  3. Duplicate property refs — within each case and default property list.
 //  4. Discriminator required — the property must be marked required in the parent.
+//  5. Cross-variant checks when a parent has several variants.
 func ValidateVariantSemanticV0(
 	variants localcatalog.Variants,
 	ownPropertyRefs []string,
@@ -27,10 +28,17 @@ func ValidateVariantSemanticV0(
 	basePath string,
 	graph *resources.Graph,
 ) []rules.ValidationResult {
-	var results []rules.ValidationResult
+	var (
+		results []rules.ValidationResult
+		shapes  = make([]variantShape, 0, len(variants))
+	)
 
 	for i, vt := range variants {
 		discriminatorPath := fmt.Sprintf("%s/variants/%d/discriminator", basePath, i)
+		shape := variantShape{
+			discriminator:        vt.Discriminator,
+			discriminatorPointer: discriminatorPath,
+		}
 
 		if !slices.Contains(ownPropertyRefs, vt.Discriminator) {
 			results = append(results, rules.ValidationResult{
@@ -56,6 +64,12 @@ func ValidateVariantSemanticV0(
 
 		for c, vCase := range vt.Cases {
 			caseRef := fmt.Sprintf("%s/variants/%d/cases/%d/properties", basePath, i, c)
+			for p, prop := range vCase.Properties {
+				shape.refs = append(shape.refs, variantRef{
+					ref:     prop.Ref,
+					pointer: fmt.Sprintf("%s/%d/$ref", caseRef, p),
+				})
+			}
 			results = append(
 				results,
 				checkDuplicatePropertyRefsV0(vCase.Properties, caseRef)...)
@@ -65,9 +79,17 @@ func ValidateVariantSemanticV0(
 		results = append(
 			results,
 			checkDuplicatePropertyRefsV0(vt.Default, defaultRef)...)
+
+		for p, prop := range vt.Default {
+			shape.refs = append(shape.refs, variantRef{
+				ref:     prop.Ref,
+				pointer: fmt.Sprintf("%s/%d/$ref", defaultRef, p),
+			})
+		}
+		shapes = append(shapes, shape)
 	}
 
-	return results
+	return append(results, validateCrossVariant(shapes, graph)...)
 }
 
 // validateDiscriminatorType looks up the discriminator property in the graph
