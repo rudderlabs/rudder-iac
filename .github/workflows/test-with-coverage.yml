@@ -122,8 +122,11 @@ jobs:
     # reports this one's outcome and distinguishes "failed" from "never got a turn".
     name: "e2e tests (run)"
     needs: changes
-    # Same gate as the unit job.
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    # Same gate as the unit job. Dependabot runs do not get RUDDERSTACK_ACCESS_TOKEN,
+    # so they skip the live-workspace suite; main's post-merge run still covers the bump.
+    if: >-
+      ${{ !cancelled() && needs.changes.outputs.code != 'false'
+      && github.actor != 'dependabot[bot]' }}
     runs-on: "ubuntu-24.04"
     timeout-minutes: 30
     # Keep the push run as the final verification of the tree that actually landed.
