@@ -15,7 +15,7 @@ func NewCmdAccounts() *cobra.Command {
 		Args:  cobra.NoArgs,
 	}
 
-	cmd.AddCommand(newCmdListAccounts())
+	cmd.AddCommand(newCmdListAccounts(), newCmdDeleteAccount())
 
 	// Both browser-handoff commands are hidden until the experimental flag is
 	// on, like the sources group: they cannot work against production yet.

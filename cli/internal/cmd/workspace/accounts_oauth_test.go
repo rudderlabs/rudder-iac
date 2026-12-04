@@ -516,7 +516,7 @@ func TestNewCmdAccountsHidesTheOAuthCommandsUntilTheFlagIsOn(t *testing.T) {
 	for _, sub := range NewCmdAccounts().Commands() {
 		hidden[sub.Name()] = sub.Hidden
 	}
-	assert.Equal(t, map[string]bool{"list": false, "create": true, "reauthorize": true}, hidden)
+	assert.Equal(t, map[string]bool{"list": false, "delete": false, "create": true, "reauthorize": true}, hidden)
 
 	UnhideOAuthAccounts()
 	for _, cmd := range oauthAccountCmds {
