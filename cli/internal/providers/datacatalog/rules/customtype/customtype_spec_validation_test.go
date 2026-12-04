@@ -393,13 +393,16 @@ func TestCustomTypeSpecSyntaxValidRule_VariantReferencePaths(t *testing.T) {
 			},
 		}
 
+		secondVariant := validVariant
+		secondVariant.Discriminator = "#/properties/address-props/region"
+
 		spec := localcatalog.CustomTypeSpec{
 			Types: []localcatalog.CustomType{
 				{
 					LocalID:  "address",
 					Name:     "Address",
 					Type:     "object",
-					Variants: localcatalog.Variants{validVariant, validVariant},
+					Variants: localcatalog.Variants{validVariant, secondVariant},
 				},
 			},
 		}
@@ -421,13 +424,16 @@ func TestCustomTypeSpecSyntaxValidRule_VariantReferencePaths(t *testing.T) {
 			},
 		}
 
+		secondVariant := validVariant
+		secondVariant.Discriminator = "#property:region"
+
 		spec := localcatalog.CustomTypeSpecV1{
 			Types: []localcatalog.CustomTypeV1{
 				{
 					LocalID:  "address",
 					Name:     "Address",
 					Type:     "object",
-					Variants: localcatalog.VariantsV1{validVariant, validVariant},
+					Variants: localcatalog.VariantsV1{validVariant, secondVariant},
 				},
 			},
 		}
