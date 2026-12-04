@@ -122,11 +122,36 @@ func BrowserLogin(ctx context.Context, opts BrowserLoginOptions) (*TokenGrant, e
 	return grant, nil
 }
 
-// resolveTokenEndpoint picks where to redeem the code. The backend that issued
-// it names its own endpoint, because an approval in one region cannot be
-// redeemed in another. The callback is reachable by other local processes, so
-// the CLI sends the code and verifier only to the host it already trusts or to
-// an HTTPS rudderstack.com host.
+// trustedHosts are the regional API hosts the CLI sends a code and a token to besides the one in its
+// own config. A new region needs a CLI release, which is the price of not trusting every subdomain.
+var trustedHosts = map[string]bool{
+	"api.rudderstack.com":    true,
+	"api.eu.rudderstack.com": true,
+	"api.in.rudderstack.com": true,
+}
+
+// trustedOrigin reports whether the CLI may send a code or a token to u: the API host in its own
+// config, or a listed regional host over HTTPS on the default port.
+func trustedOrigin(u *url.URL, apiURL string) bool {
+	if api, err := url.Parse(apiURL); err == nil && u.Scheme == api.Scheme && u.Host == api.Host {
+		return true
+	}
+	return u.Scheme == "https" && u.Port() == "" && trustedHosts[strings.ToLower(u.Hostname())]
+}
+
+// trustedIssuer is trustedOrigin for a stored issuer, which is a bare scheme and host.
+func trustedIssuer(issuer, apiURL string) bool {
+	u, err := url.Parse(issuer)
+	if err != nil || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	return trustedOrigin(u, apiURL)
+}
+
+// resolveTokenEndpoint picks where to redeem the code. The backend that issued it names its own
+// endpoint, because an approval in one region cannot be redeemed in another. The callback is
+// reachable by other local processes, so the CLI sends the code and verifier only to a trusted
+// origin and aborts otherwise.
 func resolveTokenEndpoint(raw, apiURL string) (string, error) {
 	const tokenPath = "/cliAuth/token" //nolint:gosec // a URL path, not a credential
 	if raw == "" {
@@ -137,13 +162,10 @@ func resolveTokenEndpoint(raw, apiURL string) (string, error) {
 	if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != tokenPath {
 		return "", fmt.Errorf("refusing token endpoint %q: not a %s URL", raw, tokenPath)
 	}
-	if api, err := url.Parse(apiURL); err == nil && u.Scheme == api.Scheme && u.Host == api.Host {
-		return u.String(), nil
+	if !trustedOrigin(u, apiURL) {
+		return "", fmt.Errorf("refusing token endpoint %q: not the configured API host or a RudderStack regional API host", raw)
 	}
-	if u.Scheme == "https" && u.Port() == "" && strings.HasSuffix(strings.ToLower(u.Hostname()), ".rudderstack.com") {
-		return u.String(), nil
-	}
-	return "", fmt.Errorf("refusing token endpoint %q: it is not an HTTPS rudderstack.com host", raw)
+	return u.String(), nil
 }
 
 func authorizeURL(appURL, redirectURI, challenge, state, clientName, confirmation string) string {

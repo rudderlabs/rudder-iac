@@ -166,8 +166,8 @@ func createConfigFileIfNotExists(cfgFile string) error {
 
 // SetKeychainLogin records a browser login. The token itself goes to the
 // keychain, so any token an earlier login left in the file is removed.
-func SetKeychainLogin(workspaceID, workspaceName, tokenName, tokenIssuer string) {
-	updateConfig(func(data []byte) ([]byte, error) {
+func SetKeychainLogin(workspaceID, workspaceName, tokenName, tokenIssuer string) error {
+	return updateConfigE(func(data []byte) ([]byte, error) {
 		return sjson.SetBytes(data, "auth", map[string]string{
 			"tokenStore":    TokenStoreKeychain,
 			"workspaceID":   workspaceID,
@@ -241,19 +241,29 @@ func ResetExperimentalFlags() {
 }
 
 func updateConfig(f func(data []byte) ([]byte, error)) {
+	cobra.CheckErr(updateConfigE(f))
+}
+
+// updateConfigE is updateConfig for a caller that must clean up before it exits, such as a login
+// that has already stored a token.
+func updateConfigE(f func(data []byte) ([]byte, error)) error {
 	configFile := viper.ConfigFileUsed()
 	data, err := os.ReadFile(configFile)
-	cobra.CheckErr(err)
+	if err != nil {
+		return err
+	}
 
 	newData, err := f(data)
-	cobra.CheckErr(err)
+	if err != nil {
+		return err
+	}
 
-	formattedData := pretty.Pretty(newData)
-
-	err = os.WriteFile(configFile, formattedData, 0o600)
-	cobra.CheckErr(err)
+	if err := os.WriteFile(configFile, pretty.Pretty(newData), 0o600); err != nil {
+		return err
+	}
 
 	_ = viper.ReadInConfig()
+	return nil
 }
 
 func GetConfig() Config {
