@@ -6,6 +6,14 @@ This document lists breaking changes between releases of `rudder-cli`. It is sep
 
 ## Upcoming (unreleased)
 
+### `auth login` without `--with-token` signs in through the browser
+
+**Scope:** workflow
+
+**Why:** `auth login` used to prompt for a token on a terminal and read one from stdin otherwise. It now runs the browser sign-in in both cases and stores the token in the OS keychain. A script that pipes a token into `rudder-cli auth login` without `--with-token` no longer stores it. It prints a sign-in URL and fails after 5 minutes.
+
+What to do: add `--with-token` to scripts and CI jobs, for example `echo "$TOKEN" | rudder-cli auth login --with-token`. `RUDDERSTACK_ACCESS_TOKEN` is unaffected.
+
 ### A variant discriminator must be required
 
 **Scope:** spec
