@@ -126,7 +126,7 @@ jobs:
     # so they skip the live-workspace suite; main's post-merge run still covers the bump.
     if: >-
       ${{ !cancelled() && needs.changes.outputs.code != 'false'
-      && github.event.pull_request.user.login != 'dependabot[bot]' }}
+      && github.actor != 'dependabot[bot]' }}
     runs-on: "ubuntu-24.04"
     timeout-minutes: 30
     # Keep the push run as the final verification of the tree that actually landed.
