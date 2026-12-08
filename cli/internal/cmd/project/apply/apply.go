@@ -115,7 +115,11 @@ func NewCmdApply() *cobra.Command {
 				wrapped := fmt.Errorf("loading and validating project: %w", err)
 				if jsonOutput {
 					if _, copyErr := diagnostics.WriteTo(cmd.OutOrStdout()); copyErr != nil {
+						// Without the document the caller has nothing to read, so the
+						// write failure travels with the load error rather than only
+						// reaching the log. SilentError below would hide both.
 						applyLog.Error("writing json diagnostics", "error", copyErr)
+						return errors.Join(wrapped, copyErr)
 					}
 					// The document already holds the failure, so stderr does not
 					// repeat it. What the document lacks, such as the --var-file
@@ -157,12 +161,8 @@ func NewCmdApply() *cobra.Command {
 				}...)
 			}()
 
-			// Get resource graph to understand dependencies
-			graph, err := p.ResourceGraph()
-			if err != nil {
-				return fmt.Errorf("getting resource graph: %w", err)
-			}
-
+			// Built before the first path that can return, so every --json exit
+			// carries a document: a ResourceGraph failure used to leave stdout empty.
 			reporter := app.SyncReporter()
 			if jsonOutput {
 				jsonReporter := reporters.NewJSONSyncReporter(cmd.OutOrStdout(), dryRun)
@@ -176,6 +176,12 @@ func NewCmdApply() *cobra.Command {
 					}
 				}()
 				reporter = jsonReporter
+			}
+
+			// Get resource graph to understand dependencies
+			graph, err := p.ResourceGraph()
+			if err != nil {
+				return fmt.Errorf("getting resource graph: %w", err)
 			}
 
 			options := []syncer.Option{
@@ -210,7 +216,12 @@ func NewCmdApply() *cobra.Command {
 	cmd.Flags().StringVarP(&location, "location", "l", ".", "Path to the directory containing the project files or a specific file")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Only show the changes without applying them")
 	cmd.Flags().BoolVar(&confirm, "confirm", true, "Confirm changes before applying them")
-	cmd.Flags().BoolVarP(&jsonOutput, "json", "j", false, "Output the plan and results as JSON (needs --dry-run or --confirm=false)")
+	// Two shapes reach stdout under --json: the plan-and-results document, and
+	// validate's {diagnostics, summary} when the project fails to load. A caller
+	// that parses only the first breaks on the most common failure, so the help
+	// says both.
+	cmd.Flags().BoolVarP(&jsonOutput, "json", "j", false,
+		"Output the plan and results as JSON, or the validation diagnostics if the project fails to load (needs --dry-run or --confirm=false)")
 	cmd.Flags().StringArrayVar(&varFiles, "var-file", nil, "Path to a variable file ending in .vars.yaml or .vars.yml (repeatable; later files take priority)")
 
 	return cmd

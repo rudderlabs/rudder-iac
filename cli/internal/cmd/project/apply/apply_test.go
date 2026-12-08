@@ -11,11 +11,15 @@ import (
 	"testing"
 
 	"github.com/rudderlabs/rudder-iac/api/client"
+	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/cmderrors"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/telemetry"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/telemetry/telemetrytest"
 	"github.com/rudderlabs/rudder-iac/cli/internal/config"
 	"github.com/rudderlabs/rudder-iac/cli/internal/testutils"
 	"github.com/rudderlabs/rudder-iac/cli/internal/ui"
+	"github.com/rudderlabs/rudder-iac/cli/internal/validation"
+	"github.com/rudderlabs/rudder-iac/cli/internal/validation/renderer"
+	"github.com/rudderlabs/rudder-iac/cli/internal/validation/rules"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -187,4 +191,81 @@ func TestApplyJSONFailsWhenTheDocumentCannotBeWritten(t *testing.T) {
 	assert.ErrorContains(t, err, "stdout closed")
 	require.Len(t, *calls, 1)
 	assert.True(t, (*calls)[0].Errored)
+}
+
+// hasWarnings reads summary.warnings out of a document the JSON renderer
+// produced, so the two have to agree on that key. Rendering the input here
+// rather than hand-writing the JSON is the point of the test: rename the field
+// in validation/renderer, and this fails instead of warnings silently
+// disappearing from stderr on every apply --json.
+func TestHasWarningsTracksTheRenderedDocument(t *testing.T) {
+	t.Parallel()
+
+	render := func(t *testing.T, diagnostics validation.Diagnostics) []byte {
+		t.Helper()
+		var document bytes.Buffer
+		require.NoError(t, renderer.NewJSONRenderer(&document).Render(diagnostics))
+		return document.Bytes()
+	}
+
+	warning := validation.Diagnostic{
+		RuleID:   "project/example",
+		Severity: rules.Warning,
+		Message:  "a warning the caller should see on stderr",
+	}
+	failure := validation.Diagnostic{
+		RuleID:   "project/example",
+		Severity: rules.Error,
+		Message:  "an error, which the document carries on stdout",
+	}
+
+	assert.True(t, hasWarnings(render(t, validation.Diagnostics{warning})))
+	assert.True(t, hasWarnings(render(t, validation.Diagnostics{failure, warning})))
+	assert.False(t, hasWarnings(render(t, validation.Diagnostics{failure})))
+	assert.False(t, hasWarnings(render(t, nil)))
+
+	// Not a document at all: the caller gets no stderr copy rather than a panic.
+	assert.False(t, hasWarnings([]byte("Workspace: not json")))
+	assert.False(t, hasWarnings(nil))
+}
+
+// A load the renderer already recorded must not be printed twice: the document
+// is on stdout, and the error is silenced so the top level does not repeat the
+// same failure on stderr. Untested until now, and the silencing is what makes a
+// write failure on the document invisible, so it is worth pinning.
+func TestApplyJSONSilencesALoadFailureTheDocumentHolds(t *testing.T) {
+	testutils.UseFakeAPI(t)
+	telemetrytest.Record(t)
+
+	location := t.TempDir()
+	// Malformed YAML: the loader renders it as a diagnostic, so Load fails with
+	// project.ErrReported rather than a bare error.
+	require.NoError(t, os.WriteFile(filepath.Join(location, "properties.yaml"), []byte(
+		"version: rudder/v1\nkind: properties\nmetadata:\n  name: p\nspec:\n  properties: [\n"), 0o600))
+
+	cmd := NewCmdApply()
+	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+	cmd.SetOut(stdout)
+	cmd.SetErr(stderr)
+
+	err := telemetrytest.Execute(cmd, nil, []string{"--location", location, "--json", "--dry-run"})
+	require.Error(t, err)
+
+	var silent *cmderrors.SilentError
+	require.ErrorAs(t, err, &silent, "the document holds the failure, so stderr must not repeat it")
+
+	var doc struct {
+		Diagnostics []struct {
+			RuleID   string `json:"ruleId"`
+			Severity string `json:"severity"`
+		} `json:"diagnostics"`
+		Summary struct {
+			Errors int `json:"errors"`
+		} `json:"summary"`
+	}
+	require.NoError(t, json.Unmarshal(stdout.Bytes(), &doc),
+		"a load failure puts validate's diagnostics document on stdout, got:\n%s", stdout)
+	require.NotEmpty(t, doc.Diagnostics, "the document must name the failure it silenced")
+	assert.Positive(t, doc.Summary.Errors)
+	assert.Equal(t, "error", doc.Diagnostics[0].Severity)
 }
