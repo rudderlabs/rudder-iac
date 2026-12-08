@@ -54,6 +54,11 @@ jobs:
           # RUDDERSTACK_ACCESS_TOKEN points at. Set the repository variable to 1
           # only while that workspace is disposable.
           RUN_DESTINATION_E2E: ${{ vars.RUN_DESTINATION_E2E }}
+          # This lane drives `go test` rather than `make test-e2e`, so it states
+          # the same consent that target does. A literal, not a repository
+          # variable: an undefined variable would disable the lane silently.
+          # cli/tests still refuses a production workspace regardless.
+          RUDDER_E2E_ALLOW_DESTRUCTIVE: "1"
 
       - name: upload cli logs
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
