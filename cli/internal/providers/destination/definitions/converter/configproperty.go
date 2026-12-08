@@ -72,6 +72,22 @@ type localNestedObject struct {
 	NestedKey string
 }
 
+// APIObjectArray maps an API array-of-objects field that sits inside an array
+// item and keeps its object shape, such as HTTP v2's
+// eventOverrides[].queryParams. APINestedObject cannot express it: that one
+// flattens each object to a single nested value, so an item with more than one
+// key would lose all but one. Fields renames the keys inside each object the
+// way the enclosing map renames the item's own.
+type APIObjectArray struct {
+	LocalKey string
+	Fields   map[string]any
+}
+
+type localObjectArray struct {
+	APIKey string
+	Fields map[string]any
+}
+
 // SkipZeroValue returns true if the value is Go's zero value or an empty slice.
 func SkipZeroValue(a any) bool {
 	switch v := a.(type) {
@@ -213,6 +229,11 @@ func GetInverseFields(fields map[string]any) map[string]any {
 			localKey := fieldVal.LocalKey
 			nestedKey := fieldVal.NestedKey
 			inverseFields[localKey] = localNestedObject{APIKey: a, NestedKey: nestedKey}
+		case APIObjectArray:
+			inverseFields[fieldVal.LocalKey] = localObjectArray{
+				APIKey: a,
+				Fields: GetInverseFields(fieldVal.Fields),
+			}
 		}
 	}
 	return inverseFields
@@ -281,6 +302,10 @@ func GetLocalValue(configValue []any, fields map[string]any) []any {
 							tfValues = append(tfValues, nestedObj.(map[string]any)[nestedKey])
 						}
 						tv[localKey] = tfValues
+					case APIObjectArray:
+						if nested, ok := v.([]any); ok {
+							tv[fieldVal.LocalKey] = GetLocalValue(nested, fieldVal.Fields)
+						}
 					}
 				}
 			}
@@ -315,6 +340,10 @@ func GetAPIValue(localValue []any, fields map[string]any) []any {
 						tfValues = append(tfValues, nestedObj)
 					}
 					av[apiKey] = tfValues
+				case localObjectArray:
+					if nested, ok := localFieldValue.([]any); ok {
+						av[fieldVal.APIKey] = GetAPIValue(nested, fieldVal.Fields)
+					}
 				}
 			}
 		}

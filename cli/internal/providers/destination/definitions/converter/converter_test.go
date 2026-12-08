@@ -342,3 +342,63 @@ func TestNestedSimplePath(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, local, back)
 }
+
+// APIObjectArray keeps an inner array's objects whole, which APINestedObject
+// cannot: HTTP v2's eventOverrides[].queryParams items carry both `to` and
+// `from`, so flattening to one nested value would drop one of them.
+func TestArrayWithObjectsNestedObjectArray(t *testing.T) {
+	t.Parallel()
+
+	p := converter.ArrayWithObjects("eventOverrides", "event_overrides", map[string]any{
+		"name":                "name",
+		"requestBodyTemplate": "request_body_template",
+		"queryParams": converter.APIObjectArray{
+			LocalKey: "query_params",
+			Fields: map[string]any{
+				"to":   "to",
+				"from": "from",
+			},
+		},
+	})
+
+	api, err := p.FromLocalFunc(`{}`, `{
+		"event_overrides": [
+			{
+				"name": "checkout",
+				"request_body_template": "{\"id\": 1}",
+				"query_params": [ { "to": "evt", "from": "$.event" } ]
+			}
+		]
+	}`)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{
+		"eventOverrides": [
+			{
+				"name": "checkout",
+				"requestBodyTemplate": "{\"id\": 1}",
+				"queryParams": [ { "to": "evt", "from": "$.event" } ]
+			}
+		]
+	}`, api)
+
+	local, err := p.ToLocalFunc(`{}`, `{
+		"eventOverrides": [
+			{
+				"name": "checkout",
+				"requestBodyTemplate": "{\"id\": 1}",
+				"unmapped": "dropped",
+				"queryParams": [ { "to": "evt", "from": "$.event", "unmapped": "dropped" } ]
+			}
+		]
+	}`)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{
+		"event_overrides": [
+			{
+				"name": "checkout",
+				"request_body_template": "{\"id\": 1}",
+				"query_params": [ { "to": "evt", "from": "$.event" } ]
+			}
+		]
+	}`, local)
+}

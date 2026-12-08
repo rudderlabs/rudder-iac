@@ -377,6 +377,9 @@ var fakeStrings = []string{
 	"UA-123456-1",
 	"AW-123456789",
 	"-----BEGIN PRIVATE KEY-----\nfake\n-----END PRIVATE KEY-----",
+	// A small batch size: the numeric strings above all exceed the bounds the
+	// batch-size patterns allow, so they leave such a key with no candidate.
+	"50",
 }
 
 // value is a value the field's own rules accept: the first enum value,
