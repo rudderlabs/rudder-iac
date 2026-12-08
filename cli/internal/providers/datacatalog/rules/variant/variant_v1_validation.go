@@ -15,12 +15,14 @@ import (
 //  3. Duplicate property refs — within each case and default property list.
 //  4. Discriminator required — the property must be marked required in the parent.
 //  5. Cross-variant checks when a parent has several variants.
+//  6. Base conflicts, case and default properties that clash with the base ones.
 func ValidateVariantSemanticV1(
 	variants localcatalog.VariantsV1,
 	ownPropertyRefs []string,
 	requiredPropertyRefs []string,
 	basePath string,
 	graph *resources.Graph,
+	closed ...ClosedObject,
 ) []rules.ValidationResult {
 	var (
 		results []rules.ValidationResult
@@ -83,7 +85,8 @@ func ValidateVariantSemanticV1(
 		shapes = append(shapes, shape)
 	}
 
-	return append(results, validateCrossVariant(shapes, graph)...)
+	results = append(results, validateCrossVariant(shapes, graph)...)
+	return append(results, checkBaseConflicts(shapes, ownPropertyRefs, slices.Contains(closed, true), graph)...)
 }
 
 // checkDuplicatePropertyRefsV1 dedupes a flat list of V1 variant property refs
