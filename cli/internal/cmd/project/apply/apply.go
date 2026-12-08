@@ -12,6 +12,7 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/config"
 	"github.com/rudderlabs/rudder-iac/cli/internal/logger"
 	"github.com/rudderlabs/rudder-iac/cli/internal/project"
+	"github.com/rudderlabs/rudder-iac/cli/internal/secret"
 	"github.com/rudderlabs/rudder-iac/cli/internal/syncer"
 	"github.com/rudderlabs/rudder-iac/cli/internal/ui"
 	"github.com/spf13/cobra"
@@ -32,6 +33,7 @@ func NewCmdApply() *cobra.Command {
 		location  string
 		dryRun    bool
 		confirm   bool
+		rotate    bool
 		varFiles  []string
 	)
 
@@ -113,7 +115,13 @@ func NewCmdApply() *cobra.Command {
 			}
 
 			// Apply the changes
-			err = s.Sync(context.Background(), graph)
+			ctx := context.Background()
+			if !rotate {
+				ui.Printf("%s\n", ui.GreyedOut("Secrets are not applied (--rotate-secrets=false)."))
+				ctx = secret.WithoutRotation(ctx)
+			}
+
+			err = s.Sync(ctx, graph)
 			if err != nil {
 				return fmt.Errorf("syncing resources: %w", err)
 			}
@@ -131,6 +139,7 @@ func NewCmdApply() *cobra.Command {
 	cmd.Flags().StringVarP(&location, "location", "l", ".", "Path to the directory containing the project files or a specific file")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Only show the changes without applying them")
 	cmd.Flags().BoolVar(&confirm, "confirm", true, "Confirm changes before applying them")
+	cmd.Flags().BoolVar(&rotate, "rotate-secrets", true, "Send secrets in updates; set to false to leave existing secrets untouched")
 	cmd.Flags().StringArrayVar(&varFiles, "var-file", nil, "Path to a variable file ending in .vars.yaml or .vars.yml (repeatable; later files take priority)")
 
 	return cmd

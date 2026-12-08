@@ -393,6 +393,11 @@ func (h *HandlerImpl) Update(ctx context.Context, newData *AccountResource, oldD
 	if err != nil {
 		return nil, err
 	}
+	// ponytail: strips secrets from the full-replace body; switch to the PATCH
+	// endpoint (PR #1060) once it merges.
+	if secret.RotationDisabled(ctx) {
+		secretPayload = nil
+	}
 
 	updated, err := h.store.Update(ctx, oldState.ID, &client.UpdateAccountRequest{
 		Name:    newData.Name,
@@ -512,7 +517,8 @@ func (h *HandlerImpl) Import(ctx context.Context, data *AccountResource, remoteI
 	oldData := &AccountResource{AccountDefinitionName: remote.Definition.Name}
 	oldState := &AccountState{ID: remoteId}
 
-	newState, err := h.Update(ctx, data, oldData, oldState)
+	// Import adopts the account and never rewrites its secret.
+	newState, err := h.Update(secret.WithoutRotation(ctx), data, oldData, oldState)
 	if err != nil {
 		return nil, fmt.Errorf("updating account during import: %w", err)
 	}

@@ -1985,3 +1985,59 @@ func TestHandlerImpl_Create_RevealsWrappedSecrets(t *testing.T) {
 	assert.NotContains(t, createBody, "(unknown)")
 	assert.NotContains(t, createBody, "***")
 }
+
+// ga4SecretCapture serves the Import/Update calls for dst-1 and returns the
+// config the PUT body carried.
+func ga4SecretCapture(t *testing.T) (*httptest.Server, *map[string]any) {
+	t.Helper()
+	var sent map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v2/destinations/dst-1":
+			_, _ = w.Write([]byte(`{"destination":{"id":"dst-1","type":"GA4","version":1,"enabled":true,"config":{"measurementId":"G-1"}}}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/v2/destinations/dst-1/transformation":
+			w.WriteHeader(http.StatusNotFound)
+		case r.Method == http.MethodPut && r.URL.Path == "/v2/destinations/dst-1":
+			body, err := io.ReadAll(r.Body)
+			require.NoError(t, err)
+			var payload map[string]any
+			require.NoError(t, json.Unmarshal(body, &payload))
+			sent, _ = payload["config"].(map[string]any)
+			_, _ = w.Write([]byte(`{"destination":{"id":"dst-1","type":"GA4","version":1,"enabled":true,"config":{}}}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/v2/destinations/dst-1/external-id":
+		default:
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &sent
+}
+
+func TestHandlerImpl_Update_RotationDisabledStripsSecrets(t *testing.T) {
+	srv, sent := ga4SecretCapture(t)
+	h := destination.NewHandler(newTestClient(t, srv.URL), testRegistry(t))
+
+	_, err := h.Impl.Update(secret.WithoutRotation(context.Background()),
+		&destination.DestinationResource{
+			ID: "ga4", DisplayName: "renamed", Type: "GA4", DefinitionVersion: 1,
+			Config: map[string]any{"api_secret": "new-secret", "measurement_id": "G-999"},
+		},
+		&destination.DestinationResource{ID: "ga4", Type: "GA4", DefinitionVersion: 1},
+		&destination.DestinationState{ID: "dst-1"},
+	)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"measurementId": "G-999"}, *sent)
+}
+
+func TestHandlerImpl_Import_NeverSendsSecrets(t *testing.T) {
+	srv, sent := ga4SecretCapture(t)
+	h := destination.NewHandler(newTestClient(t, srv.URL), testRegistry(t))
+
+	// Default context rotates, yet Import must still leave the secret out.
+	_, err := h.Impl.Import(context.Background(), &destination.DestinationResource{
+		ID: "ga4", DisplayName: "GA4", Type: "GA4", DefinitionVersion: 1,
+		Config: map[string]any{"api_secret": "new-secret", "measurement_id": "G-2"},
+	}, "dst-1")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"measurementId": "G-2"}, *sent)
+}
