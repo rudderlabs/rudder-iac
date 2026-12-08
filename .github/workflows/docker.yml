@@ -26,7 +26,12 @@ jobs:
       - name: Docker Setup
         uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1
 
+      # Dependabot runs see only Dependabot secrets, so login and push are skipped
+      # there. The build still runs, because this workflow has no push trigger and
+      # a Dependabot base-image or Go bump would otherwise first build in a release.
+      # Gate on the actor so a human push to a Dependabot PR still pushes.
       - name: Login to Registry
+        if: github.actor != 'dependabot[bot]'
         uses: docker/login-action@5e57cd118135c172c3672efd75eb46360885c0ef # v3.6.0
         with:
           username: rudderlabs
@@ -62,12 +67,16 @@ jobs:
 
       - name: Build and Push
         env:
+          IS_DEPENDABOT: ${{ github.actor == 'dependabot[bot]' }}
           TELEMETRY_WRITE_KEY: ${{ vars.TELEMETRY_WRITE_KEY }}
           TELEMETRY_DATAPLANE_URL: ${{ vars.TELEMETRY_DATAPLANE_URL }}
           EVENT_NAME: ${{ github.event_name }}
           REF_TYPE: ${{ github.ref_type }}
         run: |
           make docker-build
+          if [[ "$IS_DEPENDABOT" == 'true' ]]; then
+            exit 0
+          fi
           if [[ "$EVENT_NAME" == 'repository_dispatch' ]] || [[ "$REF_TYPE" == 'tag' ]]; then
             # For releases (repository_dispatch) or version tags, also push as latest
             docker tag rudderlabs/rudder-cli:$VERSION rudderlabs/rudder-cli:latest
