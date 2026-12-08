@@ -211,7 +211,7 @@ func TestJSONSyncReporter_ConcurrentTaskResultsAreAllKept(t *testing.T) {
 }
 
 // The reporter has no way to prompt a consumer that is parsing stdout, so it
-// declines. If it ever returned true, a plain apply --json would apply changes.
+// declines, and PreRunE refuses the flag combination that would rely on it.
 func TestJSONSyncReporter_AlwaysDeclinesConfirmation(t *testing.T) {
 	confirmed, err := NewJSONSyncReporter(&bytes.Buffer{}, false).AskConfirmation()
 
