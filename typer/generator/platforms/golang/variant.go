@@ -114,7 +114,7 @@ func (res *resolver) variant(s *plan.ObjectSchema, base *objectSchema, variants 
 // cases cover every value, since it could then hold only invalid ones.
 func (res *resolver) mergeVariant(s *plan.ObjectSchema, base *objectSchema, variants []plan.Variant, where string) (*variantSchema, error) {
 	if len(variants) > 1 {
-		return nil, fmt.Errorf("found %d variants entries; a rule or custom type may have one", len(variants))
+		return nil, fmt.Errorf("found %d variants entries; the Go generator does not support several variants yet", len(variants))
 	}
 	vr := variants[0]
 	disc, ok := s.Properties[vr.Discriminator]
@@ -184,7 +184,7 @@ func (res *resolver) mergeVariant(s *plan.ObjectSchema, base *objectSchema, vari
 func (res *resolver) branch(s, b *plan.ObjectSchema, label, where string) (*objectSchema, error) {
 	if b.AdditionalProperties && !s.AdditionalProperties {
 		// The plan does not record whether the base's closedness reaches the branch.
-		core.Warn(fmt.Sprintf("generating %s of the variants of %s closed: its base schema does not allow additional properties", label, where))
+		core.Warn(core.Warning{Message: fmt.Sprintf("generating %s of the variants of %s closed: its base schema does not allow additional properties", label, where)})
 	}
 	merged := plan.ObjectSchema{Properties: maps.Clone(s.Properties), AdditionalProperties: s.AdditionalProperties && b.AdditionalProperties}
 	for _, key := range slices.Sorted(maps.Keys(b.Properties)) {

@@ -6,6 +6,24 @@ This document lists breaking changes between releases of `rudder-cli`. It is sep
 
 ## Upcoming (unreleased)
 
+### `auth login` without `--with-token` signs in through the browser
+
+**Scope:** workflow
+
+**Why:** `auth login` used to prompt for a token on a terminal and read one from stdin otherwise. It now runs the browser sign-in in both cases and stores the token in the OS keychain. A script that pipes a token into `rudder-cli auth login` without `--with-token` no longer stores it. It prints a sign-in URL and fails after 5 minutes.
+
+What to do: add `--with-token` to scripts and CI jobs, for example `echo "$TOKEN" | rudder-cli auth login --with-token`. `RUDDERSTACK_ACCESS_TOKEN` is unaffected.
+
+### A variant discriminator must be required
+
+**Scope:** spec
+
+**Why:** A variant applies only when the event carries the discriminator. Each case and the default case include `required: [discriminator]` in their condition, so an event without the discriminator matches no branch and the variant checks nothing. The project load runs this check, so `validate` and `apply` both report an error when the discriminator is listed in `properties` without `required: true`. A CI job that only runs `apply` fails the same way.
+
+What to do: set `required: true` on the discriminator property in the event rule or custom type that defines the variant. Applying the change makes the discriminator mandatory in events (or in the object, for a custom type), so confirm that every producer sends it first.
+
+Imported specs: `import` writes the discriminator with the flag it has in the workspace and does not validate what it writes. Importing a workspace that has a variant with an optional discriminator succeeds, and the next `validate` or `apply` fails on the imported specs. Set `required: true` on the discriminator before you apply.
+
 ### Secret references in imported specs are single-quoted
 
 **Scope:** spec, var file

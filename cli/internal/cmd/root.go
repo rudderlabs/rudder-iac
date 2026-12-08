@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"runtime/debug"
 
 	"github.com/kyokomi/emoji/v2"
+	"github.com/rudderlabs/rudder-iac/api/client"
 	"github.com/rudderlabs/rudder-iac/cli/internal/app"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/auth"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/cmderrors"
@@ -132,6 +134,10 @@ func initConfig() {
 	if config.GetConfig().ExperimentalFlags.SourcesListen {
 		devCmd.Hidden = false
 	}
+
+	if config.GetConfig().ExperimentalFlags.OAuthAccounts {
+		workspace.UnhideOAuthAccounts()
+	}
 }
 
 func initLogger() {
@@ -158,6 +164,7 @@ func SetVersion(v string) {
 var trackedCommands = []string{
 	"apply",
 	"auth login",
+	"auth logout",
 	"data-graphs validate",
 	"destroy",
 	"docs destination",
@@ -172,7 +179,9 @@ var trackedCommands = []string{
 	"typer generate",
 	"typer snapshot",
 	"validate",
+	"workspace accounts create",
 	"workspace accounts list",
+	"workspace accounts reauthorize",
 	"workspace event-stream-sources list",
 	"workspace info",
 	"workspace retl-sources list",
@@ -203,8 +212,21 @@ func Execute() {
 
 		var silent *cmderrors.SilentError
 		if !errors.As(err, &silent) {
-			ui.PrintError(err)
+			ui.PrintError(withLoginHint(err))
 		}
 		os.Exit(1)
 	}
+}
+
+// withLoginHint points a user whose token was rejected at the fix.
+func withLoginHint(err error) error {
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) || apiErr.HTTPStatusCode != http.StatusUnauthorized {
+		return err
+	}
+	// The env var outranks a browser login, so a new login alone would not help.
+	if os.Getenv(config.AccessTokenEnvVar) != "" {
+		return fmt.Errorf("%w\nThe access token in %s was rejected. Unset it or replace it.", err, config.AccessTokenEnvVar)
+	}
+	return fmt.Errorf("%w\nThe access token was rejected. Run `rudder-cli auth login` to sign in again.", err)
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 
 	"github.com/MakeNowJust/heredoc/v2"
 	"github.com/rudderlabs/rudder-iac/api/client"
@@ -67,6 +68,19 @@ func NewCmdApply() *cobra.Command {
 				return errors.New("--json needs --dry-run to preview the plan, or --confirm=false to apply it")
 			}
 
+			// stdout carries the JSON document and nothing else, so every human
+			// print goes to stderr, including the ones providers make deep in the
+			// apply: the transformations batch publish prints test tables there.
+			if jsonOutput {
+				ui.SetWriter(cmd.ErrOrStderr())
+				// RunE restores it on the paths that reach it.
+				defer func() {
+					if err != nil {
+						ui.RestoreWriter()
+					}
+				}()
+			}
+
 			deps, err = app.NewDeps()
 			if err != nil {
 				return fmt.Errorf("initialising dependencies: %w", err)
@@ -76,13 +90,9 @@ func NewCmdApply() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("fetching workspace information: %w", err)
 			}
+			telemetry.SetWorkspace(workspace)
 
-			// stdout holds only the JSON document, so the banner goes to stderr.
-			if jsonOutput {
-				fmt.Fprintln(cmd.ErrOrStderr(), workspaceBanner(workspace))
-			} else {
-				ui.Printf("%s\n", workspaceBanner(workspace))
-			}
+			printWorkspaceBanner(workspace, deps.Client().URL(""))
 
 			projectOpts, err := app.NewProjectOptions(varFiles)
 			if err != nil {
@@ -117,24 +127,24 @@ func NewCmdApply() *cobra.Command {
 				return wrapped
 			}
 
-			if jsonOutput {
-				// A clean load leaves the plan as the only document on stdout, so
-				// warnings and the legacy notice go to stderr, as validate does.
-				if hasWarnings(diagnostics.Bytes()) {
-					if _, copyErr := diagnostics.WriteTo(cmd.ErrOrStderr()); copyErr != nil {
-						applyLog.Error("writing json warnings", "error", copyErr)
-					}
+			// A clean load leaves the plan as the only document on stdout, so the
+			// buffered warnings go to stderr, as validate does.
+			if jsonOutput && hasWarnings(diagnostics.Bytes()) {
+				if _, copyErr := diagnostics.WriteTo(cmd.ErrOrStderr()); copyErr != nil {
+					applyLog.Error("writing json warnings", "error", copyErr)
 				}
-				if project.HasLegacySpecs(p.Specs()) {
-					fmt.Fprintln(cmd.ErrOrStderr(), ui.Warning(project.LegacySpecDeprecationWarning))
-				}
-			} else if project.HasLegacySpecs(p.Specs()) {
+			}
+			if project.HasLegacySpecs(p.Specs()) {
 				ui.PrintDeprecationWarning(project.LegacySpecDeprecationWarning)
 			}
 
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
+			if jsonOutput {
+				defer ui.RestoreWriter()
+			}
+
 			applyLog.Debug("apply", "location", location, "dryRun", dryRun, "confirm", confirm, "json", jsonOutput)
 			applyLog.Debug("identifying changes for the upstream catalog")
 
@@ -206,15 +216,27 @@ func NewCmdApply() *cobra.Command {
 	return cmd
 }
 
-// workspaceBanner names the workspace the apply is about to touch, so a run
+// printWorkspaceBanner names the workspace the apply is about to touch, so a run
 // against the wrong token is visible before any change is planned.
-func workspaceBanner(workspace *client.Workspace) string {
-	return fmt.Sprintf(
+func printWorkspaceBanner(workspace *client.Workspace, apiURL string) {
+	ui.Printf(
 		"%s %s %s",
 		ui.Color("Workspace:", ui.ColorBlue),
 		ui.Bold(workspace.Name),
 		ui.GreyedOut("("+workspace.ID+")"),
 	)
+	if workspace.Region != "" {
+		ui.Printf("  %s %s", ui.Color("Region:", ui.ColorBlue), ui.Bold(workspace.Region))
+	}
+	ui.Printf("\n")
+	if apiURL != client.BASE_URL {
+		// A custom URL can carry credentials in userinfo, query, or fragment.
+		endpoint := "(invalid URL)"
+		if parsed, err := url.Parse(apiURL); err == nil && parsed.Scheme != "" && parsed.Host != "" {
+			endpoint = (&url.URL{Scheme: parsed.Scheme, Host: parsed.Host, Path: parsed.Path, RawPath: parsed.RawPath}).String()
+		}
+		ui.Printf("%s %s\n", ui.Color("API:", ui.ColorBlue), ui.GreyedOut(endpoint))
+	}
 }
 
 // hasWarnings reports whether the JSON diagnostics document holds any warning.

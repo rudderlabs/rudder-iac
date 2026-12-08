@@ -378,7 +378,7 @@ func TestCustomTypeSpecSyntaxValidRule_VariantReferencePaths(t *testing.T) {
 		assert.Empty(t, results, "Valid variant should produce no errors")
 	})
 
-	t.Run("more than one variant is invalid", func(t *testing.T) {
+	t.Run("more than one variant is accepted by the spec validator", func(t *testing.T) {
 		validVariant := localcatalog.Variant{
 			Type:          "discriminator",
 			Discriminator: "#/properties/address-props/country",
@@ -393,21 +393,53 @@ func TestCustomTypeSpecSyntaxValidRule_VariantReferencePaths(t *testing.T) {
 			},
 		}
 
+		secondVariant := validVariant
+		secondVariant.Discriminator = "#/properties/address-props/region"
+
 		spec := localcatalog.CustomTypeSpec{
 			Types: []localcatalog.CustomType{
 				{
 					LocalID:  "address",
 					Name:     "Address",
 					Type:     "object",
-					Variants: localcatalog.Variants{validVariant, validVariant},
+					Variants: localcatalog.Variants{validVariant, secondVariant},
 				},
 			},
 		}
 
 		results := validateCustomTypeSpec(localcatalog.KindCustomTypes, specs.SpecVersionV0_1, map[string]any{}, spec)
-		assert.NotEmpty(t, results)
-		assert.Contains(t, extractRefs(results), "/types/0/variants")
-		assert.Contains(t, extractMsgs(results), "'variants' length must be less than or equal to 1")
+		assert.Empty(t, results)
+	})
+
+	t.Run("more than one variant is accepted on a V1 object custom type", func(t *testing.T) {
+		validVariant := localcatalog.VariantV1{
+			Type:          "discriminator",
+			Discriminator: "#property:country",
+			Cases: []localcatalog.VariantCaseV1{
+				{
+					DisplayName: "Case1",
+					Match:       []any{"value"},
+					Properties:  []localcatalog.PropertyReferenceV1{{Property: "#property:zip_code", Required: true}},
+				},
+			},
+		}
+
+		secondVariant := validVariant
+		secondVariant.Discriminator = "#property:region"
+
+		spec := localcatalog.CustomTypeSpecV1{
+			Types: []localcatalog.CustomTypeV1{
+				{
+					LocalID:  "address",
+					Name:     "Address",
+					Type:     "object",
+					Variants: localcatalog.VariantsV1{validVariant, secondVariant},
+				},
+			},
+		}
+
+		results := validateCustomTypeSpecV1(localcatalog.KindCustomTypes, specs.SpecVersionV1, map[string]any{}, spec)
+		assert.Empty(t, results)
 	})
 
 	t.Run("invalid variant generates correct reference paths", func(t *testing.T) {

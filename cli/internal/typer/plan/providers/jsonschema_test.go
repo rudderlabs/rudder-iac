@@ -597,7 +597,7 @@ func TestJSONSchemaPlanProvider_ErrorCases(t *testing.T) {
 					}]}]
 				}
 			}`),
-			expectedErrorMsg: "parsing variants: match value -1e400 of 'code' does not fit in float64",
+			expectedErrorMsg: "parsing variants: parsing variant 0: match value -1e400 of 'code' does not fit in float64",
 		},
 	}
 
@@ -979,6 +979,65 @@ func TestJSONSchemaPlanProvider_Variants(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestJSONSchemaPlanProvider_MultipleVariantsKeepOrder(t *testing.T) {
+	mockClient := &mockTrackingPlanStore{
+		trackingPlanWithSchemas: constructTrackingPlanWithSchemas("tp_two", "Two Variants", []catalog.TrackingPlanEventSchema{
+			constructTrackingPlanEventSchema("Signup", "track", "properties", parseRulesJSON(`{
+				"properties": {
+					"type": "object",
+					"properties": {
+						"method": {"type": "string"},
+						"plan": {"type": "string"}
+					},
+					"required": [],
+					"allOf": [
+						{"type": "object", "allOf": [
+							{"if": {"properties": {"method": {"enum": ["email"]}}, "required": ["method"]},
+							 "then": {"properties": {"email": {"type": "string"}}, "required": ["email"]}}
+						]},
+						{"type": "object", "allOf": [
+							{"if": {"properties": {"plan": {"enum": ["pro"]}}, "required": ["plan"]},
+							 "then": {"properties": {"seats": {"type": "integer"}}, "required": ["seats"]}}
+						]}
+					]
+				}
+			}`), parseRulesJSON(`{}`)),
+		}),
+	}
+
+	provider := providers.NewJSONSchemaPlanProvider("test-plan-id", mockClient)
+	result, err := provider.GetTrackingPlan(context.Background())
+	require.NoError(t, err)
+	require.Len(t, result.Rules, 1)
+
+	assert.Equal(t, []plan.Variant{
+		{
+			Type:          "discriminator",
+			Discriminator: "method",
+			Cases: []plan.VariantCase{{
+				Match: []any{"email"},
+				Schema: plan.ObjectSchema{
+					Properties: map[string]plan.PropertySchema{
+						"email": constructPropertySchema("email", []plan.PropertyType{plan.PrimitiveTypeString}, true, nil, nil, nil),
+					},
+				},
+			}},
+		},
+		{
+			Type:          "discriminator",
+			Discriminator: "plan",
+			Cases: []plan.VariantCase{{
+				Match: []any{"pro"},
+				Schema: plan.ObjectSchema{
+					Properties: map[string]plan.PropertySchema{
+						"seats": constructPropertySchema("seats", []plan.PropertyType{plan.PrimitiveTypeInteger}, true, nil, nil, nil),
+					},
+				},
+			}},
+		},
+	}, result.Rules[0].Variants)
 }
 
 // apiResponses answers each API request with the body for its URL path.

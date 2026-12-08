@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestVariants_Diff(t *testing.T) {
@@ -551,5 +552,70 @@ func TestVariants_ResourceData(t *testing.T) {
 
 			assert.Equal(t, expectedVariants, actualVariants)
 		})
+	})
+}
+
+func twoVariants() Variants {
+	return Variants{
+		{
+			Type:          "discriminator",
+			Discriminator: "prop-method",
+			Cases: []VariantCase{{
+				DisplayName: "Email",
+				Match:       []any{"email"},
+				Description: "email signup",
+				Properties:  []PropertyReference{{ID: "prop-email", Required: true}},
+			}},
+			Default: []PropertyReference{{ID: "prop-other", Required: false}},
+		},
+		{
+			Type:          "discriminator",
+			Discriminator: "prop-plan",
+			Cases: []VariantCase{{
+				DisplayName: "Pro",
+				Match:       []any{"pro"},
+				Properties:  []PropertyReference{{ID: "prop-seats", Required: true}},
+			}},
+			Default: []PropertyReference{},
+		},
+	}
+}
+
+func TestVariants_MultipleVariants(t *testing.T) {
+	t.Parallel()
+
+	t.Run("resource data round trip keeps both variants in order", func(t *testing.T) {
+		t.Parallel()
+
+		in := twoVariants()
+		data := in.ToResourceData()
+		require.Len(t, data, 2)
+
+		var out Variants
+		out.FromResourceData(data)
+
+		assert.Equal(t, in, out)
+	})
+
+	t.Run("catalog conversion round trip keeps both variants in order", func(t *testing.T) {
+		t.Parallel()
+
+		in := twoVariants()
+		catalogVariants := in.ToCatalogVariants()
+		require.Len(t, catalogVariants, 2)
+
+		var out Variants
+		out.FromCatalogVariants(catalogVariants)
+
+		assert.Equal(t, in, out)
+	})
+
+	t.Run("diff detects a change in the second variant", func(t *testing.T) {
+		t.Parallel()
+
+		changed := twoVariants()
+		changed[1].Cases[0].Properties[0].Required = false
+
+		assert.True(t, twoVariants().Diff(changed))
 	})
 }
