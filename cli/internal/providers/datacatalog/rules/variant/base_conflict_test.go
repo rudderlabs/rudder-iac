@@ -47,6 +47,11 @@ func TestValidateVariantSemanticV1_BaseConflicts(t *testing.T) {
 		"the base property itself listed in a case": {
 			variant: v1Variant("#property:plan", method, plan),
 		},
+		// the reference lookup rule reports it, so this check stays quiet
+		"an unknown property on a closed object": {
+			variant: v1Variant("#property:plan", localcatalog.PropertyReferenceV1{Property: "#property:missing"}),
+			closed:  true,
+		},
 		"a new property on an open object": {
 			variant: v1Variant("#property:plan", email),
 		},
