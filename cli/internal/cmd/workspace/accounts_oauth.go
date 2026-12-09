@@ -45,14 +45,12 @@ const defaultHandoffTimeout = 5 * time.Minute
 // is here so a huge or endless file in that directory cannot stall the command.
 const maxSpecBytes = 1 << 20
 
-// experimentalNotice is on both commands' help. The handoff API it needs is
-// released, so the flag now keeps a still-experimental surface out of the way
-// rather than hiding one that cannot work.
-const experimentalNotice = `This command is EXPERIMENTAL. The browser handoff API it calls is released,
-but the consent page is behind the webapp's own 'enable-cli-account-handoff'
-flag, which no CLI setting turns on: with that flag off for the workspace the
-page refuses and the refusal comes back here. See
-docs/oauth-account-handoff.md for the contract it is built against.
+// experimentalNotice is on both commands' help, because the consent page is
+// behind a webapp flag that no CLI setting turns on.
+const experimentalNotice = `This command is EXPERIMENTAL. The consent page is behind the webapp's own
+'enable-cli-account-handoff' flag, which no CLI setting turns on: with that
+flag off for the workspace the page refuses and the refusal comes back here.
+See docs/oauth-account-handoff.md for the contract it is built against.
 
 To enable it, set both:
   RUDDERSTACK_CLI_EXPERIMENTAL=true

@@ -297,14 +297,15 @@ resource the project does not declare, which `apply` plans to delete.
 
 ## Where the server half is
 
-All three services are implemented. Two have merged.
+All three services have merged and are live in production (config-backend
+2.100.0, rudder-api v0.48.0).
 
-rudderlabs/rudder-config-backend#6972, still open, holds the session itself: the
-four endpoints, a Postgres `oauth_cli_sessions` table, the TTLs, the terminal
+rudderlabs/rudder-config-backend#6972 holds the session itself: the four
+endpoints, a Postgres `oauth_cli_sessions` table, the TTLs, the terminal
 statuses, first-call-wins on the result, and the webapp twin of the external-id
-route the dashboard needs. rudderlabs/rudder-control-plane#2806, merged, proxies
-the two public ones from `/v2` onto it. rudderlabs/rudder-webapp#10426, merged,
-serves the consent page.
+route the dashboard needs. rudderlabs/rudder-control-plane#2806 proxies the two
+public ones from `/v2` onto it. rudderlabs/rudder-webapp#10426 serves the
+consent page.
 
 None of them changes an existing OAuth path. The create and re-auth flows behind
 the webapp's calls are reused as they are: the re-auth branch of `callBackV1`
@@ -335,11 +336,11 @@ one primary-key read per waiter per interval, on a call that happens once per
 `accounts create`. That is indistinguishable from an event at the pace of a
 human finishing a consent screen.
 
-## What the webapp still owes
+## What the consent page does
 
 One page at `webUrl`, which #6972 builds as
-`${webAppURL}/oauth/cli/<sessionId>`, so the webapp has to serve that path. It
-reads and reports through two routes of its own, reached by session id with no
+`${webAppURL}/oauth/cli/<sessionId>`, and #10426 serves at that path. It reads
+and reports through two routes of its own, reached by session id with no
 workspace in the path, under the user's dashboard session:
 `GET /oauth/cli-sessions/{sessionId}` and endpoint 3 below. The page:
 

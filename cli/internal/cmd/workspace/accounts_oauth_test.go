@@ -474,7 +474,7 @@ func TestReauthorizeRefusesAnUnknownDefinition(t *testing.T) {
 	assert.Equal(t, 0, server.Sessions())
 }
 
-// Both commands fail against today's backend, so neither runs without the flag.
+// Neither command runs without the experimental flag.
 func TestOAuthAccountCommandsNeedTheExperimentalFlag(t *testing.T) {
 	useHandoffServer(t)
 	telemetrytest.Record(t)
