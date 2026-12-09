@@ -127,8 +127,6 @@ var entries = []entry{
 	{NewDefinition: fbcustomaudience.NewDefinition},
 	{NewDefinition: googleadwordsremarketinglists.NewDefinition},
 	{NewDefinition: iterableaudience.NewDefinition},
-	// HTTP version 2.0, registered alongside the verified version 1: the registry
-	// keys on (Type, Version) and a spec picks one through definition_version.
 	{NewDefinition: httpdest.NewDefinitionV2},
 }
 

@@ -43,6 +43,27 @@ func init() {
 	)
 }
 
+// uniqueStrings backs the http_v2_unique tag: upstream declares uniqueItems on
+// supported_message_types and on an override's events. go-playground's own
+// `unique` would say it, but Describe does not know that rule, so a definition
+// may only reach it through a tag of its own. Giving it one also names the
+// offending list in the error, which a shared custom tag cannot.
+func uniqueStrings(fl validator.FieldLevel) bool {
+	values, ok := fl.Field().Interface().([]string)
+	if !ok {
+		return false
+	}
+
+	seen := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		if _, duplicate := seen[value]; duplicate {
+			return false
+		}
+		seen[value] = struct{}{}
+	}
+	return true
+}
+
 // Source types from integrations-config destinations/http/db-config.json
 // supportedSourceTypes at version 2.0, restricted to the types the CLI can
 // reach. v2 dropped `warehouse`, which v1 declares, so a v2 destination is not
@@ -91,7 +112,7 @@ type httpV2Config struct {
 	RudderAccountID       string                   `mapstructure:"rudder_account_id" validate:"required_if=AuthenticationEnabled true,omitempty,pattern=single_line_100"`
 	Method                string                   `mapstructure:"method" validate:"required,oneof=POST PUT PATCH GET DELETE"`
 	Format                string                   `mapstructure:"format" validate:"required,oneof=JSON XML FORM"`
-	SupportedMessageTypes []string                 `mapstructure:"supported_message_types" validate:"required,min=1,dive,oneof=identify track page screen group alias"`
+	SupportedMessageTypes []string                 `mapstructure:"supported_message_types" validate:"required,min=1,http_v2_unique,dive,oneof=identify track page screen group alias"`
 	RequestBodyTemplate   string                   `mapstructure:"request_body_template" validate:"required"`
 	MaxBatchSize          string                   `mapstructure:"max_batch_size" validate:"required_unless=Format FORM,omitempty,pattern=http_v2_max_batch_size"`
 	QueryParams           []queryParamV2           `mapstructure:"query_params" validate:"omitempty,dive"`
@@ -120,25 +141,27 @@ type pathParamV2 struct {
 	Path string `mapstructure:"path"`
 }
 
+// RequestBodyTemplate and MaxBatchSize are pointers so that a key written as ""
+// is told apart from one left out. On a plain string omitempty swallows both,
+// min=1 and the pattern never run, and the empty value reaches the API, which
+// rejects requestBodyTemplate against `^[\s\S]{1,}$` and rejects maxBatchSize
+// whenever the key is present under FORM.
 type eventOverride struct {
 	Name                string         `mapstructure:"name" validate:"required,max=100,pattern=http_v2_non_blank"`
-	Events              []string       `mapstructure:"events" validate:"required,min=1,max=100,dive,pattern=http_v2_non_blank"`
+	Events              []string       `mapstructure:"events" validate:"required,min=1,max=100,http_v2_unique,dive,pattern=http_v2_non_blank"`
 	PathParams          []pathParamV2  `mapstructure:"path_params" validate:"omitempty,dive"`
 	QueryParams         []queryParamV2 `mapstructure:"query_params" validate:"omitempty,dive"`
-	RequestBodyTemplate string         `mapstructure:"request_body_template" validate:"omitempty,min=1"`
-	MaxBatchSize        string         `mapstructure:"max_batch_size" validate:"omitempty,pattern=http_v2_max_batch_size"`
+	RequestBodyTemplate *string        `mapstructure:"request_body_template" validate:"omitempty,min=1"`
+	MaxBatchSize        *string        `mapstructure:"max_batch_size" validate:"omitempty,pattern=http_v2_max_batch_size"`
 }
 
-// eventOverridesValid enforces the three schema.json rules no struct tag reaches.
+// eventOverridesValid enforces the two schema.json rules no struct tag reaches.
 //
 // Each override must change at least one of the four request parts, which is an
 // anyOf over sibling keys. FORM sends one event per request, so no override may
 // carry a batch size under that format, which reads a field outside the slice:
 // required_if compares direct struct fields only, so this takes Format from
-// FieldLevel.Parent() the way GA4's conditional does. And an override's events
-// are a set upstream (uniqueItems); the `unique` tag would say so, but the
-// registry only admits rules `rudder-cli docs destination` can describe, and
-// that is not one of them.
+// FieldLevel.Parent() the way GA4's conditional does.
 func eventOverridesValid(fl validator.FieldLevel) bool {
 	overrides, ok := fl.Field().Interface().([]eventOverride)
 	if !ok {
@@ -156,22 +179,14 @@ func eventOverridesValid(fl validator.FieldLevel) bool {
 	}
 
 	for _, override := range overrides {
-		seen := make(map[string]struct{}, len(override.Events))
-		for _, event := range override.Events {
-			if _, duplicate := seen[event]; duplicate {
-				return false
-			}
-			seen[event] = struct{}{}
-		}
-
 		overridesSomething := len(override.PathParams) > 0 ||
 			len(override.QueryParams) > 0 ||
-			override.RequestBodyTemplate != "" ||
-			override.MaxBatchSize != ""
+			override.RequestBodyTemplate != nil ||
+			override.MaxBatchSize != nil
 		if !overridesSomething {
 			return false
 		}
-		if format == "FORM" && override.MaxBatchSize != "" {
+		if format == "FORM" && override.MaxBatchSize != nil {
 			return false
 		}
 	}
@@ -208,17 +223,8 @@ func NewDefinitionV2() *definitions.DestinationDefinition {
 			"events":              "events",
 			"requestBodyTemplate": "request_body_template",
 			"maxBatchSize":        "max_batch_size",
-			"pathParams": converter.APIObjectArray{
-				LocalKey: "path_params",
-				Fields:   map[string]any{"path": "path"},
-			},
-			"queryParams": converter.APIObjectArray{
-				LocalKey: "query_params",
-				Fields: map[string]any{
-					"to":   "to",
-					"from": "from",
-				},
-			},
+			"pathParams":          "path_params",
+			"queryParams":         "query_params",
 		}),
 	}
 	properties = append(properties, common.ConnectionModeProperties(sourceTypesV2)...)
@@ -242,6 +248,7 @@ func NewDefinitionV2() *definitions.DestinationDefinition {
 		ConnectionModes: connectionModesV2,
 		ConfigValidateFuncs: []rules.CustomValidateFunc{
 			{Tag: "http_v2_event_overrides", Func: eventOverridesValid},
+			{Tag: "http_v2_unique", Func: uniqueStrings},
 		},
 	}
 }

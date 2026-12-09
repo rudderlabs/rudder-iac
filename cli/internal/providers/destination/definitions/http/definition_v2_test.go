@@ -145,7 +145,9 @@ func TestHTTPV2ConfigValidation(t *testing.T) {
 			config := validV2MinimalConfig()
 			config[key] = "whatever"
 
-			assert.NotEmpty(t, registered.ValidateConfig(config))
+			assert.Equal(t, []definitions.ConfigError{
+				{Path: "/" + key, Message: `unknown config field "` + key + `"`},
+			}, registered.ValidateConfig(config))
 		})
 	}
 
@@ -182,7 +184,10 @@ func TestHTTPV2ConfigValidation(t *testing.T) {
 		config := validV2MinimalConfig()
 		config["supported_message_types"] = []any{"track", "video"}
 
-		assert.NotEmpty(t, registered.ValidateConfig(config))
+		assert.Equal(t, []definitions.ConfigError{{
+			Path:    "/supported_message_types/1",
+			Message: "'supported_message_types[1]' must be one of [identify track page screen group alias]",
+		}}, registered.ValidateConfig(config))
 	})
 
 	t.Run("empty supported_message_types rejected", func(t *testing.T) {
@@ -191,7 +196,24 @@ func TestHTTPV2ConfigValidation(t *testing.T) {
 		config := validV2MinimalConfig()
 		config["supported_message_types"] = []any{}
 
-		assert.NotEmpty(t, registered.ValidateConfig(config))
+		assert.Equal(t, []definitions.ConfigError{{
+			Path:    "/supported_message_types",
+			Message: "'supported_message_types' length must be greater than or equal to 1",
+		}}, registered.ValidateConfig(config))
+	})
+
+	// Upstream declares uniqueItems, so a repeated type passed validate and came
+	// back as a 400 from the API.
+	t.Run("duplicate supported_message_types rejected", func(t *testing.T) {
+		t.Parallel()
+
+		config := validV2MinimalConfig()
+		config["supported_message_types"] = []any{"track", "track"}
+
+		errors := registered.ValidateConfig(config)
+		require.Len(t, errors, 1)
+		assert.Equal(t, "/supported_message_types", errors[0].Path)
+		assert.Contains(t, errors[0].Message, "http_v2_unique")
 	})
 
 	t.Run("header needs a name", func(t *testing.T) {
@@ -200,7 +222,9 @@ func TestHTTPV2ConfigValidation(t *testing.T) {
 		config := validV2MinimalConfig()
 		config["headers"] = []any{map[string]any{"from": "$.context.token"}}
 
-		assert.NotEmpty(t, registered.ValidateConfig(config))
+		assert.Equal(t, []definitions.ConfigError{
+			{Path: "/headers/0/to", Message: "'to' is required"},
+		}, registered.ValidateConfig(config))
 	})
 
 	t.Run("header name may not start with a dollar", func(t *testing.T) {
@@ -209,7 +233,10 @@ func TestHTTPV2ConfigValidation(t *testing.T) {
 		config := validV2MinimalConfig()
 		config["headers"] = []any{map[string]any{"to": "$Authorization", "from": "token"}}
 
-		assert.NotEmpty(t, registered.ValidateConfig(config))
+		assert.Equal(t, []definitions.ConfigError{{
+			Path:    "/headers/0/to",
+			Message: "'to' is not valid: must be a token up to 100 characters and must not start with '$'",
+		}}, registered.ValidateConfig(config))
 	})
 
 	t.Run("header name may hold a dollar after the first character", func(t *testing.T) {
@@ -263,8 +290,77 @@ func TestHTTPV2ConfigValidation(t *testing.T) {
 		}}
 
 		errors := registered.ValidateConfig(config)
+		require.Len(t, errors, 1)
+		assert.Equal(t, "/event_overrides/0/events", errors[0].Path)
+		assert.Contains(t, errors[0].Message, "http_v2_unique")
+	})
+
+	// An override key written as "" used to reach the API, which rejects
+	// requestBodyTemplate against `^[\s\S]{1,}$` and rejects maxBatchSize
+	// whenever the key is present. The optional keys are pointers so that an
+	// empty value is told apart from an absent one.
+	t.Run("event override request_body_template may not be empty", func(t *testing.T) {
+		t.Parallel()
+
+		config := validV2MinimalConfig()
+		config["event_overrides"] = []any{map[string]any{
+			"name":                  "checkout",
+			"events":                []any{"Order Completed"},
+			"request_body_template": "",
+		}}
+
+		assert.Equal(t, []definitions.ConfigError{{
+			Path:    "/event_overrides/0/request_body_template",
+			Message: "'request_body_template' length must be greater than or equal to 1",
+		}}, registered.ValidateConfig(config))
+	})
+
+	t.Run("event override max_batch_size may not be empty", func(t *testing.T) {
+		t.Parallel()
+
+		config := validV2MinimalConfig()
+		config["event_overrides"] = []any{map[string]any{
+			"name":           "checkout",
+			"events":         []any{"Order Completed"},
+			"max_batch_size": "",
+		}}
+
+		assert.Equal(t, []definitions.ConfigError{{
+			Path:    "/event_overrides/0/max_batch_size",
+			Message: "'max_batch_size' is not valid: must be a string integer from 1 to 5000",
+		}}, registered.ValidateConfig(config))
+	})
+
+	t.Run("FORM forbids an event override batch size written as empty", func(t *testing.T) {
+		t.Parallel()
+
+		config := validV2MinimalConfig()
+		config["format"] = "FORM"
+		delete(config, "max_batch_size")
+		config["event_overrides"] = []any{map[string]any{
+			"name":           "checkout",
+			"events":         []any{"Order Completed"},
+			"max_batch_size": "",
+		}}
+
+		errors := registered.ValidateConfig(config)
 		require.NotEmpty(t, errors)
 		assert.Equal(t, "/event_overrides", errors[0].Path)
+	})
+
+	// An override that leaves the optional keys out still has to change
+	// something, and path_params alone is enough.
+	t.Run("event override with only path_params is valid", func(t *testing.T) {
+		t.Parallel()
+
+		config := validV2MinimalConfig()
+		config["event_overrides"] = []any{map[string]any{
+			"name":        "checkout",
+			"events":      []any{"Order Completed"},
+			"path_params": []any{map[string]any{"path": "$.orderId"}},
+		}}
+
+		assert.Empty(t, registered.ValidateConfig(config))
 	})
 
 	t.Run("blank event override name rejected", func(t *testing.T) {
@@ -286,7 +382,7 @@ func TestHTTPV2ConfigValidation(t *testing.T) {
 		assert.Empty(t, registered.ValidateConfig(validV2MinimalConfig()))
 	})
 
-	// This is the config of the example spec in the PR description, key for key,
+	// This is the config of the version 2 example spec in README.md, key for key,
 	// so the example is checked rather than eyeballed.
 	t.Run("valid full config", func(t *testing.T) {
 		t.Parallel()
@@ -370,8 +466,8 @@ func TestHTTPV2ConversionRoundTrip(t *testing.T) {
 			}`,
 		},
 		{
-			// The nested query_params and path_params inside an override are what
-			// APIObjectArray exists for: each item keeps both of its keys.
+			// The nested query_params and path_params inside an override rename
+			// nothing, so the plain mapping copies each item whole.
 			Name: "event overrides with nested request parts",
 			LocalJSON: `{
 				"api_url": "https://example.com/webhook",

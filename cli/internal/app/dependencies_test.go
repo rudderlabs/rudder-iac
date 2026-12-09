@@ -16,6 +16,7 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/config"
 	"github.com/rudderlabs/rudder-iac/cli/internal/provider"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions"
+	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/builtin"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/common"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/retl/connection"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/retl/table"
@@ -99,15 +100,21 @@ func TestNewDestinationRegistryFlagMatrix(t *testing.T) {
 		name                   string
 		unverifiedDestinations bool
 		wantTypes              []string
+		// wantHTTPVersions is the flag's effect on a type that has an
+		// unverified version of its own: SupportedTypes() lists http either
+		// way, so only the version list shows whether v2 registered.
+		wantHTTPVersions []int64
 	}{
 		{
 			name:                   "unverifiedDestinations disabled registers verified destinations",
 			unverifiedDestinations: false,
+			wantHTTPVersions:       []int64{1},
 			wantTypes:              []string{"active_campaign", "adj", "adobe_analytics", "am", "attentive_tag", "bq", "bqstream", "braze", "confluent_cloud", "customerio", "facebook_conversions", "facebook_pixel", "firebase", "ga", "ga4", "gcs", "googleads", "googlepubsub", "googlesheets", "gtm", "hs", "http", "intercom", "iterable", "kafka", "kinesis", "linkedin_insight_tag", "marketo", "mp", "postgres", "posthog", "qualtrics", "redis", "rs", "s3", "s3_datalake", "salesforce", "sentry", "slack", "snowflake", "snowpipe_streaming", "statsig", "tiktok_ads", "vwo", "webhook", "zendesk"},
 		},
 		{
 			name:                   "unverifiedDestinations enabled registers verified and unverified destinations",
 			unverifiedDestinations: true,
+			wantHTTPVersions:       []int64{1, 2},
 			wantTypes:              []string{"active_campaign", "adj", "adobe_analytics", "am", "attentive_tag", "bingads_offline_conversions", "bq", "bqstream", "braze", "confluent_cloud", "customerio", "customerio_audience", "facebook_conversions", "facebook_pixel", "fb_custom_audience", "firebase", "ga", "ga4", "gcs", "google_adwords_offline_conversions", "google_adwords_remarketing_lists", "googleads", "googlepubsub", "googlesheets", "gtm", "hs", "http", "intercom", "iterable", "iterable_audience", "kafka", "kinesis", "linkedin_ads", "linkedin_insight_tag", "marketo", "mp", "postgres", "posthog", "qualtrics", "redis", "rs", "s3", "s3_datalake", "salesforce", "sentry", "slack", "snowflake", "snowpipe_streaming", "statsig", "tiktok_ads", "vwo", "webhook", "zendesk"},
 		},
 	}
@@ -125,6 +132,12 @@ func TestNewDestinationRegistryFlagMatrix(t *testing.T) {
 			registry, err := newDestinationRegistry(cfg)
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantTypes, registry.SupportedTypes())
+
+			httpVersions, err := registry.Versions("http")
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantHTTPVersions, httpVersions)
+			assert.True(t, builtin.IsVerified("http", 1))
+			assert.False(t, builtin.IsVerified("http", 2))
 		})
 	}
 }

@@ -5,7 +5,7 @@ HTTP Webhook sends each event to an HTTP endpoint you own. You choose the method
 In an HTTP Webhook destination spec:
 
 - `type: http`
-- `definition_version: 1`
+- `definition_version: 1`, which is what this page documents, or `2` behind an experimental flag — see [Definition version 2](#definition-version-2)
 
 ## Sample configuration
 
@@ -349,3 +349,80 @@ Note that:
 
 - `api_key_name` is secret even though it's the header name, not the key itself.
 - Every header value is secret, including constants such as `application/json`.
+
+## Definition version 2
+
+Version 2 is the config surface of HTTP Webhook 2.0 upstream. It is registered behind the `unverifiedDestinations` experimental flag that the [shared README](../README.md#unverified-destination-types) describes, and version 1 stays the default: a spec gets version 2 only by writing `definition_version: 2`.
+
+What changes from version 1:
+
+| | Version 1 | Version 2 |
+| :-----| :-----| :-----|
+| Credentials | inline: `auth`, `username`, `password`, `bearer_token`, `api_key_name`, `api_key_value` | a linked account named by `rudder_account_id`; every inline key is rejected |
+| Request body | `is_default_mapping` with `properties_mapping` | `request_body_template`, required |
+| Batching | `is_batching_enabled` plus `max_batch_size` up to 100 | `max_batch_size` up to 5000, required unless `format` is `FORM` |
+| Message types | every type is sent | `supported_message_types`, required, a set of `identify`, `track`, `page`, `screen`, `group`, `alias` |
+| Per-event mapping | none | `event_overrides`, up to 20 |
+| Reverse ETL | `warehouse` is a supported source type | dropped, so an rETL connection still needs `definition_version: 1` |
+| `xml_root_key` | accepted | not modelled |
+
+Each `event_overrides` entry names the events it applies to and replaces at least one part of the request for them:
+
+- `name` — required, 1 to 100 characters, must hold a non-space character.
+- `events` — required, 1 to 100 event names, each non-blank, no duplicates.
+- `request_body_template`, `max_batch_size`, `query_params`, `path_params` — at least one must be written. Writing a key as `""` is rejected, since the API rejects an empty value for either; leave the key out instead.
+- `max_batch_size` may not appear on any override when `format` is `FORM`, which sends one event per request.
+
+### Sample version 2 configuration
+
+```yaml
+version: rudder/v1
+kind: destination
+metadata:
+  name: orders-webhook-prod
+spec:
+  id: orders-webhook-prod
+  display_name: Orders Webhook Production
+  type: http
+  definition_version: 2
+  enabled: true
+  config:
+    api_url: https://api.example.com/v1/events
+    method: POST
+    format: JSON
+    authentication_enabled: true
+    rudder_account_id: acc-123
+    supported_message_types:
+      - identify
+      - track
+      - page
+      - screen
+      - group
+      - alias
+    request_body_template: '{"event": "{{ message.event }}"}'
+    max_batch_size: "50"
+    query_params:
+      - to: event name
+        from: $.event
+    headers:
+      - to: X-Api-Key
+        from: $.context.token
+    path_params:
+      - path: $.userId
+    event_overrides:
+      - name: checkout
+        events:
+          - Order Completed
+          - Checkout Started
+        request_body_template: '{"id": "{{ message.userId }}"}'
+        max_batch_size: "10"
+        query_params:
+          - to: source
+            from: cli
+        path_params:
+          - path: $.orderId
+    connection_mode:
+      cloud: cloud
+```
+
+`rudder-cli docs destination http --definition-version 2` prints the key-by-key reference, read from the definition compiled into your binary.

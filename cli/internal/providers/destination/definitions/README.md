@@ -97,6 +97,8 @@ Or persist it in `~/.rudder/config.json`:
 
 Every unverified type takes `definition_version: 1`, and the [config key rules](#config-key-rules) apply to them as they do to verified types.
 
+The same flag also registers an unverified *version* of a verified type. There is one today: [HTTP Webhook](http/README.md) adds `definition_version: 2`. Its version 1 is verified and stays the default, so `rudder-cli docs destination http` documents version 1 until you ask for version 2 by name.
+
 ## Config key rules
 
 These rules hold for every destination type.
