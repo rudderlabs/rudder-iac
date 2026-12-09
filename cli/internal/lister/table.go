@@ -14,6 +14,11 @@ import (
 
 const noResourcesFoundMsg = "No resources found"
 
+// isInteractive is a seam. ui.IsInteractive reads the real process stdio, so
+// overriding it is the only way for a test to exercise either branch whatever
+// the test binary was handed.
+var isInteractive = ui.IsInteractive
+
 type model struct {
 	table     table.Model
 	help      help.Model
@@ -114,6 +119,15 @@ func printTableWithDetails(rs []resources.ResourceData, columnWidths map[string]
 
 	columns, rows := tableData(rs, columnWidths)
 
+	// The interactive table needs a terminal on stdin: without one bubbletea
+	// opens /dev/tty, which a pipe, a CI job or any other shell with no
+	// controlling terminal does not have, and the command dies with "could not
+	// open a new TTY". Render the rows once and return instead.
+	if !isInteractive() {
+		ui.PrintTable(columns, rows)
+		return nil
+	}
+
 	t := table.New(
 		table.WithColumns(columns),
 		table.WithRows(rows),
@@ -131,15 +145,6 @@ func printTableWithDetails(rs []resources.ResourceData, columnWidths map[string]
 		Background(lipgloss.Color("57")).
 		Bold(false)
 	t.SetStyles(s)
-
-	// The interactive table opens /dev/tty, which a pipe, a CI job or any
-	// other non-interactive shell does not have. Render the rows once and
-	// return instead of failing with "could not open a new TTY".
-	if !ui.IsTerminal() {
-		t.Blur()
-		ui.Println(t.View())
-		return nil
-	}
 
 	m := model{
 		table:     t,

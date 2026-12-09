@@ -29,6 +29,9 @@ func TestPrintTableWithDetails_WhenNotATerminal_PrintsRowsInsteadOfFailing(t *te
 	ui.SetWriter(&buf)
 	t.Cleanup(ui.RestoreWriter)
 
+	isInteractive = func() bool { return false }
+	t.Cleanup(func() { isInteractive = ui.IsInteractive })
+
 	rs := []resources.ResourceData{
 		{"id": "3MYZ9Yl1gHm2sUfbPH8KtIesEEX", "name": "google ads prod"},
 	}
