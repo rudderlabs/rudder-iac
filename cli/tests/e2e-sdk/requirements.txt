@@ -1,7 +1,7 @@
 # The Python SDK under test and its dependencies, pinned. Install with
 # pip install -r requirements.txt.
 backoff==2.2.1
-certifi==2026.7.22
+certifi==2026.10.18
 charset-normalizer==3.5.2
 deprecation==2.1.0
 idna==3.20
