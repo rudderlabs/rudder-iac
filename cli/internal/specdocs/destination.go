@@ -152,7 +152,7 @@ type ListOptions struct {
 	Source *string
 }
 
-// List lists every type, at its latest definition version.
+// List lists every type, at the definition version it documents by default.
 func (d *Destinations) List(opts ListOptions) (DestinationList, error) {
 	var token string
 	if opts.Source != nil {
@@ -173,7 +173,7 @@ func (d *Destinations) List(opts ListOptions) (DestinationList, error) {
 		if err != nil {
 			return DestinationList{}, fmt.Errorf("listing versions of %s: %w", destType, err)
 		}
-		latest, err := d.registry.Get(destType, versions[len(versions)-1])
+		latest, err := d.registry.Get(destType, defaultVersion(destType, versions))
 		if err != nil {
 			return DestinationList{}, fmt.Errorf("reading %s: %w", destType, err)
 		}
@@ -294,7 +294,21 @@ func (d *Destinations) Describe(opts DescribeOptions) (DestinationDoc, error) {
 	return doc, nil
 }
 
-// lookup finds the definition, at its latest version when version is nil.
+// defaultVersion is the version a type documents when the caller names none.
+// It is the latest verified one, not the highest registered: the docs have to
+// match what validate and apply take by default, and an unverified version
+// needs its experimental flag. A type with no verified version at all documents
+// its latest, which is the only thing it has.
+func defaultVersion(destType string, versions []int64) int64 {
+	for i := len(versions) - 1; i >= 0; i-- {
+		if builtin.IsVerified(destType, versions[i]) {
+			return versions[i]
+		}
+	}
+	return versions[len(versions)-1]
+}
+
+// lookup finds the definition, at its default version when version is nil.
 func (d *Destinations) lookup(destType string, version *int64) (*definitions.RegisteredDefinition, error) {
 	versions, err := d.registry.Versions(destType)
 	if err != nil {
@@ -305,7 +319,7 @@ func (d *Destinations) lookup(destType string, version *int64) (*definitions.Reg
 			ValidTypes:  d.registry.SupportedTypes(),
 		}
 	}
-	want := versions[len(versions)-1]
+	want := defaultVersion(destType, versions)
 	if version != nil {
 		want = *version
 	}
