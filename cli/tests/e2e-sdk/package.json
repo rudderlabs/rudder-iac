@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "@rudderstack/analytics-js": "3.34.3",
-    "@rudderstack/rudder-sdk-node": "3.0.13",
+    "@rudderstack/rudder-sdk-node": "3.1.2",
     "playwright": "1.63.0"
   }
 }
