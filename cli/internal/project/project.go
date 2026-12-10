@@ -329,9 +329,10 @@ func (p *project) handleValidation(engine validation.ValidationEngine, rawSpecs 
 	//
 	// The cost is that a provider bug surfacing through loadSpec also reports as
 	// "fix your specs". The fix for that is marking the spec errors in the
-	// handlers that raise them, which is a change of its own. The fail() paths
-	// below stay unclassified: unlike this one, they report provider and engine
-	// failures that no spec edit addresses.
+	// handlers that raise them, which is a change of its own. The same trade
+	// applies to the graph build below. The remaining fail() paths stay
+	// unclassified: they report engine and manifest failures that no spec edit
+	// addresses.
 	for path, rawSpec := range parsedRawSpecs {
 		if err := p.loadSpec(
 			path,
@@ -360,9 +361,14 @@ func (p *project) handleValidation(engine validation.ValidationEngine, rawSpecs 
 	}
 
 	// Graph is built once here - single source of truth for all resource relationships.
+	//
+	// Marked, because this is where an unresolved reference lands: a tracking-plan
+	// rule naming an event no spec defines fails here, and a mistyped ref is the
+	// commonest spec error after a syntax one. The user fixes it by editing the
+	// ref, which is what exit code 2 tells them to do.
 	graph, err := p.provider.ResourceGraph()
 	if err != nil {
-		return fail(fmt.Errorf("building resource graph: %w", err))
+		return fail(newValidationFailure("building resource graph: %w", err))
 	}
 
 	// Cycles make the graph unusable,

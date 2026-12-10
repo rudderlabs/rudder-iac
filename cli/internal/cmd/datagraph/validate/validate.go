@@ -2,7 +2,6 @@ package validate
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"github.com/MakeNowJust/heredoc/v2"
 	"github.com/spf13/cobra"
@@ -133,6 +132,19 @@ func NewCmdValidate() *cobra.Command {
 				displayFunc = validator.NewTerminalDisplayer(w).Display
 			}
 
+			// Once the document is on stdout it names the failure, so stderr must not
+			// repeat it. A flag rather than a sentinel on the error, because Validate
+			// now hands back the resources' own errors: that is what gives an API or
+			// auth failure its own exit code instead of validation's 2, and it leaves
+			// nothing on the error to recognise. Failures raised before the report
+			// exists still print, which is all a --json caller gets for those.
+			displayed := false
+			display := displayFunc
+			displayFunc = func(report *validator.ValidationReport) {
+				displayed = true
+				display(report)
+			}
+
 			err = validator.Validate(ctx, p, deps.Providers().DataGraph, validator.Config{
 				Mode:        mode,
 				WorkspaceID: workspace.ID,
@@ -142,7 +154,7 @@ func NewCmdValidate() *cobra.Command {
 				Concurrency: config.GetConfig().Concurrency.DataGraph,
 			})
 			if err != nil {
-				if jsonOutput && errors.Is(err, validator.ErrValidationFailed) {
+				if jsonOutput && displayed {
 					return &cmderrors.SilentError{Err: err}
 				}
 				return err

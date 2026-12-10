@@ -19,6 +19,12 @@ import (
 
 var ErrResourceNotFound = fmt.Errorf("resource not found")
 
+// ErrIncompleteResponse marks a response the API began and did not finish. There
+// is no status to classify on, and the request is in the same position as one
+// that never got a response at all, so callers that pick an exit code treat it
+// the same way.
+var ErrIncompleteResponse = errors.New("reading response body")
+
 type HTTPClient interface {
 	Do(*http.Request) (*http.Response, error)
 }
@@ -47,7 +53,7 @@ const (
 
 var (
 	ErrEmptyAccessToken  = fmt.Errorf("access token cannot be empty")
-	ErrInvalidBaseURL    = fmt.Errorf("base url cannot be empty")
+	ErrInvalidBaseURL    = fmt.Errorf("invalid base url")
 	ErrInvalidHTTPClient = fmt.Errorf("http client cannot be nil")
 )
 
@@ -112,7 +118,7 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader) ([
 	defer res.Body.Close()
 	data, err := io.ReadAll(res.Body)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrIncompleteResponse, err)
 	}
 
 	// check if response has an error status code and parse API error accordingly

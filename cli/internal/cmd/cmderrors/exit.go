@@ -67,14 +67,19 @@ func ExitCode(err error) int {
 		return ExitError
 	}
 
-	// A request that never got a response: connection refused, DNS failure, TLS
-	// failure, timeout. There is no status to read, which is exactly when a caller
-	// most needs to know the API is unreachable rather than its specs wrong.
-	// net/http returns all of these as *url.Error, a deadline that expired in
-	// transit included, and an API too slow to answer is one that could not serve
-	// the request.
+	// A request that got no usable response: connection refused, DNS failure, TLS
+	// failure, timeout, or a body that broke off mid-read. There is no status to
+	// read, which is exactly when a caller most needs to know the API could not
+	// serve the request rather than that its specs are wrong. net/http returns the
+	// transport failures as *url.Error, a deadline that expired in transit
+	// included, and an API too slow to answer is one that could not serve the
+	// request.
+	//
+	// *url.Error does not cover a base URL with no scheme or host: the client
+	// rejects that when it is built, because nothing was sent and the fault is in
+	// the local configuration, not upstream.
 	var urlErr *url.Error
-	if errors.As(err, &urlErr) {
+	if errors.As(err, &urlErr) || errors.Is(err, client.ErrIncompleteResponse) {
 		return ExitUpstream
 	}
 

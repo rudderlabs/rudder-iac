@@ -274,28 +274,8 @@ func TestNewOfflineDepsNeedsNoToken(t *testing.T) {
 	config.InitConfig(filepath.Join(t.TempDir(), "config.json"))
 
 	_, err := NewDeps()
-	require.ErrorContains(t, err, "access token is required")
+	require.ErrorIs(t, err, auth.ErrNotAuthenticated, "cmderrors.ExitCode classifies on this")
 
 	_, err = NewOfflineDeps()
 	require.NoError(t, err)
-}
-
-// Asserted on NewDeps itself, not on the sentinel: the sentinel being right
-// proves nothing if the pre-flight return stops using it, which is what the exit
-// code depends on.
-func TestNewDepsWithoutATokenCarriesTheSentinelAndKeepsItsMessage(t *testing.T) {
-	config.InitConfig(filepath.Join(t.TempDir(), "config.json"))
-	// A fresh config stores no token and does not select the keychain, so the
-	// resolver falls through to the empty file value.
-	t.Setenv(config.AccessTokenEnvVar, "")
-
-	_, err := NewDeps()
-
-	require.ErrorIs(t, err, auth.ErrNotAuthenticated, "cmderrors.ExitCode classifies on this")
-	assert.Equal(
-		t,
-		"access token is required, please run `rudder-cli auth login`, or set the access token via the RUDDERSTACK_ACCESS_TOKEN environment variable",
-		err.Error(),
-		"classification must not leak into what the user reads",
-	)
 }

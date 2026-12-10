@@ -18,6 +18,32 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type httpClientFunc func(*http.Request) (*http.Response, error)
+
+func (f httpClientFunc) Do(r *http.Request) (*http.Response, error) { return f(r) }
+
+type bodyThatBreaksOff struct{}
+
+func (bodyThatBreaksOff) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
+func (bodyThatBreaksOff) Close() error             { return nil }
+
+// A response the API began and did not finish has no status to classify on, so
+// the read failure carries a mark instead. Returned bare, it reported as an
+// unclassified failure and the caller could not tell it from a bug of its own.
+func TestClientDoMarksAResponseThatBrokeOffMidRead(t *testing.T) {
+	c, err := client.New("some-access-token",
+		client.WithBaseURL("https://example.com"),
+		client.WithHTTPClient(httpClientFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Body: bodyThatBreaksOff{}}, nil
+		})))
+	require.NoError(t, err)
+
+	_, err = c.Do(t.Context(), http.MethodGet, "path", nil)
+
+	require.ErrorIs(t, err, client.ErrIncompleteResponse, "cmderrors.ExitCode classifies on this")
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF, "the cause still reaches the user")
+}
+
 func TestClientEmptyAccessToken(t *testing.T) {
 	_, err := client.New("")
 	assert.Equal(t, client.ErrEmptyAccessToken, err, "error should be ErrEmptyAccessToken")

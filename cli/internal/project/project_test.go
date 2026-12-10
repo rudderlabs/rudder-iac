@@ -253,35 +253,15 @@ func TestProject_Load_ProviderLoadSpecError(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "loading spec path/to/spec.yaml")
 	assert.True(t, errors.Is(err, expectedErr))
-}
-
-// A spec the provider refuses is a spec problem, so Load marks it and the caller
-// exits 2. This is the loop the codes exist for: write a spec, validate, fix.
-func TestProject_Load_SpecLoadFailureIsAValidationFailure(t *testing.T) {
-	t.Parallel()
-
-	mockProvider := testutils.NewMockProvider(nil, nil)
-	mockProvider.MatchPatterns = fixtureMatchPatterns
-	mockProvider.LoadLegacySpecErr = errors.New("event not found: product_viewed")
-
-	mockLoader := &MockLoader{}
-	mockLoader.LoadFunc = func(location string) (map[string]*specs.RawSpec, error) {
-		return map[string]*specs.RawSpec{
-			"path/to/spec1.yaml": {Data: []byte("kind: Source\nversion: rudder/0.1\nmetadata:\n  name: abc\nspec:\n  k: v")},
-		}, nil
-	}
-
-	err := project.New(mockProvider, project.WithLoader(mockLoader)).Load("test_dir")
-
-	require.Error(t, err)
+	// A spec the provider refuses is a spec problem, so the caller exits 2. This
+	// is the loop the codes exist for: write a spec, validate, fix what it says.
 	assert.ErrorIs(t, err, project.ErrValidationFailed)
-	assert.ErrorContains(t, err, "event not found: product_viewed", "the provider's own message still reaches the user")
 }
 
 // A cycle is something the user fixes by editing spec references, so Load marks
 // it the way it marks the other spec failures and the caller exits 2. The
-// neighbouring fail() paths report provider and engine failures and stay
-// unclassified on purpose, so this asserts the mark on the cycle alone.
+// engine and manifest fail() paths stay unclassified on purpose, so this asserts
+// the mark on the cycle alone.
 func TestProject_Load_CycleIsAValidationFailure(t *testing.T) {
 	t.Parallel()
 
@@ -880,8 +860,8 @@ func TestProject_Load_JSONRendererRecordsEveryFailure(t *testing.T) {
 		graphErr  error
 		wantErr   string
 		wantRules []string
-		// Whether the failure is the user's specs, and so exits 2. A loader or
-		// graph failure is not, and must not be marked.
+		// Whether the failure is the user's specs, and so exits 2. A loader
+		// failure is not: nothing was read, so there is no spec to blame.
 		wantValidation bool
 	}{
 		{
@@ -891,11 +871,15 @@ func TestProject_Load_JSONRendererRecordsEveryFailure(t *testing.T) {
 			wantRules: []string{"project/load-failed"},
 		},
 		{
-			name:      "failure after the syntax gate carries no diagnostics",
-			rawSpecs:  oneSource,
-			graphErr:  errors.New("event not found"),
-			wantErr:   "building resource graph: event not found",
-			wantRules: []string{"project/load-failed"},
+			// An unresolved reference fails the graph build, which is a spec error
+			// the user fixes by editing the ref, so it is marked and exits 2 even
+			// though it reaches the renderer with no diagnostics of its own.
+			name:           "failure after the syntax gate carries no diagnostics",
+			rawSpecs:       oneSource,
+			graphErr:       errors.New("event not found"),
+			wantErr:        "building resource graph: event not found",
+			wantValidation: true,
+			wantRules:      []string{"project/load-failed"},
 		},
 		{
 			name:           "syntax rule error",

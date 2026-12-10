@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -101,8 +102,23 @@ func TestExitCode(t *testing.T) {
 			expected: ExitUpstream,
 		},
 		{
-			// Anything unclassified keeps the historical code so existing scripts
-			// that check for exactly 1 do not regress.
+			// A body that broke off mid-read left no status to classify on, which
+			// puts the caller where a refused connection does.
+			name:     "response that broke off mid-read",
+			err:      fmt.Errorf("listing sources: %w", fmt.Errorf("%w: %w", client.ErrIncompleteResponse, io.ErrUnexpectedEOF)),
+			expected: ExitUpstream,
+		},
+		{
+			// Nothing was sent, so this is not the API's failure. The client rejects
+			// the URL when it is built, which is what keeps it out of *url.Error.
+			name:     "base url with no scheme or host",
+			err:      fmt.Errorf("creating client: %w", client.ErrInvalidBaseURL),
+			expected: ExitError,
+		},
+		{
+			// Anything unclassified keeps 1, so a caller that treats any non-zero
+			// code as failure is unaffected. A caller testing for exactly 1 is not;
+			// BREAKING_CHANGES.md says so.
 			name:     "unclassified failure",
 			err:      errors.New("something else went wrong"),
 			expected: ExitError,
