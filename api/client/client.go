@@ -119,9 +119,13 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader) ([
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		apiError := &APIError{HTTPStatusCode: res.StatusCode}
 		if len(data) > 0 {
-			err := json.Unmarshal(data, apiError)
-			if err != nil {
-				return nil, fmt.Errorf("could not parse error response from API: %w", err)
+			if err := json.Unmarshal(data, apiError); err != nil {
+				// Return the APIError anyway: the status is what callers classify on,
+				// and an unparseable body is exactly the case where it is all we have.
+				// A gateway or proxy answers 401 and 502 with an HTML page, and
+				// dropping the error here sent those back as unclassified.
+				apiError.Message = fmt.Sprintf("could not parse error response from API: %s", err)
+				return nil, apiError
 			}
 		}
 

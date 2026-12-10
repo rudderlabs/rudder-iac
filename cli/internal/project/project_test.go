@@ -255,6 +255,39 @@ func TestProject_Load_ProviderLoadSpecError(t *testing.T) {
 	assert.True(t, errors.Is(err, expectedErr))
 }
 
+// A cycle is something the user fixes by editing spec references, so Load marks
+// it the way it marks the other spec failures and the caller exits 2. The
+// neighbouring fail() paths report provider and engine failures and stay
+// unclassified on purpose, so this asserts the mark on the cycle alone.
+func TestProject_Load_CycleIsAValidationFailure(t *testing.T) {
+	t.Parallel()
+
+	cyclic := resources.NewGraph()
+	r1 := resources.NewResource("test:r1", "test", map[string]any{}, []string{})
+	r2 := resources.NewResource("test:r2", "test", map[string]any{}, []string{})
+	cyclic.AddResource(r1)
+	cyclic.AddResource(r2)
+	cyclic.AddDependency(r1.URN(), r2.URN())
+	cyclic.AddDependency(r2.URN(), r1.URN())
+
+	mockProvider := testutils.NewMockProvider(nil, nil)
+	mockProvider.MatchPatterns = fixtureMatchPatterns
+	mockProvider.GetResourceGraphVal = cyclic
+
+	mockLoader := &MockLoader{}
+	mockLoader.LoadFunc = func(location string) (map[string]*specs.RawSpec, error) {
+		return map[string]*specs.RawSpec{
+			"path/to/spec1.yaml": {Data: []byte("kind: Source\nversion: rudder/0.1\nmetadata:\n  name: abc\nspec:\n  k: v")},
+		}, nil
+	}
+
+	err := project.New(mockProvider, project.WithLoader(mockLoader)).Load("test_dir")
+
+	require.Error(t, err)
+	assert.ErrorIs(t, err, project.ErrValidationFailed)
+	assert.ErrorContains(t, err, "cycle detected in resource graph")
+}
+
 func TestProject_GetResourceGraph_Success(t *testing.T) {
 	t.Parallel()
 

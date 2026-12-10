@@ -6,6 +6,14 @@ This document lists breaking changes between releases of `rudder-cli`. It is sep
 
 ## Upcoming (unreleased)
 
+### A validation failure exits 2, not 1
+
+**Scope:** workflow
+
+**Why:** Every failure used to exit `1`, so a caller could not tell broken specs from an expired token or an unreachable API without reading the message. Failures are now classified: `2` validation, `3` not authenticated or missing permission, `4` the API rejected or could not serve the request. `1` stays the unclassified failure. A script that tests for any non-zero code is unaffected. A script that tests for exactly `1`, such as `rudder-cli validate; if [ "$?" -eq 1 ]`, no longer enters its handler when the specs are wrong, because that case now exits `2`.
+
+What to do: test for a non-zero code, or branch on the specific codes. `rudder-cli --help` lists them. A CI step that only needs pass or fail needs no change.
+
 ### `auth login` without `--with-token` signs in through the browser
 
 **Scope:** workflow

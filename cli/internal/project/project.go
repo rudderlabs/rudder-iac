@@ -356,7 +356,10 @@ func (p *project) handleValidation(engine validation.ValidationEngine, rawSpecs 
 	// Cycles make the graph unusable,
 	// so detect them before semantic validation
 	if _, err := graph.DetectCycles(); err != nil {
-		return fail(fmt.Errorf("cycle detected in resource graph: %w", err))
+		// A cycle is a spec problem: the user breaks it by editing the references.
+		// The other fail() paths here report provider or engine failures, which are
+		// not, so they stay unclassified rather than telling the user to fix specs.
+		return fail(newValidationFailure("cycle detected in resource graph: %s", err))
 	}
 
 	// Specs which were parsed will now be validated against semantic rules.

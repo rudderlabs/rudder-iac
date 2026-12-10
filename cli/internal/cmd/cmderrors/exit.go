@@ -13,8 +13,9 @@ import (
 // whether to fix the specs and retry, re-authenticate, or back off and try
 // again later. Prose on stderr cannot be branched on; these can.
 //
-// 1 stays the unclassified failure so nothing that already treats "non-zero" or
-// "exactly 1" as failure regresses; the classified codes are additive.
+// 1 stays the unclassified failure, so a caller that treats any non-zero code as
+// failure is unaffected. A caller testing for exactly 1 is not: a validation
+// failure used to exit 1 and now exits 2. See BREAKING_CHANGES.md.
 const (
 	ExitOK         = 0
 	ExitError      = 1 // unclassified failure
@@ -39,12 +40,15 @@ func ExitCode(err error) int {
 
 	var apiErr *client.APIError
 	if errors.As(err, &apiErr) {
-		switch apiErr.HTTPStatusCode {
-		case http.StatusUnauthorized, http.StatusForbidden:
+		// 401 is always credentials. 403 is not: the control plane also returns it
+		// for business-rule refusals (a tracking plan still connected to sources)
+		// and for a disabled feature, and sending those to ExitAuth would tell the
+		// caller to re-authenticate when no token change can help. APIError owns
+		// that distinction, so ask it rather than matching the message here.
+		if apiErr.HTTPStatusCode == http.StatusUnauthorized || apiErr.PermissionDenied() {
 			return ExitAuth
-		default:
-			return ExitUpstream
 		}
+		return ExitUpstream
 	}
 
 	// The pre-flight "no token configured" failure never reaches the API, so it

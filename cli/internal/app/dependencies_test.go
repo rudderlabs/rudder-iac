@@ -1,7 +1,6 @@
 package app
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -280,12 +279,23 @@ func TestNewOfflineDepsNeedsNoToken(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// The sentinel is joined out of band so the exit-code classifier can match it
-// without the message carrying a "not authenticated: " prefix. Collapse the
-// wrapper into a "%w: " prefix and the second assertion fails.
-func TestNotAuthenticatedTagsWithoutChangingTheMessage(t *testing.T) {
-	err := notAuthenticated("access token is required, please run `%s`", "rudder-cli auth login")
+// Asserted on NewDeps itself, not on the notAuthenticated helper: the helper
+// being right proves nothing if the real pre-flight return goes back to a plain
+// fmt.Errorf, which is what the exit code depends on. The sentinel is joined out
+// of band, so the message must not gain a "not authenticated: " prefix either.
+func TestNewDepsWithoutATokenCarriesTheSentinelAndKeepsItsMessage(t *testing.T) {
+	config.InitConfig(filepath.Join(t.TempDir(), "config.json"))
+	// A fresh config stores no token and does not select the keychain, so the
+	// resolver falls through to the empty file value.
+	t.Setenv(config.AccessTokenEnvVar, "")
 
-	assert.True(t, errors.Is(err, ErrNotAuthenticated), "the classifier matches on this sentinel")
-	assert.Equal(t, "access token is required, please run `rudder-cli auth login`", err.Error())
+	_, err := NewDeps()
+
+	require.ErrorIs(t, err, ErrNotAuthenticated, "cmderrors.ExitCode classifies on this")
+	assert.Equal(
+		t,
+		"access token is required, please run `rudder-cli auth login`, or set the access token via the RUDDERSTACK_ACCESS_TOKEN environment variable",
+		err.Error(),
+		"classification must not leak into what the user reads",
+	)
 }

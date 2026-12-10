@@ -37,7 +37,28 @@ func TestExitCode(t *testing.T) {
 		},
 		{
 			name:     "token lacks permission for the resource",
-			err:      &client.APIError{HTTPStatusCode: http.StatusForbidden},
+			err:      &client.APIError{HTTPStatusCode: http.StatusForbidden, Message: "insufficient permission for this workspace"},
+			expected: ExitAuth,
+		},
+		{
+			// 403 is not credentials by itself. The control plane refuses a delete
+			// with 403 while connections still point at the resource, and no token
+			// change fixes that, so ExitAuth would send the caller to re-authenticate
+			// for nothing.
+			name:     "403 refusing a business rule, not a permission problem",
+			err:      &client.APIError{HTTPStatusCode: http.StatusForbidden, Message: "tracking plan is still connected to sources"},
+			expected: ExitUpstream,
+		},
+		{
+			name:     "403 for a feature nobody enabled",
+			err:      &client.APIError{HTTPStatusCode: http.StatusForbidden, Message: client.FeatureFlagNotEnabledMessagePrefix},
+			expected: ExitUpstream,
+		},
+		{
+			// A gateway answers with an HTML page, so the body does not parse and the
+			// status is all the client has. It still has to classify.
+			name:     "401 whose body never parsed",
+			err:      &client.APIError{HTTPStatusCode: http.StatusUnauthorized, Message: "could not parse error response from API: invalid character '<'"},
 			expected: ExitAuth,
 		},
 		{

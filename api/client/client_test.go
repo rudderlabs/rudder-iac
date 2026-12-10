@@ -293,6 +293,28 @@ func TestClientDoRateLimitWaitHonoursContext(t *testing.T) {
 	assert.Less(t, time.Since(start), time.Second)
 }
 
+// A gateway or proxy answers with an HTML page, so the body does not parse. The
+// status is then the only thing left to classify the failure on, and dropping
+// the APIError here sent a 401 back as an unclassified error.
+func TestClientDoKeepsTheStatusWhenTheErrorBodyDoesNotParse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte("<html><body>401 Unauthorized</body></html>"))
+	}))
+	defer server.Close()
+
+	c, err := client.New("some-access-token", client.WithBaseURL(server.URL))
+	require.NoError(t, err)
+
+	data, err := c.Do(context.Background(), http.MethodGet, "path", nil)
+	assert.Nil(t, data)
+
+	var apiErr *client.APIError
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusUnauthorized, apiErr.HTTPStatusCode)
+	assert.Contains(t, apiErr.Msg(), "could not parse error response from API")
+}
+
 func TestClientDoReturnsRateLimitErrorWhenWaitOutlastsDeadline(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Retry-After", "3")
