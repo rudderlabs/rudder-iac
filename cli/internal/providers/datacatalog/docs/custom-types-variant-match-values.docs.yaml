@@ -1,0 +1,184 @@
+rule_id: "datacatalog/custom-types/variant-match-values"
+match_behavior:
+  - applies_to:
+      - kind: "custom-types"
+        version: "rudder/0.1"
+      - kind: "custom-types"
+        version: "rudder/v0.1"
+    valid:
+      - example_id: "ct-match-legacy-valid"
+        title: "Match value in the enum (legacy)"
+        files:
+          props.yaml: |
+            version: rudder/0.1
+            kind: properties
+            metadata:
+              name: plans
+            spec:
+              properties:
+                - id: tier
+                  name: tier
+                  type: string
+                  propConfig:
+                    enum: [silver, gold]
+                - id: seats
+                  name: seats
+                  type: integer
+          spec.yaml: |
+            version: rudder/0.1
+            kind: custom-types
+            metadata:
+              name: account-types
+            spec:
+              types:
+                - id: account
+                  name: Account
+                  type: object
+                  properties:
+                    - $ref: "#/properties/plans/tier"
+                      required: true
+                  variants:
+                    - type: discriminator
+                      discriminator: "#/properties/plans/tier"
+                      cases:
+                        - display_name: "Paid"
+                          match: [gold]
+                          properties:
+                            - $ref: "#/properties/plans/seats"
+                              required: true
+    invalid:
+      - example_id: "ct-match-legacy-invalid"
+        title: "Match value outside the enum (legacy)"
+        files:
+          props.yaml: |
+            version: rudder/0.1
+            kind: properties
+            metadata:
+              name: plans
+            spec:
+              properties:
+                - id: tier
+                  name: tier
+                  type: string
+                  propConfig:
+                    enum: [silver, gold]
+                - id: seats
+                  name: seats
+                  type: integer
+          spec.yaml: |
+            version: rudder/0.1
+            kind: custom-types
+            metadata:
+              name: account-types
+            spec:
+              types:
+                - id: account
+                  name: Account
+                  type: object
+                  properties:
+                    - $ref: "#/properties/plans/tier"
+                      required: true
+                  variants:
+                    - type: discriminator
+                      discriminator: "#/properties/plans/tier"
+                      cases:
+                        - display_name: "Paid"
+                          match: [platinum]
+                          properties:
+                            - $ref: "#/properties/plans/seats"
+                              required: true
+        expected_diagnostics:
+          - file: "spec.yaml"
+            reference: "/spec/types/0/variants/0/cases/0/match/0"
+            severity: "warning"
+            message_contains: "is not one of the enum values"
+  - applies_to:
+      - kind: "custom-types"
+        version: "rudder/v1"
+    valid:
+      - example_id: "ct-match-v1-valid"
+        title: "Match value in the enum (v1)"
+        files:
+          props.yaml: |
+            version: rudder/v1
+            kind: properties
+            metadata:
+              name: plans
+            spec:
+              properties:
+                - id: tier
+                  name: tier
+                  type: string
+                  config:
+                    enum: [silver, gold]
+                - id: seats
+                  name: seats
+                  type: integer
+          spec.yaml: |
+            version: rudder/v1
+            kind: custom-types
+            metadata:
+              name: account-types
+            spec:
+              types:
+                - id: account
+                  name: Account
+                  type: object
+                  properties:
+                    - property: "#property:tier"
+                      required: true
+                  variants:
+                    - type: discriminator
+                      discriminator: "#property:tier"
+                      cases:
+                        - display_name: "Paid"
+                          match: [gold]
+                          properties:
+                            - property: "#property:seats"
+                              required: true
+    invalid:
+      - example_id: "ct-match-v1-invalid"
+        title: "Match value outside the enum (v1)"
+        files:
+          props.yaml: |
+            version: rudder/v1
+            kind: properties
+            metadata:
+              name: plans
+            spec:
+              properties:
+                - id: tier
+                  name: tier
+                  type: string
+                  config:
+                    enum: [silver, gold]
+                - id: seats
+                  name: seats
+                  type: integer
+          spec.yaml: |
+            version: rudder/v1
+            kind: custom-types
+            metadata:
+              name: account-types
+            spec:
+              types:
+                - id: account
+                  name: Account
+                  type: object
+                  properties:
+                    - property: "#property:tier"
+                      required: true
+                  variants:
+                    - type: discriminator
+                      discriminator: "#property:tier"
+                      cases:
+                        - display_name: "Paid"
+                          match: [platinum]
+                          properties:
+                            - property: "#property:seats"
+                              required: true
+        expected_diagnostics:
+          - file: "spec.yaml"
+            reference: "/spec/types/0/variants/0/cases/0/match/0"
+            severity: "warning"
+            message_contains: "is not one of the enum values"
