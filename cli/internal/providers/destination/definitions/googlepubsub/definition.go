@@ -1,10 +1,34 @@
 package googlepubsub
 
 import (
+	"github.com/rudderlabs/rudder-iac/cli/internal/provider/rules/funcs"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/common"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/converter"
 )
+
+func init() {
+	funcs.NewPattern(
+		"googlepubsub_workload_identity_project_number",
+		`^[0-9]{1,20}$`,
+		"must be 1 to 20 digits",
+	)
+
+	// schema.json guards the reserved prefix with a (?!gcp-) lookahead, which
+	// RE2 lacks, so it becomes a reject pattern.
+	funcs.NewPatternWithReject(
+		"googlepubsub_workload_identity_id",
+		`^[a-z0-9-]{4,32}$`,
+		`^gcp-`,
+		"must be 4 to 32 lowercase letters, digits or hyphens, and must not start with 'gcp-'",
+	)
+
+	funcs.NewPattern(
+		"googlepubsub_service_account_email",
+		`^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com$`,
+		"must be a service account email ending in '.iam.gserviceaccount.com'",
+	)
+}
 
 // Source types from integrations-config destinations/googlepubsub/db-config.json
 // supportedSourceTypes, restricted to types the CLI event-stream provider owns.
@@ -38,14 +62,23 @@ var connectionModes = map[string][]string{
 
 // googlePubSubConfig is the local YAML config model. Field set mirrors
 // integrations-config destinations/googlepubsub defaultConfig; validation
-// constraints mirror schema.json for overlapping terraform-mapped fields.
+// constraints mirror schema.json.
+//
+// The workload_identity_* fields use plain pattern= rather than
+// dynamic_or_pattern: schema.json declares their bare regexes, so the backend
+// rejects a template there.
 type googlePubSubConfig struct {
-	ProjectID           string                   `mapstructure:"project_id" validate:"required,dynamic_or_pattern=single_line_100"`
-	Credentials         string                   `mapstructure:"credentials" validate:"required"`
-	EventToTopicMap     []eventMapping           `mapstructure:"event_to_topic_map" validate:"omitempty,dive"`
-	EventToAttributeMap []eventMapping           `mapstructure:"event_to_attribute_map" validate:"omitempty,dive"`
-	ConnectionMode      common.ConnectionMode    `mapstructure:"connection_mode"`
-	ConsentManagement   common.ConsentManagement `mapstructure:"consent_management"`
+	ProjectID                            string                   `mapstructure:"project_id" validate:"required,dynamic_or_pattern=single_line_100"`
+	AuthMethod                           string                   `mapstructure:"auth_method" validate:"omitempty,oneof=serviceAccountKey workloadIdentityFederation" default:"serviceAccountKey"`
+	Credentials                          string                   `mapstructure:"credentials" validate:"required_if=AuthMethod serviceAccountKey"`
+	WorkloadIdentityProjectNumber        string                   `mapstructure:"workload_identity_project_number" validate:"required_if=AuthMethod workloadIdentityFederation,omitempty,pattern=googlepubsub_workload_identity_project_number"`
+	WorkloadIdentityPoolID               string                   `mapstructure:"workload_identity_pool_id" validate:"required_if=AuthMethod workloadIdentityFederation,omitempty,pattern=googlepubsub_workload_identity_id"`
+	WorkloadIdentityProviderID           string                   `mapstructure:"workload_identity_provider_id" validate:"required_if=AuthMethod workloadIdentityFederation,omitempty,pattern=googlepubsub_workload_identity_id"`
+	WorkloadIdentityTargetServiceAccount string                   `mapstructure:"workload_identity_target_service_account" validate:"omitempty,pattern=googlepubsub_service_account_email"`
+	EventToTopicMap                      []eventMapping           `mapstructure:"event_to_topic_map" validate:"omitempty,dive"`
+	EventToAttributeMap                  []eventMapping           `mapstructure:"event_to_attribute_map" validate:"omitempty,dive"`
+	ConnectionMode                       common.ConnectionMode    `mapstructure:"connection_mode"`
+	ConsentManagement                    common.ConsentManagement `mapstructure:"consent_management"`
 }
 
 type eventMapping struct {
@@ -57,7 +90,12 @@ type eventMapping struct {
 func NewDefinition() *definitions.DestinationDefinition {
 	properties := []converter.ConfigProperty{
 		converter.Simple("projectId", "project_id"),
+		converter.Simple("authMethod", "auth_method"),
 		converter.Simple("credentials", "credentials"),
+		converter.Simple("workloadIdentityProjectNumber", "workload_identity_project_number"),
+		converter.Simple("workloadIdentityPoolId", "workload_identity_pool_id"),
+		converter.Simple("workloadIdentityProviderId", "workload_identity_provider_id"),
+		converter.Simple("workloadIdentityTargetServiceAccount", "workload_identity_target_service_account"),
 		converter.ArrayWithObjects("eventToTopicMap", "event_to_topic_map", map[string]any{
 			"from": "from",
 			"to":   "to",
