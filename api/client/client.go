@@ -19,10 +19,11 @@ import (
 
 var ErrResourceNotFound = fmt.Errorf("resource not found")
 
-// ErrIncompleteResponse marks a response the API began and did not finish. There
-// is no status to classify on, and the request is in the same position as one
-// that never got a response at all, so callers that pick an exit code treat it
-// the same way.
+// ErrIncompleteResponse marks a success response the API began and did not
+// finish. The request is in the same position as one that never got a response
+// at all, so callers that pick an exit code treat it the same way. An error
+// status whose body breaks off comes back as an APIError instead, because there
+// the status is the more specific signal.
 var ErrIncompleteResponse = errors.New("reading response body")
 
 type HTTPClient interface {
@@ -118,6 +119,17 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader) ([
 	defer res.Body.Close()
 	data, err := io.ReadAll(res.Body)
 	if err != nil {
+		// A body that breaks off loses what the API was saying, but not the status
+		// it said it with, and on an error status that status is the signal a
+		// complete body would have been classified on anyway: a 401 whose body
+		// broke off is still an auth failure. Same reasoning as the unparseable
+		// body below.
+		if res.StatusCode < 200 || res.StatusCode > 299 {
+			return nil, &APIError{
+				HTTPStatusCode: res.StatusCode,
+				Message:        fmt.Sprintf("could not read error response from API: %s", err),
+			}
+		}
 		return nil, fmt.Errorf("%w: %w", ErrIncompleteResponse, err)
 	}
 

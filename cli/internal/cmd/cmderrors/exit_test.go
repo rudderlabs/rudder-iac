@@ -102,8 +102,15 @@ func TestExitCode(t *testing.T) {
 			expected: ExitUpstream,
 		},
 		{
-			// A body that broke off mid-read left no status to classify on, which
-			// puts the caller where a refused connection does.
+			// An error status survives a body that broke off, so the auth failure
+			// keeps its own code rather than reporting as an unreachable API.
+			name:     "credentials whose error body broke off mid-read",
+			err:      fmt.Errorf("listing sources: %w", &client.APIError{HTTPStatusCode: http.StatusUnauthorized, Message: "could not read error response from API: unexpected EOF"}),
+			expected: ExitAuth,
+		},
+		{
+			// A success response that broke off mid-read left no status to classify
+			// on, which puts the caller where a refused connection does.
 			name:     "response that broke off mid-read",
 			err:      fmt.Errorf("listing sources: %w", fmt.Errorf("%w: %w", client.ErrIncompleteResponse, io.ErrUnexpectedEOF)),
 			expected: ExitUpstream,

@@ -32,6 +32,18 @@ const (
 
 // ExitCode classifies err into one of the codes above.
 //
+// One error can carry more than one signal: data-graphs validate joins what its
+// resources returned, so a run can hold both a verdict against the specs and a
+// call the API refused. The order of the checks below is the precedence, most
+// specific first, and it is a contract rather than an accident: the specs being
+// wrong outranks everything, because it is the one failure the caller fixes
+// without leaving their editor, and a status outranks a transport failure,
+// because a request that got an answer is not an unreachable API. Among several
+// API errors the first wins, which is the lowest resource URN, since the plan is
+// sorted. Giving auth precedence over a server error there would mean walking the
+// whole error tree, and which of the two a caller should act on first is not
+// clear enough to pay for that.
+//
 // Classification goes by error type and HTTP status. The one exception is the
 // 403 split, which rests on APIError.PermissionDenied() matching "permission" in
 // the message, because the control plane gives us no other signal: it answers
