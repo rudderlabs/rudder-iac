@@ -1,14 +1,19 @@
 package cmderrors
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
+	"syscall"
 	"testing"
 
 	"github.com/rudderlabs/rudder-iac/api/client"
-	"github.com/rudderlabs/rudder-iac/cli/internal/app"
+	"github.com/rudderlabs/rudder-iac/cli/internal/auth"
 	"github.com/rudderlabs/rudder-iac/cli/internal/project"
+	dgvalidator "github.com/rudderlabs/rudder-iac/cli/internal/providers/datagraph/validator"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -41,10 +46,7 @@ func TestExitCode(t *testing.T) {
 			expected: ExitAuth,
 		},
 		{
-			// 403 is not credentials by itself. The control plane refuses a delete
-			// with 403 while connections still point at the resource, and no token
-			// change fixes that, so ExitAuth would send the caller to re-authenticate
-			// for nothing.
+			// Not credentials: see APIError.PermissionDenied.
 			name:     "403 refusing a business rule, not a permission problem",
 			err:      &client.APIError{HTTPStatusCode: http.StatusForbidden, Message: "tracking plan is still connected to sources"},
 			expected: ExitUpstream,
@@ -55,15 +57,37 @@ func TestExitCode(t *testing.T) {
 			expected: ExitUpstream,
 		},
 		{
-			// A gateway answers with an HTML page, so the body does not parse and the
-			// status is all the client has. It still has to classify.
-			name:     "401 whose body never parsed",
-			err:      &client.APIError{HTTPStatusCode: http.StatusUnauthorized, Message: "could not parse error response from API: invalid character '<'"},
-			expected: ExitAuth,
+			// The API never answered, so there is no status to read. This is the case
+			// a caller most needs told apart: nothing about the specs is wrong.
+			name:     "connection refused",
+			err:      &url.Error{Op: "Get", URL: "http://127.0.0.1:1/v2/workspace", Err: syscall.ECONNREFUSED},
+			expected: ExitUpstream,
+		},
+		{
+			name:     "host does not resolve",
+			err:      fmt.Errorf("fetching workspace information: %w", &url.Error{Op: "Get", URL: "http://nope.invalid/", Err: &net.DNSError{Err: "no such host", IsNotFound: true}}),
+			expected: ExitUpstream,
+		},
+		{
+			name:     "the request outlived its deadline in transit",
+			err:      &url.Error{Op: "Post", URL: "http://example.invalid/", Err: context.DeadlineExceeded},
+			expected: ExitUpstream,
+		},
+		{
+			// Ctrl-C is the user's doing, not the API's, and http wraps it in a
+			// *url.Error like any other transport failure, so order matters here.
+			name:     "the user interrupted the command",
+			err:      &url.Error{Op: "Get", URL: "http://example.invalid/", Err: context.Canceled},
+			expected: ExitError,
+		},
+		{
+			name:     "a data-graph validation failure, raised by its own validator",
+			err:      fmt.Errorf("validating: %w", dgvalidator.ErrValidationFailed),
+			expected: ExitValidation,
 		},
 		{
 			name:     "no token configured at all",
-			err:      fmt.Errorf("initialising dependencies: %w", app.ErrNotAuthenticated),
+			err:      fmt.Errorf("initialising dependencies: %w", auth.ErrNotAuthenticated),
 			expected: ExitAuth,
 		},
 		{

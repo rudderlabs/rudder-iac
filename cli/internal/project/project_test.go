@@ -255,6 +255,29 @@ func TestProject_Load_ProviderLoadSpecError(t *testing.T) {
 	assert.True(t, errors.Is(err, expectedErr))
 }
 
+// A spec the provider refuses is a spec problem, so Load marks it and the caller
+// exits 2. This is the loop the codes exist for: write a spec, validate, fix.
+func TestProject_Load_SpecLoadFailureIsAValidationFailure(t *testing.T) {
+	t.Parallel()
+
+	mockProvider := testutils.NewMockProvider(nil, nil)
+	mockProvider.MatchPatterns = fixtureMatchPatterns
+	mockProvider.LoadLegacySpecErr = errors.New("event not found: product_viewed")
+
+	mockLoader := &MockLoader{}
+	mockLoader.LoadFunc = func(location string) (map[string]*specs.RawSpec, error) {
+		return map[string]*specs.RawSpec{
+			"path/to/spec1.yaml": {Data: []byte("kind: Source\nversion: rudder/0.1\nmetadata:\n  name: abc\nspec:\n  k: v")},
+		}, nil
+	}
+
+	err := project.New(mockProvider, project.WithLoader(mockLoader)).Load("test_dir")
+
+	require.Error(t, err)
+	assert.ErrorIs(t, err, project.ErrValidationFailed)
+	assert.ErrorContains(t, err, "event not found: product_viewed", "the provider's own message still reaches the user")
+}
+
 // A cycle is something the user fixes by editing spec references, so Load marks
 // it the way it marks the other spec failures and the caller exits 2. The
 // neighbouring fail() paths report provider and engine failures and stay
@@ -544,6 +567,10 @@ func TestProject_Load_WithSubstitutor(t *testing.T) {
 			if tc.wantErr != "" {
 				require.EqualError(t, err, tc.wantErr)
 				assert.Equal(t, tc.wantMatches, errors.Is(err, project.ErrReported))
+				// Every failure in this table is a substitution failure, so each one
+				// carries the mark that makes it exit 2. Swap either
+				// newValidationFailure call in Load for fmt.Errorf and this fails.
+				assert.ErrorIs(t, err, project.ErrValidationFailed)
 			} else {
 				require.NoError(t, err)
 			}
@@ -853,6 +880,9 @@ func TestProject_Load_JSONRendererRecordsEveryFailure(t *testing.T) {
 		graphErr  error
 		wantErr   string
 		wantRules []string
+		// Whether the failure is the user's specs, and so exits 2. A loader or
+		// graph failure is not, and must not be marked.
+		wantValidation bool
 	}{
 		{
 			name:      "loader failure before validation",
@@ -868,16 +898,18 @@ func TestProject_Load_JSONRendererRecordsEveryFailure(t *testing.T) {
 			wantRules: []string{"project/load-failed"},
 		},
 		{
-			name:      "syntax rule error",
-			rawSpecs:  map[string]*specs.RawSpec{"spec.yaml": fixtureSpec("syntactic_source")},
-			wantErr:   "syntax validation failed",
-			wantRules: []string{"test/syntactic-error"},
+			name:           "syntax rule error",
+			rawSpecs:       map[string]*specs.RawSpec{"spec.yaml": fixtureSpec("syntactic_source")},
+			wantErr:        "syntax validation failed",
+			wantValidation: true,
+			wantRules:      []string{"test/syntactic-error"},
 		},
 		{
-			name:      "semantic rule error",
-			rawSpecs:  map[string]*specs.RawSpec{"spec.yaml": fixtureSpec("semantic_source")},
-			wantErr:   "semantic validation failed",
-			wantRules: []string{"test/semantic-error"},
+			name:           "semantic rule error",
+			rawSpecs:       map[string]*specs.RawSpec{"spec.yaml": fixtureSpec("semantic_source")},
+			wantErr:        "semantic validation failed",
+			wantValidation: true,
+			wantRules:      []string{"test/semantic-error"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -900,6 +932,8 @@ func TestProject_Load_JSONRendererRecordsEveryFailure(t *testing.T) {
 
 			require.EqualError(t, err, tc.wantErr)
 			assert.ErrorIs(t, err, project.ErrReported)
+			assert.Equal(t, tc.wantValidation, errors.Is(err, project.ErrValidationFailed),
+				"ErrReported silences stderr; ErrValidationFailed picks the exit code. They are separate marks on the same error.")
 
 			var doc struct {
 				Diagnostics []struct {

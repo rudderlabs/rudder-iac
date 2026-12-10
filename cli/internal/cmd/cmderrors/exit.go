@@ -1,60 +1,81 @@
 package cmderrors
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"net/url"
 
 	"github.com/rudderlabs/rudder-iac/api/client"
-	"github.com/rudderlabs/rudder-iac/cli/internal/app"
+	"github.com/rudderlabs/rudder-iac/cli/internal/auth"
 	"github.com/rudderlabs/rudder-iac/cli/internal/project"
+	dgvalidator "github.com/rudderlabs/rudder-iac/cli/internal/providers/datagraph/validator"
 )
 
 // Exit codes. A caller, a CI step or an agent driving the CLI, needs to know
-// whether to fix the specs and retry, re-authenticate, or back off and try
-// again later. Prose on stderr cannot be branched on; these can.
+// which of these happened without reading prose on stderr, because prose is the
+// one thing we reserve the right to reword.
 //
 // 1 stays the unclassified failure, so a caller that treats any non-zero code as
-// failure is unaffected. A caller testing for exactly 1 is not: a validation
-// failure used to exit 1 and now exits 2. See BREAKING_CHANGES.md.
+// failure is unaffected. A caller testing for exactly 1 is not: validation, auth
+// and API failures all used to exit 1. See BREAKING_CHANGES.md.
 const (
 	ExitOK         = 0
 	ExitError      = 1 // unclassified failure
 	ExitValidation = 2 // the project's specs are wrong; fix them and retry
 	ExitAuth       = 3 // credentials missing, expired, or lacking permission
-	ExitUpstream   = 4 // the API rejected or could not serve the request
+	// ExitUpstream covers everything the API would not or could not do, which is
+	// not the same as "retry later": a 400, 404, 409 or 422, and a 403 refusing a
+	// business rule, all land here and none of them is fixed by waiting.
+	ExitUpstream = 4
 )
 
 // ExitCode classifies err into one of the codes above.
 //
-// Classification is by error type and HTTP status only, never by matching
-// message text: messages get reworded, and a caller branching on a code we
-// derived from prose would break silently when they do.
+// Classification goes by error type and HTTP status. The one exception is the
+// 403 split, which rests on APIError.PermissionDenied() matching "permission" in
+// the message, because the control plane gives us no other signal: it answers
+// 403 both for a token without the right permission and for a business rule it
+// will not break. If the backend rewords that message, permission 403s move from
+// ExitAuth to ExitUpstream, and the fix belongs in PermissionDenied().
 func ExitCode(err error) int {
 	if err == nil {
 		return ExitOK
 	}
 
-	if errors.Is(err, project.ErrValidationFailed) {
+	if errors.Is(err, project.ErrValidationFailed) || errors.Is(err, dgvalidator.ErrValidationFailed) {
 		return ExitValidation
+	}
+
+	// The pre-flight "no token configured" failure never reaches the API, so it
+	// never produces an APIError to classify.
+	if errors.Is(err, auth.ErrNotAuthenticated) {
+		return ExitAuth
 	}
 
 	var apiErr *client.APIError
 	if errors.As(err, &apiErr) {
-		// 401 is always credentials. 403 is not: the control plane also returns it
-		// for business-rule refusals (a tracking plan still connected to sources)
-		// and for a disabled feature, and sending those to ExitAuth would tell the
-		// caller to re-authenticate when no token change can help. APIError owns
-		// that distinction, so ask it rather than matching the message here.
 		if apiErr.HTTPStatusCode == http.StatusUnauthorized || apiErr.PermissionDenied() {
 			return ExitAuth
 		}
 		return ExitUpstream
 	}
 
-	// The pre-flight "no token configured" failure never reaches the API, so it
-	// never produces an APIError to classify.
-	if errors.Is(err, app.ErrNotAuthenticated) {
-		return ExitAuth
+	// The user pressing Ctrl-C is not an upstream failure. This has to come first:
+	// net/http reports the cancellation as a *url.Error too.
+	if errors.Is(err, context.Canceled) {
+		return ExitError
+	}
+
+	// A request that never got a response: connection refused, DNS failure, TLS
+	// failure, timeout. There is no status to read, which is exactly when a caller
+	// most needs to know the API is unreachable rather than its specs wrong.
+	// net/http returns all of these as *url.Error, a deadline that expired in
+	// transit included, and an API too slow to answer is one that could not serve
+	// the request.
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return ExitUpstream
 	}
 
 	return ExitError

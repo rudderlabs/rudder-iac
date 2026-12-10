@@ -72,17 +72,20 @@ type project struct {
 // it to decide whether the fix is "correct the specs and retry".
 var ErrValidationFailed = errors.New("validation failed")
 
-// validationFailure tags err as a validation failure without changing the
-// message. Wrapping with a "%w: " prefix would work for errors.Is but would
-// print "validation failed: syntax validation failed" to the user, so the
-// sentinel is joined out of band instead.
-type validationFailure struct{ err error }
+// tagged joins a sentinel to err out of band: errors.Is finds the sentinel while
+// Error() stays err's own message. A "%w: " prefix would satisfy errors.Is too,
+// but it would print "validation failed: syntax validation failed" to the user,
+// and the marks here are for classifying, not for reading.
+type tagged struct {
+	tag error
+	err error
+}
 
-func (e validationFailure) Error() string   { return e.err.Error() }
-func (e validationFailure) Unwrap() []error { return []error{ErrValidationFailed, e.err} }
+func (e tagged) Error() string   { return e.err.Error() }
+func (e tagged) Unwrap() []error { return []error{e.tag, e.err} }
 
 func newValidationFailure(format string, args ...any) error {
-	return validationFailure{fmt.Errorf(format, args...)}
+	return tagged{ErrValidationFailed, fmt.Errorf(format, args...)}
 }
 
 // ProjectOption defines a functional option for configuring a Project.
@@ -201,12 +204,11 @@ func (p *project) loadSpec(path string, spec *specs.Spec) error {
 // pick an exit code.
 var ErrReported = errors.New("already reported")
 
-// reported is a load error the renderer already wrote out. It matches
-// ErrReported and still unwraps to the cause.
-type reported struct{ cause error }
-
-func (e reported) Error() string   { return e.cause.Error() }
-func (e reported) Unwrap() []error { return []error{ErrReported, e.cause} }
+// reported wraps a load error the renderer already wrote out, so it matches
+// ErrReported and still unwraps to the cause. A cause that carries its own mark
+// keeps it: errors.Is walks the whole tree, so a reported validation failure
+// matches both sentinels.
+func reported(cause error) error { return tagged{ErrReported, cause} }
 
 // recordFailure renders the diagnostics carried so far and returns cause. A
 // renderer that implements FailureRenderer also records the cause in its
@@ -226,7 +228,7 @@ func (p *project) recordFailure(carried validation.Diagnostics, cause error) err
 	if err := failureRenderer.RenderFailure(carried, cause); err != nil {
 		return fmt.Errorf("rendering diagnostics: %w", err)
 	}
-	return reported{cause: cause}
+	return reported(cause)
 }
 
 // Load loads the project specifications from the given location using the
@@ -274,7 +276,7 @@ func (p *project) Load(location string) error {
 			if hasUndefined {
 				return newValidationFailure("variable substitution failed: make sure undefined variables are defined in a variable file and passed with --var-file")
 			}
-			return reported{cause: newValidationFailure("variable substitution failed")}
+			return reported(newValidationFailure("variable substitution failed"))
 		}
 		rawSpecs = substituted
 	}
@@ -308,7 +310,7 @@ func (p *project) handleValidation(engine validation.ValidationEngine, rawSpecs 
 		if err := p.render(slices.Concat(specDiags, syntaxDiags)); err != nil {
 			return err
 		}
-		return reported{cause: newValidationFailure("syntax validation failed")}
+		return reported(newValidationFailure("syntax validation failed"))
 	}
 
 	// The syntax phase only stops the load on errors, so its warnings are carried
@@ -320,12 +322,22 @@ func (p *project) handleValidation(engine validation.ValidationEngine, rawSpecs 
 		return p.recordFailure(slices.Concat(specDiags, syntaxDiags), err)
 	}
 
+	// loadSpec turns a user's spec into provider state, so what fails here is the
+	// spec's content: an unsupported version, a handler rejecting a field, a
+	// transformation whose code does not parse. Marked, because this is the loop
+	// the codes exist for: write a spec, validate, fix what it says.
+	//
+	// The cost is that a provider bug surfacing through loadSpec also reports as
+	// "fix your specs". The fix for that is marking the spec errors in the
+	// handlers that raise them, which is a change of its own. The fail() paths
+	// below stay unclassified: unlike this one, they report provider and engine
+	// failures that no spec edit addresses.
 	for path, rawSpec := range parsedRawSpecs {
 		if err := p.loadSpec(
 			path,
 			rawSpec.Parsed(),
 		); err != nil {
-			return fail(fmt.Errorf("loading spec %s: %w", path, err))
+			return fail(newValidationFailure("loading spec %s: %w", path, err))
 		}
 	}
 
@@ -356,10 +368,7 @@ func (p *project) handleValidation(engine validation.ValidationEngine, rawSpecs 
 	// Cycles make the graph unusable,
 	// so detect them before semantic validation
 	if _, err := graph.DetectCycles(); err != nil {
-		// A cycle is a spec problem: the user breaks it by editing the references.
-		// The other fail() paths here report provider or engine failures, which are
-		// not, so they stay unclassified rather than telling the user to fix specs.
-		return fail(newValidationFailure("cycle detected in resource graph: %s", err))
+		return fail(newValidationFailure("cycle detected in resource graph: %w", err))
 	}
 
 	// Specs which were parsed will now be validated against semantic rules.
@@ -375,7 +384,7 @@ func (p *project) handleValidation(engine validation.ValidationEngine, rawSpecs 
 	}
 
 	if semanticDiags.HasErrors() {
-		return reported{cause: newValidationFailure("semantic validation failed")}
+		return reported(newValidationFailure("semantic validation failed"))
 	}
 
 	return nil

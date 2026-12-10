@@ -6,11 +6,21 @@ This document lists breaking changes between releases of `rudder-cli`. It is sep
 
 ## Upcoming (unreleased)
 
-### A validation failure exits 2, not 1
+### Failures exit 2, 3 or 4, not 1
 
 **Scope:** workflow
 
-**Why:** Every failure used to exit `1`, so a caller could not tell broken specs from an expired token or an unreachable API without reading the message. Failures are now classified: `2` validation, `3` not authenticated or missing permission, `4` the API rejected or could not serve the request. `1` stays the unclassified failure. A script that tests for any non-zero code is unaffected. A script that tests for exactly `1`, such as `rudder-cli validate; if [ "$?" -eq 1 ]`, no longer enters its handler when the specs are wrong, because that case now exits `2`.
+**Why:** Every failure used to exit `1`, so a caller could not tell broken specs from an expired token or an unreachable API without reading the message. Failures are now classified:
+
+| Code | Meaning |
+| -- | -- |
+| 0 | success |
+| 1 | unclassified failure |
+| 2 | validation failed; correct the specs and retry |
+| 3 | not authenticated, or the token lacks permission |
+| 4 | the API rejected the request, could not serve it, or was unreachable |
+
+A script that tests for any non-zero code is unaffected. A script that tests for exactly `1` is: every classified case has moved off it, not only validation. `rudder-cli validate; if [ "$?" -eq 1 ]` no longer enters its handler when the specs are wrong, and neither does the equivalent check after an expired token (`3`), a rejected request (`4`) or an unreachable API (`4`). `1` now means only that the CLI could not say which of these it was.
 
 What to do: test for a non-zero code, or branch on the specific codes. `rudder-cli --help` lists them. A CI step that only needs pass or fail needs no change.
 

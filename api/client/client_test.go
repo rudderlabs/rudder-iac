@@ -293,9 +293,7 @@ func TestClientDoRateLimitWaitHonoursContext(t *testing.T) {
 	assert.Less(t, time.Since(start), time.Second)
 }
 
-// A gateway or proxy answers with an HTML page, so the body does not parse. The
-// status is then the only thing left to classify the failure on, and dropping
-// the APIError here sent a 401 back as an unclassified error.
+// See do(): an unparseable body must not cost us the status.
 func TestClientDoKeepsTheStatusWhenTheErrorBodyDoesNotParse(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
@@ -309,10 +307,10 @@ func TestClientDoKeepsTheStatusWhenTheErrorBodyDoesNotParse(t *testing.T) {
 	data, err := c.Do(context.Background(), http.MethodGet, "path", nil)
 	assert.Nil(t, data)
 
-	var apiErr *client.APIError
-	require.ErrorAs(t, err, &apiErr)
-	assert.Equal(t, http.StatusUnauthorized, apiErr.HTTPStatusCode)
-	assert.Contains(t, apiErr.Msg(), "could not parse error response from API")
+	assert.Equal(t, &client.APIError{
+		HTTPStatusCode: http.StatusUnauthorized,
+		Message:        "could not parse error response from API: invalid character '<' looking for beginning of value",
+	}, err)
 }
 
 func TestClientDoReturnsRateLimitErrorWhenWaitOutlastsDeadline(t *testing.T) {

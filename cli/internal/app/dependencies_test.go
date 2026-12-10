@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/rudderlabs/rudder-iac/api/client"
+	"github.com/rudderlabs/rudder-iac/cli/internal/auth"
 	"github.com/rudderlabs/rudder-iac/cli/internal/config"
 	"github.com/rudderlabs/rudder-iac/cli/internal/provider"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions"
@@ -279,10 +280,9 @@ func TestNewOfflineDepsNeedsNoToken(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// Asserted on NewDeps itself, not on the notAuthenticated helper: the helper
-// being right proves nothing if the real pre-flight return goes back to a plain
-// fmt.Errorf, which is what the exit code depends on. The sentinel is joined out
-// of band, so the message must not gain a "not authenticated: " prefix either.
+// Asserted on NewDeps itself, not on the sentinel: the sentinel being right
+// proves nothing if the pre-flight return stops using it, which is what the exit
+// code depends on.
 func TestNewDepsWithoutATokenCarriesTheSentinelAndKeepsItsMessage(t *testing.T) {
 	config.InitConfig(filepath.Join(t.TempDir(), "config.json"))
 	// A fresh config stores no token and does not select the keychain, so the
@@ -291,7 +291,7 @@ func TestNewDepsWithoutATokenCarriesTheSentinelAndKeepsItsMessage(t *testing.T) 
 
 	_, err := NewDeps()
 
-	require.ErrorIs(t, err, ErrNotAuthenticated, "cmderrors.ExitCode classifies on this")
+	require.ErrorIs(t, err, auth.ErrNotAuthenticated, "cmderrors.ExitCode classifies on this")
 	assert.Equal(
 		t,
 		"access token is required, please run `rudder-cli auth login`, or set the access token via the RUDDERSTACK_ACCESS_TOKEN environment variable",
