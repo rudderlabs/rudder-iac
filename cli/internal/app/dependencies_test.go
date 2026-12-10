@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -277,4 +278,14 @@ func TestNewOfflineDepsNeedsNoToken(t *testing.T) {
 
 	_, err = NewOfflineDeps()
 	require.NoError(t, err)
+}
+
+// The sentinel is joined out of band so the exit-code classifier can match it
+// without the message carrying a "not authenticated: " prefix. Collapse the
+// wrapper into a "%w: " prefix and the second assertion fails.
+func TestNotAuthenticatedTagsWithoutChangingTheMessage(t *testing.T) {
+	err := notAuthenticated("access token is required, please run `%s`", "rudder-cli auth login")
+
+	assert.True(t, errors.Is(err, ErrNotAuthenticated), "the classifier matches on this sentinel")
+	assert.Equal(t, "access token is required, please run `rudder-cli auth login`", err.Error())
 }
