@@ -11,8 +11,13 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
 	"github.com/rudderlabs/rudder-iac/cli/internal/ui"
 )
- 
+
 const noResourcesFoundMsg = "No resources found"
+
+// isInteractive is a seam. ui.IsInteractive reads the real process stdio, so
+// overriding it is the only way for a test to exercise either branch whatever
+// the test binary was handed.
+var isInteractive = ui.IsInteractive
 
 type model struct {
 	table     table.Model
@@ -112,41 +117,15 @@ func printTableWithDetails(rs []resources.ResourceData, columnWidths map[string]
 		return nil
 	}
 
-	// Default column widths
-	idWidth := 27
-	nameWidth := 30
+	columns, rows := tableData(rs, columnWidths)
 
-	// Override with custom widths if provided
-	if len(columnWidths) > 0 {
-		if w, ok := columnWidths["id"]; ok {
-			idWidth = w
-		}
-		if w, ok := columnWidths["name"]; ok {
-			nameWidth = w
-		}
-	}
-
-	columns := []table.Column{
-		{Title: "#", Width: 4},
-		{Title: "ID", Width: idWidth},
-		{Title: "Name", Width: nameWidth},
-	}
-
-	rows := make([]table.Row, len(rs))
-	for i, resource := range rs {
-		name := resource["name"]
-		nameStr := ""
-		if name == nil || name == "" {
-			nameStr = "- not set -"
-		} else {
-			nameStr = name.(string)
-		}
-
-		rows[i] = table.Row{
-			fmt.Sprintf("%d", i+1),
-			resource["id"].(string),
-			nameStr,
-		}
+	// The interactive table needs a terminal on stdin: without one bubbletea
+	// opens /dev/tty, which a pipe, a CI job or any other shell with no
+	// controlling terminal does not have, and the command dies with "could not
+	// open a new TTY". Render the rows once and return instead.
+	if !isInteractive() {
+		ui.PrintTable(columns, rows)
+		return nil
 	}
 
 	t := table.New(
@@ -180,4 +159,62 @@ func printTableWithDetails(rs []resources.ResourceData, columnWidths map[string]
 	}
 
 	return nil
+}
+
+// hasManaged reports whether this resource type carries adoption state. Keyed
+// on the data rather than the resource type, so no lister has to opt in.
+func hasManaged(rs []resources.ResourceData) bool {
+	for _, r := range rs {
+		if _, ok := r["managed"]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// tableData builds the table's columns and rows. Split out of
+// printTableWithDetails so the column and cell decisions can be tested without
+// a terminal to render into.
+func tableData(rs []resources.ResourceData, columnWidths map[string]int) ([]table.Column, []table.Row) {
+	width := func(key string, fallback int) int {
+		if w, ok := columnWidths[key]; ok {
+			return w
+		}
+		return fallback
+	}
+
+	columns := []table.Column{
+		{Title: "#", Width: 4},
+		{Title: "ID", Width: width("id", 27)},
+		{Title: "Name", Width: width("name", 30)},
+	}
+	// A resource type that carries "managed" gets the extra column; the others
+	// are untouched, so this stays one table printer for every lister.
+	managed := hasManaged(rs)
+	if managed {
+		columns = append(columns, table.Column{Title: "Managed as", Width: width("managed", 27)})
+	}
+
+	rows := make([]table.Row, len(rs))
+	for i, resource := range rs {
+		name := resource["name"]
+		nameStr := "- not set -"
+		if name != nil && name != "" {
+			nameStr = name.(string)
+		}
+
+		rows[i] = table.Row{
+			fmt.Sprintf("%d", i+1),
+			resource["id"].(string),
+			nameStr,
+		}
+		if managed {
+			cell, _ := resource["managed"].(string)
+			if cell == "" {
+				cell = "-"
+			}
+			rows[i] = append(rows[i], cell)
+		}
+	}
+	return columns, rows
 }

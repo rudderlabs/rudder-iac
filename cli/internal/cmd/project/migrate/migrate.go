@@ -38,8 +38,8 @@ func NewCmdMigrate() *cobra.Command {
 			$ rudder-cli migrate --location </path/to/dir or file> --confirm=false
 		`),
 		PreRunE: func(cmd *cobra.Command, args []string) error {
-			// Initialize dependencies
-			deps, err = app.NewDeps()
+			// Migration validates and rewrites only local files.
+			deps, err = app.NewOfflineDeps()
 			if err != nil {
 				return fmt.Errorf("initialising dependencies: %w", err)
 			}
@@ -62,7 +62,7 @@ func NewCmdMigrate() *cobra.Command {
 		},
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			defer func() {
-				telemetry.TrackCommand(telemetry.CommandName(cmd), err, migrateTelemetryExtras(location, confirm)...)
+				telemetry.TrackCommand(telemetry.CommandName(cmd), err, migrateTelemetryExtras(confirm)...)
 			}()
 
 			m := migrator.New(proj, deps.CompositeProvider())
@@ -78,9 +78,8 @@ func NewCmdMigrate() *cobra.Command {
 }
 
 // migrateTelemetryExtras returns TrackCommand key-values for migrate (fixed from/to spec versions for this path).
-func migrateTelemetryExtras(location string, confirm bool) []telemetry.KV {
+func migrateTelemetryExtras(confirm bool) []telemetry.KV {
 	return []telemetry.KV{
-		{K: "location", V: location},
 		{K: "confirm", V: confirm},
 		{K: "from_version", V: specs.SpecVersionV0_1},
 		{K: "to_version", V: specs.SpecVersionV1},

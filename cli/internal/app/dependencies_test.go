@@ -1,6 +1,8 @@
 package app
 
 import (
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -10,12 +12,14 @@ import (
 	"testing"
 
 	"github.com/rudderlabs/rudder-iac/api/client"
+	"github.com/rudderlabs/rudder-iac/cli/internal/auth"
 	"github.com/rudderlabs/rudder-iac/cli/internal/config"
 	"github.com/rudderlabs/rudder-iac/cli/internal/provider"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/common"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/retl/connection"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/retl/table"
+	"github.com/rudderlabs/rudder-iac/cli/internal/testutils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -59,89 +63,33 @@ func TestProviderOrderSatisfiesProviderEdges(t *testing.T) {
 }
 
 // The recording server stands in for the backend so the remote load is
-// observable without credentials. The flags travel through the environment
-// rather than viper.Set so InitConfig resolves them the way the CLI does, and
-// t.Setenv unwinds them afterwards. Only the environment unwinds: InitConfig
-// mutates process-global viper, so the package is left holding whatever the
-// last subtest resolved. Later tests that read config must re-init.
-func TestRETLConnectionSupportFlagMatrix(t *testing.T) {
-	cases := []struct {
-		name      string
-		umbrella  string
-		flag      string
-		supported bool
-	}{
-		{name: "flag off keeps connections out of the provider", umbrella: "true", flag: "false"},
-		{name: "flag on registers the connection kind", umbrella: "true", flag: "true", supported: true},
-		{name: "umbrella off ignores the flag", umbrella: "false", flag: "true"},
-	}
+// observable without credentials. Experimental mode is off: the table and
+// connection kinds must register without any flag. InitConfig mutates
+// process-global viper, so later tests that read config must re-init.
+func TestComposeProvidersRegistersRETLTableAndConnection(t *testing.T) {
+	t.Setenv("RUDDERSTACK_CLI_EXPERIMENTAL", "false")
+	config.InitConfig(filepath.Join(t.TempDir(), "config.json"))
 
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("RUDDERSTACK_CLI_EXPERIMENTAL", tc.umbrella)
-			t.Setenv("RUDDERSTACK_X_RETL_CONNECTION_SUPPORT", tc.flag)
-			config.InitConfig(filepath.Join(t.TempDir(), "config.json"))
+	var hitConnections atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/v2/retl-connections") {
+			hitConnections.Store(true)
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(server.Close)
 
-			var hitConnections atomic.Bool
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if strings.HasPrefix(r.URL.Path, "/v2/retl-connections") {
-					hitConnections.Store(true)
-				}
-				_, _ = w.Write([]byte(`{}`))
-			}))
-			t.Cleanup(server.Close)
+	c, err := client.New("test-token", client.WithBaseURL(server.URL))
+	require.NoError(t, err)
 
-			c, err := client.New("test-token", client.WithBaseURL(server.URL))
-			require.NoError(t, err)
+	_, providers, err := composeProviders(c)
+	require.NoError(t, err)
+	assert.Contains(t, providers.RETL.SupportedKinds(), connection.ResourceKind)
+	assert.Contains(t, providers.RETL.SupportedKinds(), table.ResourceKind)
 
-			_, providers, err := composeProviders(c)
-			require.NoError(t, err)
-			assert.Equal(t, tc.supported, slices.Contains(providers.RETL.SupportedKinds(), connection.ResourceKind))
-
-			_, err = providers.RETL.LoadResourcesFromRemote(t.Context())
-			require.NoError(t, err)
-			assert.Equal(t, tc.supported, hitConnections.Load())
-		})
-	}
-}
-
-// The composed RETL provider picks the flag up from the environment, and only
-// while experimental mode is on — the same umbrella every experimental flag
-// sits under.
-func TestComposeProvidersGatesRETLTableSupport(t *testing.T) {
-	cases := []struct {
-		name         string
-		experimental string
-		tableFlag    string
-		wantTable    bool
-	}{
-		{name: "experimental mode on", experimental: "true", tableFlag: "true", wantTable: true},
-		{name: "experimental mode off", experimental: "false", tableFlag: "true", wantTable: false},
-		// Experimental mode is on for an unrelated flag: the kind must still be
-		// absent, which is what distinguishes the per-flag check from a bare
-		// experimental-mode check.
-		{name: "experimental mode on, table flag unset", experimental: "true", tableFlag: "", wantTable: false},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("RUDDERSTACK_CLI_EXPERIMENTAL", tc.experimental)
-			t.Setenv("RUDDERSTACK_X_RETL_TABLE_SUPPORT", tc.tableFlag)
-			config.InitConfig(filepath.Join(t.TempDir(), "config.json"))
-
-			c, err := client.New("test-token")
-			require.NoError(t, err)
-
-			_, providers, err := composeProviders(c)
-			require.NoError(t, err)
-
-			if tc.wantTable {
-				assert.Contains(t, providers.RETL.SupportedKinds(), table.ResourceKind)
-				return
-			}
-			assert.NotContains(t, providers.RETL.SupportedKinds(), table.ResourceKind)
-		})
-	}
+	_, err = providers.RETL.LoadResourcesFromRemote(t.Context())
+	require.NoError(t, err)
+	assert.True(t, hitConnections.Load())
 }
 
 func TestNewDestinationRegistryFlagMatrix(t *testing.T) {
@@ -155,12 +103,12 @@ func TestNewDestinationRegistryFlagMatrix(t *testing.T) {
 		{
 			name:                   "unverifiedDestinations disabled registers verified destinations",
 			unverifiedDestinations: false,
-			wantTypes:              []string{"active_campaign", "am", "attentive_tag", "bq", "bqstream", "braze", "customerio", "facebook_conversions", "facebook_pixel", "ga4", "gcs", "googleads", "hs", "http", "iterable", "mp", "postgres", "posthog", "rs", "s3", "s3_datalake", "snowflake", "tiktok_ads", "webhook"},
+			wantTypes:              []string{"active_campaign", "adj", "adobe_analytics", "am", "attentive_tag", "bq", "bqstream", "braze", "confluent_cloud", "customerio", "facebook_conversions", "facebook_pixel", "firebase", "ga", "ga4", "gcs", "googleads", "googlepubsub", "googlesheets", "gtm", "hs", "http", "intercom", "iterable", "kafka", "kinesis", "linkedin_insight_tag", "marketo", "mp", "postgres", "posthog", "qualtrics", "redis", "rs", "s3", "s3_datalake", "salesforce", "sentry", "slack", "snowflake", "snowpipe_streaming", "statsig", "tiktok_ads", "vwo", "webhook", "zendesk"},
 		},
 		{
 			name:                   "unverifiedDestinations enabled registers verified and unverified destinations",
 			unverifiedDestinations: true,
-			wantTypes:              []string{"active_campaign", "adj", "adobe_analytics", "am", "attentive_tag", "bingads_offline_conversions", "bq", "bqstream", "braze", "confluent_cloud", "customerio", "customerio_audience", "facebook_conversions", "facebook_pixel", "firebase", "ga", "ga4", "gcs", "google_adwords_offline_conversions", "googleads", "googlepubsub", "googlesheets", "gtm", "hs", "http", "intercom", "iterable", "kafka", "kinesis", "linkedin_ads", "linkedin_insight_tag", "marketo", "mp", "postgres", "posthog", "qualtrics", "redis", "rs", "s3", "s3_datalake", "salesforce", "sentry", "slack", "snowflake", "snowpipe_streaming", "statsig", "tiktok_ads", "vwo", "webhook", "zendesk"},
+			wantTypes:              []string{"active_campaign", "adj", "adobe_analytics", "am", "attentive_tag", "bingads_offline_conversions", "bq", "bqstream", "braze", "confluent_cloud", "customerio", "customerio_audience", "facebook_conversions", "facebook_pixel", "fb_custom_audience", "firebase", "ga", "ga4", "gcs", "google_adwords_offline_conversions", "google_adwords_remarketing_lists", "googleads", "googlepubsub", "googlesheets", "gtm", "hs", "http", "intercom", "iterable", "iterable_audience", "kafka", "kinesis", "linkedin_ads", "linkedin_insight_tag", "marketo", "mp", "postgres", "posthog", "qualtrics", "redis", "rs", "s3", "s3_datalake", "salesforce", "sentry", "slack", "snowflake", "snowpipe_streaming", "statsig", "tiktok_ads", "vwo", "webhook", "zendesk"},
 		},
 	}
 
@@ -242,12 +190,91 @@ func modelsConnectionMode(def *definitions.RegisteredDefinition) bool {
 	return true
 }
 
+type workspaceHTTPClientFunc func(*http.Request) (*http.Response, error)
+
+func (f workspaceHTTPClientFunc) Do(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
+func TestNewDepsDiscoversEUWorkspaceBeforeProviderRequest(t *testing.T) {
+	t.Setenv("RUDDERSTACK_API_URL", "")
+	config.InitConfig(filepath.Join(t.TempDir(), "config.json"))
+
+	var workspaceRequests atomic.Int32
+	var providerRequests atomic.Int32
+	httpClient := workspaceHTTPClientFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/v2/workspace" {
+			workspaceRequests.Add(1)
+			assert.Equal(t, "api.rudderstack.com", r.URL.Host)
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"workspace":{"id":"ws-eu","region":"EU"}}`))}, nil
+		}
+		providerRequests.Add(1)
+		assert.Equal(t, "api.eu.rudderstack.com", r.URL.Host)
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+	})
+
+	d, err := newDeps("test-token", client.WithHTTPClient(httpClient))
+	require.NoError(t, err)
+	assert.EqualValues(t, 0, workspaceRequests.Load()) // Construction stays request-free.
+
+	// A call through the composed provider, not the client, so a provider built
+	// on a different client would route to the US host and fail here.
+	_, err = d.Providers().RETL.LoadResourcesFromRemote(t.Context())
+	require.NoError(t, err)
+	assert.Positive(t, providerRequests.Load())
+	assert.Equal(t, client.BASE_URL_EU, d.Client().URL(""))
+
+	workspace, err := d.Client().Workspaces.GetByAuthToken(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, &client.Workspace{ID: "ws-eu", Region: "EU"}, workspace)
+	assert.EqualValues(t, 1, workspaceRequests.Load())
+}
+
+func TestNewDepsKeepsExplicitAPIURL(t *testing.T) {
+	t.Setenv("RUDDERSTACK_API_URL", "")
+	config.InitConfig(filepath.Join(t.TempDir(), "config.json"))
+	const apiURL = "https://api.custom.test"
+	testutils.SetConfig(t, "apiURL", apiURL)
+
+	var requests atomic.Int32
+	httpClient := workspaceHTTPClientFunc(func(r *http.Request) (*http.Response, error) {
+		requests.Add(1)
+		assert.Equal(t, apiURL+"/v2/workspace", r.URL.String())
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"workspace":{"id":"ws-eu","region":"EU"}}`))}, nil
+	})
+
+	d, err := newDeps("test-token", client.WithHTTPClient(httpClient))
+	require.NoError(t, err)
+	assert.EqualValues(t, 0, requests.Load())
+
+	workspace, err := d.Client().Workspaces.GetByAuthToken(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "EU", workspace.Region)
+	assert.Equal(t, apiURL, d.Client().URL(""))
+}
+
+func TestNewOfflineDepsSendsNoRequest(t *testing.T) {
+	t.Setenv("RUDDERSTACK_API_URL", "")
+	config.InitConfig(filepath.Join(t.TempDir(), "config.json"))
+	var requests atomic.Int32
+	httpClient := workspaceHTTPClientFunc(func(r *http.Request) (*http.Response, error) {
+		requests.Add(1)
+		return nil, fmt.Errorf("unexpected request")
+	})
+
+	// Offline deps differ from online deps only by the placeholder token, so
+	// this seam covers the path NewOfflineDeps takes.
+	_, err := newDeps("offline", client.WithHTTPClient(httpClient))
+	require.NoError(t, err)
+	assert.EqualValues(t, 0, requests.Load())
+}
+
 func TestNewOfflineDepsNeedsNoToken(t *testing.T) {
 	t.Setenv("RUDDERSTACK_ACCESS_TOKEN", "")
 	config.InitConfig(filepath.Join(t.TempDir(), "config.json"))
 
 	_, err := NewDeps()
-	require.ErrorContains(t, err, "access token is required")
+	require.ErrorIs(t, err, auth.ErrNotAuthenticated, "cmderrors.ExitCode classifies on this")
 
 	_, err = NewOfflineDeps()
 	require.NoError(t, err)

@@ -2,7 +2,6 @@ package validate
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"github.com/MakeNowJust/heredoc/v2"
 	"github.com/spf13/cobra"
@@ -15,6 +14,7 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/logger"
 	"github.com/rudderlabs/rudder-iac/cli/internal/project"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/datagraph/validator"
+	"github.com/rudderlabs/rudder-iac/cli/internal/validation/renderer"
 )
 
 var validateLog = logger.New("datagraph", logger.Attr{
@@ -77,6 +77,12 @@ func NewCmdValidate() *cobra.Command {
 				return err
 			}
 
+			// Under --json stdout holds only the report, so the diagnostics
+			// the load renders, warnings included, go to stderr.
+			if jsonOutput {
+				projectOpts = append(projectOpts, project.WithRenderer(renderer.NewTextRenderer(cmd.ErrOrStderr())))
+			}
+
 			p = deps.NewProject(projectOpts...)
 
 			if err := p.Load(location); err != nil {
@@ -88,7 +94,6 @@ func NewCmdValidate() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			defer func() {
 				telemetry.TrackCommand(telemetry.CommandName(cmd), err, []telemetry.KV{
-					{K: "location", V: location},
 					{K: "all", V: all},
 					{K: "modified", V: modified},
 					{K: "json", V: jsonOutput},
@@ -104,6 +109,7 @@ func NewCmdValidate() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("fetching workspace information: %w", err)
 			}
+			telemetry.SetWorkspace(workspace)
 
 			var mode validator.Mode
 			if all {
@@ -125,6 +131,19 @@ func NewCmdValidate() *cobra.Command {
 				displayFunc = validator.NewTerminalDisplayer(w).Display
 			}
 
+			// Once the document is on stdout it names the failure, so stderr must not
+			// repeat it. A flag rather than a sentinel on the error, because Validate
+			// now hands back the resources' own errors: that is what gives an API or
+			// auth failure its own exit code instead of validation's 2, and it leaves
+			// nothing on the error to recognise. Failures raised before the report
+			// exists still print, which is all a --json caller gets for those.
+			displayed := false
+			display := displayFunc
+			displayFunc = func(report *validator.ValidationReport) {
+				displayed = true
+				display(report)
+			}
+
 			err = validator.Validate(ctx, p, deps.Providers().DataGraph, validator.Config{
 				Mode:        mode,
 				WorkspaceID: workspace.ID,
@@ -134,7 +153,7 @@ func NewCmdValidate() *cobra.Command {
 				Concurrency: config.GetConfig().Concurrency.DataGraph,
 			})
 			if err != nil {
-				if jsonOutput && errors.Is(err, validator.ErrValidationFailed) {
+				if jsonOutput && displayed {
 					return &cmderrors.SilentError{Err: err}
 				}
 				return err

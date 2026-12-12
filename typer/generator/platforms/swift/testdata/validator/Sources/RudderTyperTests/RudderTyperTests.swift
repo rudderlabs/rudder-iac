@@ -97,6 +97,37 @@ final class RudderTyperTests: XCTestCase {
         ))
     }
 
+    // MARK: - ruddertyper context
+
+    func testRudderTyperContext() {
+        let properties = TrackUserSignedUpProperties(
+            active: true,
+            profile: CustomTypeUserProfile(email: "context@example.com", firstName: "Nina")
+        )
+        typer.trackUserSignedUp(properties: properties)
+        RudderTyperAnalytics(analytics: analytics, trackingPlanId: "tp_debug", trackingPlanVersion: 2)
+            .trackUserSignedUp(properties: properties)
+        analytics.flush()
+
+        let expectedProperties: [String: Any] = [
+            "active": true,
+            "profile": ["email": "context@example.com", "first_name": "Nina"],
+        ]
+        validations.validateCount(2)
+        validations.validateNext(.track(name: "User Signed Up", properties: expectedProperties, ruddertyper: [
+            "platform": "swift",
+            "rudderCLIVersion": "1.0.0",
+            "trackingPlanId": "plan_12345",
+            "trackingPlanVersion": 13,
+        ]))
+        validations.validateNext(.track(name: "User Signed Up", properties: expectedProperties, ruddertyper: [
+            "platform": "swift",
+            "rudderCLIVersion": "1.0.0",
+            "trackingPlanId": "tp_debug",
+            "trackingPlanVersion": 2,
+        ]))
+    }
+
     // MARK: - track (comprehensive)
 
     func testTrackUserSignedUpComprehensive() {
