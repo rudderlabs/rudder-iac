@@ -103,6 +103,9 @@ func TestValidateVariantSemanticV1_MultipleVariants(t *testing.T) {
 		assert.Equal(t, []rules.ValidationResult{{
 			Reference: "/rules/0/variants/1/cases/0/properties/0/property",
 			Message:   "property '#property:method_alt' has the same name 'method' as '#property:method' in variant 0, rename or remove one of them",
+		}, {
+			Reference: "/rules/0/variants/1/cases/0/properties/0/property",
+			Message:   "property '#property:method_alt' has the same name 'method' as base property '#property:method', rename or remove one of them",
 		}}, results)
 	})
 

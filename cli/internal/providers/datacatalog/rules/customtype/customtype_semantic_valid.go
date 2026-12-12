@@ -52,6 +52,7 @@ func validateCustomTypeVariants(spec localcatalog.CustomTypeSpec, graph *resourc
 		}
 		results = append(results, variant.ValidateVariantSemanticV0(
 			ct.Variants, ownRefs, requiredRefs, fmt.Sprintf("/types/%d", i), graph,
+			variant.ClosedObject(ct.Config["additionalProperties"] == false),
 		)...)
 	}
 
@@ -77,6 +78,7 @@ func validateCustomTypeVariantsV1(spec localcatalog.CustomTypeSpecV1, graph *res
 			requiredRefs,
 			fmt.Sprintf("/types/%d", i),
 			graph,
+			variant.ClosedObject(ct.Config["additional_properties"] == false),
 		)...)
 	}
 

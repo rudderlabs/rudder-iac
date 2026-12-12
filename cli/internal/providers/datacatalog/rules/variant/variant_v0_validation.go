@@ -21,12 +21,14 @@ var validDiscriminatorTypes = []string{"string", "integer", "boolean"}
 //  3. Duplicate property refs — within each case and default property list.
 //  4. Discriminator required — the property must be marked required in the parent.
 //  5. Cross-variant checks when a parent has several variants.
+//  6. Base conflicts, case and default properties that clash with the base ones.
 func ValidateVariantSemanticV0(
 	variants localcatalog.Variants,
 	ownPropertyRefs []string,
 	requiredPropertyRefs []string,
 	basePath string,
 	graph *resources.Graph,
+	closed ...ClosedObject,
 ) []rules.ValidationResult {
 	var (
 		results []rules.ValidationResult
@@ -89,7 +91,8 @@ func ValidateVariantSemanticV0(
 		shapes = append(shapes, shape)
 	}
 
-	return append(results, validateCrossVariant(shapes, graph)...)
+	results = append(results, validateCrossVariant(shapes, graph)...)
+	return append(results, checkBaseConflicts(shapes, ownPropertyRefs, slices.Contains(closed, true), graph)...)
 }
 
 // validateDiscriminatorType looks up the discriminator property in the graph
