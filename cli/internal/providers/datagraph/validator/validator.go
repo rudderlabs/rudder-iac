@@ -88,11 +88,7 @@ func Validate(ctx context.Context, project Project, p ValidatorProvider, cfg Con
 
 	cfg.DisplayFunc(report)
 
-	if report.HasErrors() {
-		return ErrValidationFailed
-	}
-
-	return nil
+	return report.failure()
 }
 
 // progressReporter wraps ui.TaskReporter to implement ValidationReporter

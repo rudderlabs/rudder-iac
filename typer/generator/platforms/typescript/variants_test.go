@@ -349,3 +349,43 @@ func TestFormatVariantCaseName(t *testing.T) {
 		assert.Equal(t, tt.expected, formatVariantCaseName(tt.parent, tt.match))
 	}
 }
+
+func multiVariantFixture() (*plan.ObjectSchema, []plan.Variant) {
+	str := plan.Property{Name: "p", Types: []plan.PropertyType{plan.PrimitiveTypeString}}
+	base := &plan.ObjectSchema{Properties: map[string]plan.PropertySchema{
+		"device": {Property: str, Required: true},
+		"tier":   {Property: str, Required: true},
+	}}
+	variant := func(disc, match, own string) plan.Variant {
+		return plan.Variant{
+			Discriminator: disc,
+			Cases: []plan.VariantCase{{
+				Match:  []any{match},
+				Schema: plan.ObjectSchema{Properties: map[string]plan.PropertySchema{own: {Property: str, Required: true}}},
+			}},
+		}
+	}
+	return base, []plan.Variant{variant("device", "mobile", "os"), variant("tier", "pro", "seats")}
+}
+
+func TestProcessEventRules_VariantTypeNameDoesNotTakeAnotherEventsName(t *testing.T) {
+	base, variants := multiVariantFixture()
+	str := plan.Property{Name: "note", Types: []plan.PropertyType{plan.PrimitiveTypeString}}
+	p := &plan.TrackingPlan{Rules: []plan.EventRule{
+		{Event: plan.Event{EventType: plan.EventTypeTrack, Name: "checkout"}, Section: plan.IdentitySectionProperties, Schema: *base, Variants: variants},
+		{Event: plan.Event{EventType: plan.EventTypeTrack, Name: "checkout_device"}, Section: plan.IdentitySectionProperties, Schema: plan.ObjectSchema{
+			Properties: map[string]plan.PropertySchema{"note": {Property: str}},
+		}},
+	}}
+
+	ctx := &TSContext{}
+	require.NoError(t, processEventRules(p, ctx, newTestRegistry()))
+
+	interfaces := make([]string, 0, len(ctx.Interfaces))
+	for _, iface := range ctx.Interfaces {
+		interfaces = append(interfaces, iface.Name)
+	}
+	require.Len(t, ctx.VariantTypes, 1)
+	assert.Equal(t, "CheckoutDevice1", ctx.VariantTypes[0].PartAliases[0].Alias)
+	assert.Contains(t, interfaces, "CheckoutDevice")
+}

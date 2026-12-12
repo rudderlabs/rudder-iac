@@ -21,7 +21,7 @@
 - `cli/internal/config/config.go (createConfigFileIfNotExists, updateConfig)` writes config (including `auth.accessToken`) with world-readable defaults (`os.Create`, then `os.WriteFile(..., 0644)`), exposing secrets on multi-user hosts.
 - `api/client/client.go (New)` constructs `http.Client{}` without timeout; network hangs can block CLI/API operations indefinitely (availability risk and potential resource exhaustion).
 - `cli/internal/cmd/import/retl-source.go (writeSQLToFile)` builds output path using unsanitized `localID` via `fmt.Sprintf("%s/%s.sql", sqlLocation, localID)`, enabling path traversal-style writes if IDs contain separators.
-- `cli/internal/cmd/import/retl-source.go (NewCmdRetlSource)` telemetry captures raw `localID`, `remoteID`, `location`, and `sqlLocation`; this can leak workspace structure/resource identifiers to telemetry backends.
+- `cli/internal/cmd/import/retl-source.go (NewCmdRetlSource)` telemetry captures raw `localID` and `remoteID`; this can leak resource identifiers to telemetry backends. `location` and `sqlLocation` are no longer passed, and `eventProps` in `cli/internal/cmd/telemetry/utils.go` deletes both anyway, so a caller adding one back does not start sending paths.
 - `cli/internal/cmd/telemetry/utils.go (TrackCommand)` blindly copies arbitrary `extras` into telemetry properties, with no allowlist/redaction boundary for future sensitive fields.
 - `cli/internal/cmd/root.go (recovery)` prints full panic stack traces in debug mode; stack traces may contain sensitive config/path/token-adjacent context depending on upstream errors.
 
@@ -53,3 +53,15 @@
 - Destination definition defaults intentionally support scalar default tags only; `cli/internal/providers/destination/definitions/defaults.go` rejects slice defaults, and that refusal is asserted in `defaults_test.go`.
 - Slack is currently the only registered destination whose schema declares non-scalar top-level defaults, so its empty-array defaults need fixture/snapshot pinning until DEX-704 teaches the defaults/converter layer to preserve empty arrays.
 - `converter.ArrayWithStrings` can drop explicitly empty lists because of its non-empty-content guard, so fixing array defaults requires both defaults-engine support and empty-list preservation in converters rather than only adding `default:"[]"` tags.
+
+## DEX-1079 — Raw Decoder Text For Wrong-Typed Destination Envelope Fields
+<!-- ticket:DEX-1079 -->
+- `decodeDestinationSpec` (`cli/internal/providers/destination/rule_spec_syntax_valid.go`) returns mapstructure's error verbatim at reference `/spec`, so a wrong-typed envelope field such as `definition_version: "1"` reports a multi-line `decoding spec: decoding failed due to the following error(s): 'definition_version' expected type 'int64', got unconvertible type 'string'` pointing at the `spec:` line instead of a per-field message at `/spec/definition_version`. DEX-1079 reported it; that fix covered only `0`.
+
+## DEX-1081 — Destination Decode Error Follow-Ups
+<!-- ticket:DEX-1081 -->
+- Resolved: DEX-1079's "Raw Decoder Text For Wrong-Typed Destination Envelope Fields". Wrong-typed envelope and config values now report per field through `definitions.DecodeErrors`, e.g. `'definition_version' must be an integer` at `/spec/definition_version`.
+- mapstructure truncates a float into an int field without error, even with `WeaklyTypedInput: false`. So `definition_version: 1.5` validates as version 1, and a `*int` config field truncates the same way. rETL rejects fractions with the `rejectFractionalInts` decode hook in `cli/internal/providers/retl/rules/connection/connection_spec_valid.go`; `decodeDestinationSpec` and `definitions.decodeConfig` have no such hook.
+- `extractLineText` (`cli/internal/validation/pathindex/pathindex.go`) renders a scalar from `node.Value`, which drops YAML quotes. So `enabled: "true"` shows as `enabled: true` under `'enabled' must be a boolean`. A fix must render from `node.Style`, which is a bitmask: test it with `&`, not `==`.
+- An unsupported `connection_mode` source-type key with a non-string value (`foo: true`) reports both `'foo' must be a string` and `source type 'foo' is not supported …` at the same anchor. `sourceTypeKeyResults` runs in `specSyntaxValidRule.Validate`, outside the owner precedence in `RegisteredDefinition.ValidateConfig`.
+- `flattenDecodeErrors` is duplicated in `cli/internal/providers/retl/rules/connection/connection_spec_valid.go` and `cli/internal/providers/destination/definitions/validator.go`.

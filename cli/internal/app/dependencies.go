@@ -2,12 +2,15 @@ package app
 
 import (
 	"fmt"
+	"os"
+	"time"
 
 	"github.com/rudderlabs/rudder-iac/api/client"
 	"github.com/rudderlabs/rudder-iac/api/client/catalog"
 	dgClient "github.com/rudderlabs/rudder-iac/api/client/datagraph"
 	esClient "github.com/rudderlabs/rudder-iac/api/client/event-stream"
 	retlClient "github.com/rudderlabs/rudder-iac/api/client/retl"
+	"github.com/rudderlabs/rudder-iac/cli/internal/auth"
 	"github.com/rudderlabs/rudder-iac/cli/internal/config"
 	"github.com/rudderlabs/rudder-iac/cli/internal/project"
 	"github.com/rudderlabs/rudder-iac/cli/internal/project/importmanifest"
@@ -25,6 +28,7 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/ruledoc"
 	"github.com/rudderlabs/rudder-iac/cli/internal/syncer"
 	"github.com/rudderlabs/rudder-iac/cli/internal/syncer/reporters"
+	"github.com/rudderlabs/rudder-iac/cli/internal/telemetry"
 	"github.com/rudderlabs/rudder-iac/cli/internal/ui"
 	"github.com/rudderlabs/rudder-iac/cli/internal/validation/docs"
 	"github.com/rudderlabs/rudder-iac/cli/internal/validation/rules"
@@ -87,9 +91,8 @@ func Initialise(version string) {
 }
 
 func validateDependencies() error {
-	cfg := config.GetConfig()
-	if cfg.Auth.AccessToken == "" {
-		return fmt.Errorf("access token is required, please run `rudder-cli auth login`, or set the access token via the RUDDERSTACK_ACCESS_TOKEN environment variable")
+	if auth.AccessToken() == "" {
+		return auth.ErrNotAuthenticated
 	}
 
 	return nil
@@ -100,7 +103,12 @@ func NewDeps() (Deps, error) {
 		return nil, err
 	}
 
-	return newDeps(config.GetConfig().Auth.AccessToken)
+	if warning := auth.ExpiryWarning(config.GetConfig(), time.Now(), os.Getenv(config.AccessTokenEnvVar) != ""); warning != "" {
+		// stderr, so a command that prints JSON keeps its output clean.
+		fmt.Fprintln(os.Stderr, ui.Warning(warning))
+	}
+
+	return newDeps(auth.AccessToken())
 }
 
 // NewOfflineDeps builds the same providers as NewDeps (so it observes the same
@@ -114,9 +122,10 @@ func NewOfflineDeps() (Deps, error) {
 }
 
 // newDeps is the single construction path for NewDeps and NewOfflineDeps, so a
-// client option or provider added here reaches both.
-func newDeps(token string) (Deps, error) {
-	c, err := setupClient(token, v)
+// client option or provider added here reaches both. Region discovery runs on
+// the first API request, so offline deps, which send none, never contact the API.
+func newDeps(token string, clientOptions ...client.Option) (Deps, error) {
+	c, err := setupClient(token, v, clientOptions...)
 	if err != nil {
 		return nil, fmt.Errorf("setup client: %w", err)
 	}
@@ -171,13 +180,13 @@ func composeProviders(c *client.Client) (provider.Provider, *Providers, error) {
 	return cp, rawProviders, nil
 }
 
-func setupClient(token, version string) (*client.Client, error) {
+func setupClient(token, version string, options ...client.Option) (*client.Client, error) {
 	cfg := config.GetConfig()
-	return client.New(
-		token,
+	return client.New(token, append([]client.Option{
 		client.WithBaseURL(cfg.APIURL),
-		client.WithUserAgent("rudder-cli/"+version),
-	)
+		client.WithUserAgent(telemetry.UserAgent(version)),
+		client.WithRegionDiscovery(),
+	}, options...)...)
 }
 
 // providerOrder is the order the composite aggregates import --merge matchers
@@ -228,7 +237,7 @@ func setupProviders(c *client.Client) (*Providers, map[string]provider.Provider,
 	}
 
 	dcp := datacatalog.New(catalogClient)
-	retlp := retl.New(retlClient.NewRudderRETLStore(c), retlOptions(cfg, destRegistry)...)
+	retlp := retl.New(retlClient.NewRudderRETLStore(c), retlOptions(destRegistry)...)
 
 	esp := esProvider.New(esClient.NewRudderEventStreamStore(c), esProvider.WithDestinationRegistry(destRegistry))
 	trp := transformations.NewProvider(c)
@@ -261,18 +270,12 @@ func setupProviders(c *client.Client) (*Providers, map[string]provider.Provider,
 	return providers, providerMap, nil
 }
 
-// retlOptions returns the RETL provider options gated by experimental flags.
-// cfg comes from config.GetConfig, which clears every flag unless experimental
-// mode is on.
-func retlOptions(cfg config.Config, destRegistry *definitions.Registry) []retl.Option {
-	var opts []retl.Option
-	if cfg.ExperimentalFlags.RetlConnectionSupport {
-		opts = append(opts, retl.WithConnectionSupport(destRegistry))
+// retlOptions returns the RETL provider options for the kinds beyond SQL models.
+func retlOptions(destRegistry *definitions.Registry) []retl.Option {
+	return []retl.Option{
+		retl.WithConnectionSupport(destRegistry),
+		retl.WithTableSupport(),
 	}
-	if cfg.ExperimentalFlags.RETLTableSupport {
-		opts = append(opts, retl.WithTableSupport())
-	}
-	return opts
 }
 
 // newDestinationRegistry builds the destination definition registry from the

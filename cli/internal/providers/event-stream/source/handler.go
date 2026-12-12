@@ -507,6 +507,7 @@ func (h *Handler) List(ctx context.Context, _ lister.Filters) ([]resources.Resou
 			NameKey:             source.Name,
 			SourceDefinitionKey: source.Type,
 			EnabledKey:          source.Enabled,
+			WriteKeyKey:         source.WriteKey,
 		}
 		if source.ExternalID != "" {
 			resourceData[ExternalIDKey] = source.ExternalID

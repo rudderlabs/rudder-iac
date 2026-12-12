@@ -27,22 +27,15 @@ type ExperimentalConfig struct {
 	// UnverifiedDestinations enables registration of destination definitions
 	// that still need the unverified gate.
 	UnverifiedDestinations bool `mapstructure:"unverifiedDestinations"`
-	// RetlConnectionSupport enables the rETL connection kind in the rETL
-	// provider: its spec kind, resource type, lifecycle and import matcher.
-	//
-	// Turning it on also puts retl-connections@rudder/v1 in scope for rule-doc
-	// generation, where no authored fragment covers it yet, so `make
-	// gen-rule-docs` and TestGenerateRuleCatalog_CompleteAndDriftFree fail until
-	// DEX-829 lands the fragments. CLI validation is unaffected either way.
-	RetlConnectionSupport bool `mapstructure:"retlConnectionSupport"`
-
-	// RETLTableSupport registers the retl-source-table spec kind with the RETL
-	// provider.
-	RETLTableSupport bool `mapstructure:"retlTableSupport"`
-
 	// SourcesListen shows and enables the `sources` command group: a local listener that
 	// captures the events an app sends, and the commands that read them.
 	SourcesListen bool `mapstructure:"sourcesListen"`
+	// OAuthAccounts enables `workspace accounts create` and
+	// `workspace accounts reauthorize`, which authorize an OAuth integration
+	// account in a browser, against the handoff API that
+	// docs/oauth-account-handoff.md specifies. The consent page is behind a
+	// webapp flag that no CLI setting turns on, so they stay opt-in.
+	OAuthAccounts bool `mapstructure:"oauthAccounts"`
 }
 
 // getAvailableExperimentalFlags returns information about all available experimental flags

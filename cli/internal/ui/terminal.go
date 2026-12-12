@@ -15,6 +15,15 @@ func IsTerminal() bool {
 	return term.IsTerminal(int(os.Stdout.Fd()))
 }
 
+// IsInteractive reports whether both stdin and stdout are terminals, which is
+// what a bubbletea program needs. Stdin matters on its own: when stdin is not a
+// terminal bubbletea opens /dev/tty for input (tea.go:591-613 in v1.3.10), so a
+// process with no controlling terminal fails with "could not open a new TTY"
+// even when stdout is a pty.
+func IsInteractive() bool {
+	return term.IsTerminal(int(os.Stdin.Fd())) && IsTerminal()
+}
+
 // GetTerminalWidth returns the current width of the terminal.
 func GetTerminalWidth() int {
 	width, _, err := term.GetSize(int(os.Stdout.Fd()))

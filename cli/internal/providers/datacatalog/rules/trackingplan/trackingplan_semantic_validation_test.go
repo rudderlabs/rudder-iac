@@ -226,7 +226,7 @@ func TestTrackingPlanSemanticValid_VariantDiscriminator(t *testing.T) {
 					Event:   &localcatalog.TPRuleEvent{Ref: "#event:signup"},
 					Properties: []*localcatalog.TPRuleProperty{
 						{Ref: "#property:email"},
-						{Ref: "#property:signup_method"},
+						{Ref: "#property:signup_method", Required: true},
 					},
 					Variants: localcatalog.Variants{
 						{
@@ -248,6 +248,48 @@ func TestTrackingPlanSemanticValid_VariantDiscriminator(t *testing.T) {
 		assert.Empty(t, results, "string discriminator in own properties — no errors")
 	})
 
+	t.Run("optional discriminator — error", func(t *testing.T) {
+		t.Parallel()
+
+		graph := resources.NewGraph()
+		graph.AddResource(resources.NewResource("signup", "event", resources.ResourceData{}, nil))
+		graph.AddResource(propertyResourceWithType("email", "Email", "string"))
+		graph.AddResource(propertyResourceWithType("signup_method", "Signup Method", "string"))
+
+		spec := localcatalog.TrackingPlan{
+			LocalID: "test_tp",
+			Name:    "Test TP",
+			Rules: []*localcatalog.TPRule{
+				{
+					LocalID: "rule1",
+					Event:   &localcatalog.TPRuleEvent{Ref: "#event:signup"},
+					Properties: []*localcatalog.TPRuleProperty{
+						{Ref: "#property:email"},
+						{Ref: "#property:signup_method"},
+					},
+					Variants: localcatalog.Variants{
+						{
+							Type:          "discriminator",
+							Discriminator: "#property:signup_method",
+							Cases: []localcatalog.VariantCase{
+								{
+									DisplayName: "Email",
+									Properties:  []localcatalog.PropertyReference{{Ref: "#property:email"}},
+								},
+							},
+						},
+					},
+				},
+			},
+		}
+
+		results := validateTrackingPlanSemantic(localcatalog.KindTrackingPlans, specs.SpecVersionV0_1, nil, spec, graph)
+		assert.Equal(t, []rules.ValidationResult{{
+			Reference: "/rules/0/variants/0/discriminator",
+			Message:   "discriminator property must be marked required: true in the parent's properties",
+		}}, results)
+	})
+
 	t.Run("valid discriminator type — integer", func(t *testing.T) {
 		t.Parallel()
 
@@ -265,7 +307,7 @@ func TestTrackingPlanSemanticValid_VariantDiscriminator(t *testing.T) {
 					Event:   &localcatalog.TPRuleEvent{Ref: "#event:signup"},
 					Properties: []*localcatalog.TPRuleProperty{
 						{Ref: "#property:email"},
-						{Ref: "#property:level"},
+						{Ref: "#property:level", Required: true},
 					},
 					Variants: localcatalog.Variants{
 						{
@@ -304,7 +346,7 @@ func TestTrackingPlanSemanticValid_VariantDiscriminator(t *testing.T) {
 					Event:   &localcatalog.TPRuleEvent{Ref: "#event:signup"},
 					Properties: []*localcatalog.TPRuleProperty{
 						{Ref: "#property:email"},
-						{Ref: "#property:address"},
+						{Ref: "#property:address", Required: true},
 					},
 					Variants: localcatalog.Variants{
 						{
@@ -349,7 +391,7 @@ func TestTrackingPlanSemanticValid_VariantDiscriminator(t *testing.T) {
 					Event:   &localcatalog.TPRuleEvent{Ref: "#event:signup"},
 					Properties: []*localcatalog.TPRuleProperty{
 						{Ref: "#property:email"},
-						{Ref: "#property:payment_method"},
+						{Ref: "#property:payment_method", Required: true},
 					},
 					Variants: localcatalog.Variants{
 						{
@@ -933,7 +975,7 @@ func TestTrackingPlanSemanticValid_V1VariantDiscriminator(t *testing.T) {
 					Event:   "#event:signup",
 					Properties: []*localcatalog.TPRulePropertyV1{
 						{Property: "#property:email"},
-						{Property: "#property:signup_method"},
+						{Property: "#property:signup_method", Required: true},
 					},
 					Variants: localcatalog.VariantsV1{
 						{
@@ -956,6 +998,50 @@ func TestTrackingPlanSemanticValid_V1VariantDiscriminator(t *testing.T) {
 		assert.Empty(t, results, "string discriminator in own properties — no errors")
 	})
 
+	t.Run("optional discriminator — error", func(t *testing.T) {
+		t.Parallel()
+
+		graph := resources.NewGraph()
+		graph.AddResource(resources.NewResource("signup", "event", resources.ResourceData{}, nil))
+		graph.AddResource(propertyResourceWithType("email", "Email", "string"))
+		graph.AddResource(propertyResourceWithType("signup_method", "Signup Method", "string"))
+
+		spec := localcatalog.TrackingPlanV1{
+			LocalID: "tp_v1",
+			Name:    "Test TP V1",
+			Rules: []*localcatalog.TPRuleV1{
+				{
+					Type:    "event_rule",
+					LocalID: "rule1",
+					Event:   "#event:signup",
+					Properties: []*localcatalog.TPRulePropertyV1{
+						{Property: "#property:email"},
+						{Property: "#property:signup_method"},
+					},
+					Variants: localcatalog.VariantsV1{
+						{
+							Type:          "discriminator",
+							Discriminator: "#property:signup_method",
+							Cases: []localcatalog.VariantCaseV1{
+								{
+									DisplayName: "Email",
+									Match:       []any{"email"},
+									Properties:  []localcatalog.PropertyReferenceV1{{Property: "#property:email"}},
+								},
+							},
+						},
+					},
+				},
+			},
+		}
+
+		results := validateTrackingPlanSemanticV1(localcatalog.KindTrackingPlansV1, specs.SpecVersionV1, nil, spec, graph)
+		assert.Equal(t, []rules.ValidationResult{{
+			Reference: "/rules/0/variants/0/discriminator",
+			Message:   "discriminator property must be marked required: true in the parent's properties",
+		}}, results)
+	})
+
 	t.Run("invalid discriminator type — object", func(t *testing.T) {
 		t.Parallel()
 
@@ -974,7 +1060,7 @@ func TestTrackingPlanSemanticValid_V1VariantDiscriminator(t *testing.T) {
 					Event:   "#event:signup",
 					Properties: []*localcatalog.TPRulePropertyV1{
 						{Property: "#property:email"},
-						{Property: "#property:address"},
+						{Property: "#property:address", Required: true},
 					},
 					Variants: localcatalog.VariantsV1{
 						{
@@ -1094,7 +1180,7 @@ func TestTrackingPlanSemanticValid_V1VariantDiscriminator(t *testing.T) {
 					Event:   "#event:signup",
 					Properties: []*localcatalog.TPRulePropertyV1{
 						{Property: "#property:email"},
-						{Property: "#property:payment_method"},
+						{Property: "#property:payment_method", Required: true},
 					},
 					Variants: localcatalog.VariantsV1{
 						{
@@ -1547,7 +1633,7 @@ func TestTrackingPlanSemanticValid_VariantDuplicatePropertiesV0(t *testing.T) {
 					Event:   &localcatalog.TPRuleEvent{Ref: "#event:signup"},
 					Properties: []*localcatalog.TPRuleProperty{
 						{Ref: "#property:email"},
-						{Ref: "#property:method"},
+						{Ref: "#property:method", Required: true},
 					},
 					Variants: localcatalog.Variants{
 						{
@@ -1777,7 +1863,7 @@ func TestTrackingPlanSemanticValid_VariantDuplicatePropertiesV1(t *testing.T) {
 					Event:   "#event:signup",
 					Properties: []*localcatalog.TPRulePropertyV1{
 						{Property: "#property:email"},
-						{Property: "#property:method"},
+						{Property: "#property:method", Required: true},
 					},
 					Variants: localcatalog.VariantsV1{
 						{
