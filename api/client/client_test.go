@@ -18,6 +18,52 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type httpClientFunc func(*http.Request) (*http.Response, error)
+
+func (f httpClientFunc) Do(r *http.Request) (*http.Response, error) { return f(r) }
+
+type bodyThatBreaksOff struct{}
+
+func (bodyThatBreaksOff) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
+func (bodyThatBreaksOff) Close() error             { return nil }
+
+// A response the API began and did not finish has no status to classify on, so
+// the read failure carries a mark instead. Returned bare, it reported as an
+// unclassified failure and the caller could not tell it from a bug of its own.
+func TestClientDoMarksAResponseThatBrokeOffMidRead(t *testing.T) {
+	c, err := client.New("some-access-token",
+		client.WithBaseURL("https://example.com"),
+		client.WithHTTPClient(httpClientFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Body: bodyThatBreaksOff{}}, nil
+		})))
+	require.NoError(t, err)
+
+	_, err = c.Do(t.Context(), http.MethodGet, "path", nil)
+
+	require.ErrorIs(t, err, client.ErrIncompleteResponse, "cmderrors.ExitCode classifies on this")
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF, "the cause still reaches the user")
+}
+
+// On an error status the status is the more specific signal, and the one a
+// complete body would have been classified on. Marked as a plain incomplete
+// response, a 401 whose body broke off exited as an unreachable API instead of
+// as the auth failure it is.
+func TestClientDoKeepsTheStatusWhenTheErrorBodyBreaksOffMidRead(t *testing.T) {
+	c, err := client.New("some-access-token",
+		client.WithBaseURL("https://example.com"),
+		client.WithHTTPClient(httpClientFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusUnauthorized, Body: bodyThatBreaksOff{}}, nil
+		})))
+	require.NoError(t, err)
+
+	_, err = c.Do(t.Context(), http.MethodGet, "path", nil)
+
+	assert.Equal(t, &client.APIError{
+		HTTPStatusCode: http.StatusUnauthorized,
+		Message:        "could not read error response from API: unexpected EOF",
+	}, err)
+}
+
 func TestClientEmptyAccessToken(t *testing.T) {
 	_, err := client.New("")
 	assert.Equal(t, client.ErrEmptyAccessToken, err, "error should be ErrEmptyAccessToken")
@@ -291,6 +337,26 @@ func TestClientDoRateLimitWaitHonoursContext(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Nil(t, data)
 	assert.Less(t, time.Since(start), time.Second)
+}
+
+// See do(): an unparseable body must not cost us the status.
+func TestClientDoKeepsTheStatusWhenTheErrorBodyDoesNotParse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte("<html><body>401 Unauthorized</body></html>"))
+	}))
+	defer server.Close()
+
+	c, err := client.New("some-access-token", client.WithBaseURL(server.URL))
+	require.NoError(t, err)
+
+	data, err := c.Do(context.Background(), http.MethodGet, "path", nil)
+	assert.Nil(t, data)
+
+	assert.Equal(t, &client.APIError{
+		HTTPStatusCode: http.StatusUnauthorized,
+		Message:        "could not parse error response from API: invalid character '<' looking for beginning of value",
+	}, err)
 }
 
 func TestClientDoReturnsRateLimitErrorWhenWaitOutlastsDeadline(t *testing.T) {

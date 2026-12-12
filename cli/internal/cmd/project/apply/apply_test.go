@@ -253,6 +253,12 @@ func TestApplyJSONSilencesALoadFailureTheDocumentHolds(t *testing.T) {
 	var silent *cmderrors.SilentError
 	require.ErrorAs(t, err, &silent, "the document holds the failure, so stderr must not repeat it")
 
+	// The same error carries both marks, checked here on the path a user takes:
+	// project.ErrReported silences it, above; project.ErrValidationFailed is what
+	// turns it into exit code 2. Collapse the two in project.go to one and one of
+	// these assertions fails.
+	assert.Equal(t, cmderrors.ExitValidation, cmderrors.ExitCode(err))
+
 	var doc struct {
 		Diagnostics []struct {
 			RuleID   string `json:"ruleId"`

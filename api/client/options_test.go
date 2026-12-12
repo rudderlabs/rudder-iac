@@ -19,7 +19,25 @@ func TestClientOptionBaseURL(t *testing.T) {
 
 func TestClientOptionBaseURLEmpty(t *testing.T) {
 	_, err := client.New("some-access-token", client.WithBaseURL(""))
-	assert.Error(t, err, client.ErrInvalidBaseURL)
+	assert.ErrorIs(t, err, client.ErrInvalidBaseURL)
+}
+
+// Rejected at construction, a typo reports as the configuration mistake it is.
+// Left to the request, every one of these came back as a transport failure, which
+// tells the caller the API is unreachable when nothing was ever sent.
+func TestClientOptionBaseURLNeedsASchemeAndAHost(t *testing.T) {
+	for _, baseURL := range []string{
+		"localhost:8080",
+		"api.rudderstack.com",
+		"http://bad host",
+		"ftp://api.rudderstack.com",
+		"https://",
+	} {
+		t.Run(baseURL, func(t *testing.T) {
+			_, err := client.New("some-access-token", client.WithBaseURL(baseURL))
+			assert.ErrorIs(t, err, client.ErrInvalidBaseURL)
+		})
+	}
 }
 
 func TestClientOptionHTTPClient(t *testing.T) {

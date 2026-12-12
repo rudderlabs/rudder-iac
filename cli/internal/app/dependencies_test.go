@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/rudderlabs/rudder-iac/api/client"
+	"github.com/rudderlabs/rudder-iac/cli/internal/auth"
 	"github.com/rudderlabs/rudder-iac/cli/internal/config"
 	"github.com/rudderlabs/rudder-iac/cli/internal/provider"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions"
@@ -273,7 +274,7 @@ func TestNewOfflineDepsNeedsNoToken(t *testing.T) {
 	config.InitConfig(filepath.Join(t.TempDir(), "config.json"))
 
 	_, err := NewDeps()
-	require.ErrorContains(t, err, "access token is required")
+	require.ErrorIs(t, err, auth.ErrNotAuthenticated, "cmderrors.ExitCode classifies on this")
 
 	_, err = NewOfflineDeps()
 	require.NoError(t, err)
