@@ -19,7 +19,7 @@ type tokenSources struct {
 // ErrNotAuthenticated is the pre-flight failure where no access token is
 // configured. It never reaches the API, so it never yields an *client.APIError
 // for a caller to classify, and the remediation is the whole message.
-var ErrNotAuthenticated = errors.New("access token is required, please run `rudder-cli auth login`, or set the access token via the RUDDERSTACK_ACCESS_TOKEN environment variable")
+var ErrNotAuthenticated = errors.New("access token is required, please run `rudder-cli auth login`, pipe a token into `rudder-cli auth login --with-token`, or set the RUDDERSTACK_ACCESS_TOKEN environment variable")
 
 // AccessToken returns the token for API calls, or "" when there is none.
 func AccessToken() string {
