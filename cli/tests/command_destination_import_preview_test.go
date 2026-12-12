@@ -63,9 +63,10 @@ func TestImportPreviewShowsWhatTheAdoptChanges(t *testing.T) {
 	seeded, err := apiClient.Destinations.Create(ctx, &client.Destination{
 		Name: seededName,
 		Type: "HTTP",
-		// The CLI registers HTTP at major 1 only. Without a version the API creates
-		// on the highest major the workspace may use, which is the v2 schema once
-		// the HTTP v2 gate is on, and that schema rejects this v1 config.
+		// This config is v1-shaped and the assertion below is about v1's
+		// bearer_token secret slot, so the major is pinned rather than left to the
+		// API, which creates on the highest major the workspace may use. That is
+		// now v2, whose schema has no bearerToken and rejects this config.
 		Version: 1,
 		Config: []byte(`{
 			"apiUrl": "https://e2e-import-preview.example.com/hook",

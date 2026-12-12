@@ -21,8 +21,12 @@ func TestNewRegistryRegistersTheTable(t *testing.T) {
 		}
 		assert.Equal(t, entry.Verified, IsVerified(def.Type, def.Version), def.Type)
 	}
+	// A type with several registered versions, such as http at 1 and 2, has one
+	// entry per version here but appears once in SupportedTypes.
 	slices.Sort(verified)
+	verified = slices.Compact(verified)
 	slices.Sort(all)
+	all = slices.Compact(all)
 
 	off, err := NewRegistry(false)
 	require.NoError(t, err)

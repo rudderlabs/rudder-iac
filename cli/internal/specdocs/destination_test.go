@@ -34,6 +34,82 @@ func newDestinations(t *testing.T) (*specdocs.Destinations, *definitions.Registr
 
 func ptr[T any](v T) *T { return &v }
 
+// The docs command builds its registry with the unverified definitions, so a
+// type with an unverified version registers a version that validate and apply
+// reject by default. Naming no version has to document the latest verified one,
+// or the docs would hand an agent a spec a default CLI refuses. HTTP is the
+// first type with two versions; the rule holds for whichever type does next.
+func TestDescribeWithoutVersionDocumentsTheLatestVerifiedVersion(t *testing.T) {
+	t.Parallel()
+
+	docs, registry := newDestinations(t)
+
+	for _, destType := range registry.SupportedTypes() {
+		versions, err := registry.Versions(destType)
+		require.NoError(t, err)
+
+		verified := make([]int64, 0, len(versions))
+		for _, version := range versions {
+			if builtin.IsVerified(destType, version) {
+				verified = append(verified, version)
+			}
+		}
+		if len(verified) == 0 {
+			continue
+		}
+		want := verified[len(verified)-1]
+
+		doc := describe(t, docs, specdocs.DescribeOptions{Type: destType})
+		assert.Equal(t, want, doc.DefinitionVersion, destType)
+		assert.True(t, doc.Verified, destType)
+		assert.Empty(t, doc.Enable, destType)
+	}
+}
+
+// The listing reports one row per type, so it has to describe the same version
+// Describe does, not the highest registered one.
+func TestListReportsTheDefaultVersionOfEachType(t *testing.T) {
+	t.Parallel()
+
+	docs, registry := newDestinations(t)
+
+	list, err := docs.List(specdocs.ListOptions{})
+	require.NoError(t, err)
+	require.NotEmpty(t, list.Destinations)
+
+	for _, summary := range list.Destinations {
+		doc := describe(t, docs, specdocs.DescribeOptions{Type: summary.Type})
+		assert.Equal(t, doc.Verified, summary.Verified, summary.Type)
+
+		versions, err := registry.Versions(summary.Type)
+		require.NoError(t, err)
+		assert.Equal(t, versions, summary.DefinitionVersions, summary.Type)
+	}
+}
+
+// HTTP is the case the rules above were written for: v1 is verified, v2 is not,
+// and v2 is the higher number.
+func TestHTTPDocumentsVersionOneByDefault(t *testing.T) {
+	t.Parallel()
+
+	docs, registry := newDestinations(t)
+
+	versions, err := registry.Versions("http")
+	require.NoError(t, err)
+	require.Equal(t, []int64{1, 2}, versions)
+
+	doc := describe(t, docs, specdocs.DescribeOptions{Type: "http", Source: ptr("javascript"), ID: ptr("orders-hook")})
+	assert.Equal(t, int64(1), doc.DefinitionVersion)
+	assert.True(t, doc.Verified)
+	assert.Contains(t, doc.SpecTemplate, "definition_version: 1")
+
+	// Asking for v2 by name still reaches it, with the experimental hint.
+	v2 := describe(t, docs, specdocs.DescribeOptions{Type: "http", Version: ptr(int64(2))})
+	assert.Equal(t, int64(2), v2.DefinitionVersion)
+	assert.False(t, v2.Verified)
+	assert.NotEmpty(t, v2.Enable)
+}
+
 func describe(t *testing.T, docs *specdocs.Destinations, opts specdocs.DescribeOptions) specdocs.DestinationDoc {
 	t.Helper()
 
@@ -377,6 +453,9 @@ var fakeStrings = []string{
 	"UA-123456-1",
 	"AW-123456789",
 	"-----BEGIN PRIVATE KEY-----\nfake\n-----END PRIVATE KEY-----",
+	// A small batch size: the numeric strings above all exceed the bounds the
+	// batch-size patterns allow, so they leave such a key with no candidate.
+	"50",
 }
 
 // value is a value the field's own rules accept: the first enum value,

@@ -127,6 +127,7 @@ var entries = []entry{
 	{NewDefinition: fbcustomaudience.NewDefinition},
 	{NewDefinition: googleadwordsremarketinglists.NewDefinition},
 	{NewDefinition: iterableaudience.NewDefinition},
+	{NewDefinition: httpdest.NewDefinitionV2},
 }
 
 // NewRegistry registers the verified definitions and, with includeUnverified,

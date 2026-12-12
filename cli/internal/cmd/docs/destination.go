@@ -128,7 +128,7 @@ func newCmdDestination() *cobra.Command {
 
 	cmd.Flags().StringVar(&source, "source", "", "Event stream source spec type to narrow the output to, such as javascript")
 	cmd.Flags().StringVar(&id, "id", "", "Destination spec ID to name secret variables after")
-	cmd.Flags().Int64Var(&version, "definition-version", 0, "Definition version to describe (default: the latest)")
+	cmd.Flags().Int64Var(&version, "definition-version", 0, "Definition version to describe (default: the latest verified version)")
 	return cmd
 }
 
