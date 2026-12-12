@@ -92,7 +92,7 @@ func Initialise(version string) {
 
 func validateDependencies() error {
 	if auth.AccessToken() == "" {
-		return fmt.Errorf("access token is required, please run `rudder-cli auth login`, or set the access token via the RUDDERSTACK_ACCESS_TOKEN environment variable")
+		return auth.ErrNotAuthenticated
 	}
 
 	return nil

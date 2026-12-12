@@ -1,6 +1,7 @@
 package validator
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
@@ -74,6 +75,31 @@ func (vr *ValidationReport) HasErrors() bool {
 		}
 	}
 	return false
+}
+
+// failure turns a finished report into the error the caller classifies on.
+//
+// A validate call that never reached a verdict lands in ResourceValidation.Err,
+// so a report holding one is not a statement about the specs: returning
+// ErrValidationFailed for it would exit 2 and send the caller editing specs that
+// are fine, when the API was down or the token was refused. Those errors go back
+// as themselves, and the exit code comes from the *client.APIError inside.
+func (vr *ValidationReport) failure() error {
+	var errs []error
+	for _, r := range vr.Resources {
+		if r.Err != nil {
+			errs = append(errs, r.Err)
+		}
+	}
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+
+	if vr.HasErrors() {
+		return ErrValidationFailed
+	}
+
+	return nil
 }
 
 // ResourcesByType returns resources filtered by type, sorted by URN

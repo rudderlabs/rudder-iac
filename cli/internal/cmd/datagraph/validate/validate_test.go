@@ -9,7 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/cmderrors"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/telemetry/telemetrytest"
+	"github.com/rudderlabs/rudder-iac/cli/internal/providers/datagraph/validator"
 	"github.com/rudderlabs/rudder-iac/cli/internal/testutils"
 )
 
@@ -203,6 +205,54 @@ func TestValidateKeepsLoadDiagnosticsOffJSONOutput(t *testing.T) {
 		assert.Empty(t, stderr)
 		assert.NotContains(t, stdout, "fake-literal-amplitude-key")
 	})
+}
+
+const dataGraphSpec = `
+version: rudder/v1
+kind: data-graph
+metadata:
+  name: my-data-graph
+spec:
+  id: my-data-graph
+  account_id: wh-account-123
+  models:
+    - id: user
+      display_name: User
+      type: entity
+      table: db.schema.users
+      primary_id: user_id
+`
+
+// A validate call the API refused is not a verdict on the specs. Returning the
+// validation sentinel for it exited 2, which tells an agent to go and edit specs
+// that are fine; the resource's own error goes back instead, so the API's status
+// picks the code. Under --json the document already names the failure, so the
+// error is silenced whichever code it carries.
+func TestValidateReportsAFailedCallAsUpstreamRatherThanAsBadSpecs(t *testing.T) {
+	testutils.UseFakeAPI(t)
+	telemetrytest.Record(t)
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "data-graph.yaml"), []byte(dataGraphSpec), 0o600))
+
+	var (
+		errOut bytes.Buffer
+		err    error
+	)
+	stdout := testutils.CaptureStdout(t, func() {
+		cmd := NewCmdValidate()
+		cmd.SetArgs([]string{"--all", "--json", "--location", dir})
+		cmd.SetErr(&errOut)
+		err = cmd.Execute()
+	})
+
+	require.Error(t, err)
+	assert.Equal(t, cmderrors.ExitUpstream, cmderrors.ExitCode(err))
+	assert.NotErrorIs(t, err, validator.ErrValidationFailed, "the specs were never judged")
+
+	var silent *cmderrors.SilentError
+	require.ErrorAs(t, err, &silent, "the document holds the failure, so stderr must not repeat it")
+	assert.Contains(t, stdout, "fake API failure", "the document names what went wrong")
 }
 
 func executeValidate(t *testing.T, args ...string) (stdout, stderr string) {
