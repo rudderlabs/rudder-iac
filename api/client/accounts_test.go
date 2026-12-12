@@ -411,3 +411,93 @@ func TestClientAccountsSetExternalID(t *testing.T) {
 
 	httpClient.AssertNumberOfCalls()
 }
+
+func TestClientAccountsRename(t *testing.T) {
+	ctx := context.Background()
+
+	// The body match is exact, so any options or secret key fails the call.
+	calls := []testutils.Call{
+		{
+			Validate: func(req *http.Request) bool {
+				return testutils.ValidateRequest(t, req, "PATCH", "https://api.rudderstack.com/v2/accounts/some-id", `{"name": "new-name"}`)
+			},
+			ResponseStatus: 200,
+			ResponseBody: `{
+				"id": "some-id",
+				"name": "new-name",
+				"definition": {"name": "SOURCE_SNOWFLAKE", "type": "snowflake", "category": "warehouse"}
+			}`,
+		},
+	}
+
+	httpClient := testutils.NewMockHTTPClient(t, calls...)
+	c, err := client.New("some-access-token", client.WithHTTPClient(httpClient))
+	require.NoError(t, err)
+
+	account, err := c.Accounts.Rename(ctx, "some-id", "new-name")
+	require.NoError(t, err)
+	assert.Equal(t, "some-id", account.ID)
+	assert.Equal(t, "new-name", account.Name)
+	assert.Equal(t, "SOURCE_SNOWFLAKE", account.Definition.Name)
+
+	httpClient.AssertNumberOfCalls()
+}
+
+func TestClientAccountsPatchSendsOnlySetFields(t *testing.T) {
+	ctx := context.Background()
+
+	calls := []testutils.Call{
+		{
+			Validate: func(req *http.Request) bool {
+				return testutils.ValidateRequest(t, req, "PATCH", "https://api.rudderstack.com/v2/accounts/some-id", `{"options": {"key1": "val1"}}`)
+			},
+			ResponseStatus: 200,
+			ResponseBody:   `{"id": "some-id", "name": "n"}`,
+		},
+	}
+
+	httpClient := testutils.NewMockHTTPClient(t, calls...)
+	c, err := client.New("some-access-token", client.WithHTTPClient(httpClient))
+	require.NoError(t, err)
+
+	_, err = c.Accounts.Patch(ctx, "some-id", &client.PatchAccountRequest{
+		Options: json.RawMessage(`{"key1": "val1"}`),
+	})
+	require.NoError(t, err)
+
+	httpClient.AssertNumberOfCalls()
+}
+
+func TestClientAccountsRenameErrors(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+		body   string
+		msg    string
+	}{
+		{"name conflict", 409, `{"message": "An account with the name \"dup\" already exists in this workspace"}`, "already exists"},
+		{"unknown account", 404, `{"message": "Account does not exist"}`, "does not exist"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			httpClient := testutils.NewMockHTTPClient(t, testutils.Call{
+				Validate: func(req *http.Request) bool {
+					return testutils.ValidateRequest(t, req, "PATCH", "https://api.rudderstack.com/v2/accounts/some-id", `{"name": "dup"}`)
+				},
+				ResponseStatus: tt.status,
+				ResponseBody:   tt.body,
+			})
+			c, err := client.New("some-access-token", client.WithHTTPClient(httpClient))
+			require.NoError(t, err)
+
+			account, err := c.Accounts.Rename(context.Background(), "some-id", "dup")
+
+			assert.Nil(t, account)
+			var apiErr *client.APIError
+			require.ErrorAs(t, err, &apiErr)
+			assert.Equal(t, tt.status, apiErr.HTTPStatusCode)
+			assert.Contains(t, apiErr.Msg(), tt.msg)
+		})
+	}
+}

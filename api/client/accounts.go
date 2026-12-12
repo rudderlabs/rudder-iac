@@ -45,6 +45,16 @@ type UpdateAccountRequest struct {
 	Secret  json.RawMessage `json:"secret"`
 }
 
+// PatchAccountRequest changes only the fields that are set, unlike
+// UpdateAccountRequest, which replaces the whole account. Every field is
+// omitted from the body when unset, so a rename sends only the name and leaves
+// options and the secret untouched on the server.
+type PatchAccountRequest struct {
+	Name    *string         `json:"name,omitempty"`
+	Options json.RawMessage `json:"options,omitempty"`
+	Secret  json.RawMessage `json:"secret,omitempty"`
+}
+
 type accounts struct {
 	*service
 }
@@ -139,6 +149,30 @@ func (s *accounts) Update(ctx context.Context, id string, account *UpdateAccount
 	}
 
 	return response, nil
+}
+
+// Patch partially updates an account: PATCH /v2/accounts/{id}.
+func (s *accounts) Patch(ctx context.Context, id string, req *PatchAccountRequest) (*Account, error) {
+	data, err := json.Marshal(req)
+	if err != nil {
+		return nil, fmt.Errorf("marshalling account patch: %w", err)
+	}
+
+	res, err := s.client.Do(ctx, "PATCH", fmt.Sprintf("%s/%s", s.basePath, id), bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+
+	account := &Account{}
+	if err := json.Unmarshal(res, account); err != nil {
+		return nil, fmt.Errorf("unmarshalling account patch response: %w", err)
+	}
+	return account, nil
+}
+
+// Rename changes only the account's display name.
+func (s *accounts) Rename(ctx context.Context, id, name string) (*Account, error) {
+	return s.Patch(ctx, id, &PatchAccountRequest{Name: &name})
 }
 
 func (s *accounts) Delete(ctx context.Context, id string) error {
