@@ -1,5 +1,28 @@
 # Changelog
 
+## [2.1.0](https://github.com/rudderlabs/rudder-iac/compare/v2.0.0...v2.1.0) (2026-12-12)
+
+
+### Features
+
+* **apply:** render the plan and results as JSON ([#880](https://github.com/rudderlabs/rudder-iac/issues/880)) ([729758d](https://github.com/rudderlabs/rudder-iac/commit/729758d78fd84b288d446a72ed8f632eba3b6cc0))
+* **cli:** classify failures with distinct exit codes ([#881](https://github.com/rudderlabs/rudder-iac/issues/881)) ([3ac55df](https://github.com/rudderlabs/rudder-iac/commit/3ac55df99625ca2adcfb03574d4ade32fc9afea2))
+* **cli:** include writeKey in event-stream-sources list ([#1087](https://github.com/rudderlabs/rudder-iac/issues/1087)) ([603203a](https://github.com/rudderlabs/rudder-iac/commit/603203a742e5db8c99bb4bcf7ece2e1a15b17d1f))
+* **telemetry:** add session_id and project_id to command events ([#1055](https://github.com/rudderlabs/rudder-iac/issues/1055)) ([66e203f](https://github.com/rudderlabs/rudder-iac/commit/66e203f951228f4d224ae134051cf696c80344cb))
+
+
+### Bug Fixes
+
+* **destination:** model Google Pub/Sub auth_method and workload identity keys ([#1086](https://github.com/rudderlabs/rudder-iac/issues/1086)) ([9e1962a](https://github.com/rudderlabs/rudder-iac/commit/9e1962a9a4d1c4ebde68ac276c78e032098092b5))
+* **lister:** print the table instead of failing without a terminal ([#1057](https://github.com/rudderlabs/rudder-iac/issues/1057)) ([e48afcf](https://github.com/rudderlabs/rudder-iac/commit/e48afcf3359de1b030054955e593cd26910ef542))
+
+
+### Miscellaneous
+
+* **ci:** skip the image build and live e2e on Dependabot PRs ([#1075](https://github.com/rudderlabs/rudder-iac/issues/1075)) ([dff3796](https://github.com/rudderlabs/rudder-iac/commit/dff379670973bf41854793e2fa3ef7fca319b6b8))
+* **e2e:** pin the import preview's HTTP seed to version 1 ([#1081](https://github.com/rudderlabs/rudder-iac/issues/1081)) ([218d913](https://github.com/rudderlabs/rudder-iac/commit/218d913ffcffa82a353f7f36d92b8de25a6c7289))
+* **e2e:** refuse to run the live suite against a production workspace ([#1083](https://github.com/rudderlabs/rudder-iac/issues/1083)) ([112b22b](https://github.com/rudderlabs/rudder-iac/commit/112b22b0c8e524927265d1bbaea84eec24f63098))
+
 ## [2.0.0](https://github.com/rudderlabs/rudder-iac/compare/v1.4.0...v2.0.0) (2026-12-04)
 
 
