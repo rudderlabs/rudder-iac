@@ -136,6 +136,7 @@ func TestGetSources(t *testing.T) {
 								"id": "src-123",
 								"externalId": "ext-123",
 								"name": "Source 1",
+								"writeKey": "wk-123",
 								"type": "webhook",
 								"enabled": true
 							},
@@ -159,6 +160,7 @@ func TestGetSources(t *testing.T) {
 					ID:         "src-123",
 					ExternalID: "ext-123",
 					Name:       "Source 1",
+					WriteKey:   "wk-123",
 					Type:       "webhook",
 					Enabled:    true,
 				},

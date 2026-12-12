@@ -255,12 +255,14 @@ func TestProvider(t *testing.T) {
 						Name:       "Existing Source",
 						Type:       "javascript",
 						Enabled:    true,
+						WriteKey:   "wk-123",
 					},
 					{
-						ID:      "remote-456",
-						Name:    "Source Without External ID",
-						Type:    "python",
-						Enabled: false,
+						ID:       "remote-456",
+						Name:     "Source Without External ID",
+						Type:     "python",
+						Enabled:  false,
+						WriteKey: "wk-456",
 					},
 				}, nil
 			})
@@ -277,12 +279,14 @@ func TestProvider(t *testing.T) {
 					"type":       "javascript",
 					"enabled":    true,
 					"externalId": "external-123",
+					"writeKey":   "wk-123",
 				},
 				{
-					"id":      "remote-456",
-					"name":    "Source Without External ID",
-					"type":    "python",
-					"enabled": false,
+					"id":       "remote-456",
+					"name":     "Source Without External ID",
+					"type":     "python",
+					"enabled":  false,
+					"writeKey": "wk-456",
 				},
 			}, listed)
 		})
