@@ -24,8 +24,6 @@ func TestRetlSourceImportTracksRunFailureAsErrored(t *testing.T) {
 		Extras: []telemetry.KV{
 			{K: "localID", V: "my-model"},
 			{K: "remoteID", V: "remote-1"},
-			{K: "location", V: "models"},
-			{K: "sqlLocation", V: ""},
 		},
 	}}, *calls)
 }

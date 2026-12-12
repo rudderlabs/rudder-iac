@@ -94,7 +94,6 @@ func NewCmdValidate() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			defer func() {
 				telemetry.TrackCommand(telemetry.CommandName(cmd), err, []telemetry.KV{
-					{K: "location", V: location},
 					{K: "all", V: all},
 					{K: "modified", V: modified},
 					{K: "json", V: jsonOutput},

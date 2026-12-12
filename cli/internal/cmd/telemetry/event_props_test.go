@@ -13,6 +13,7 @@ func TestEventPropsWorkspace(t *testing.T) {
 	t.Cleanup(func() { workspaceID.Store("") })
 
 	t.Run("a command that never looked the workspace up names none", func(t *testing.T) {
+		useTempState(t)
 		workspaceID.Store("")
 		SetWorkspace(nil)
 		props := eventProps("validate", nil)
@@ -21,6 +22,7 @@ func TestEventPropsWorkspace(t *testing.T) {
 	})
 
 	t.Run("a command that signed in names its workspace", func(t *testing.T) {
+		useTempState(t)
 		SetWorkspace(&client.Workspace{ID: "ws-123"})
 		props := eventProps("apply", errors.New("boom"), KV{K: "dryRun", V: true})
 		assert.Equal(t, "ws-123", props["workspace_id"])
