@@ -36,6 +36,7 @@ type EventStreamSource struct {
 	Enabled      bool          `json:"enabled"`
 	WorkspaceID  string        `json:"workspaceId"`
 	TrackingPlan *TrackingPlan `json:"trackingPlan"`
+	WriteKey     string        `json:"writeKey"`
 }
 
 // The response shape is different for the GET API compared
