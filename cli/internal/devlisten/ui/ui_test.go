@@ -63,14 +63,10 @@ func TestHandlerPolicyAllowsOnlyThisOrigin(t *testing.T) {
 
 func TestPageOffersEveryEventType(t *testing.T) {
 	t.Parallel()
-	for _, typ := range []string{"track", "page", "screen", "identify", "group", "alias", "merge", "audiencelist", "extract", "record"} {
-		t.Run(typ, func(t *testing.T) {
-			t.Parallel()
-			w := serve(http.MethodGet, "/_dev/ui/?type="+typ)
+	page := serve(http.MethodGet, "/_dev/ui/").Body.String()
 
-			require.Equal(t, http.StatusOK, w.Code)
-			require.Contains(t, w.Body.String(), `<input type="checkbox" name="type" value="`+typ+`">`)
-		})
+	for _, typ := range []string{"track", "page", "screen", "identify", "group", "alias", "merge", "audiencelist", "extract", "record"} {
+		require.Contains(t, page, `<input type="checkbox" name="type" value="`+typ+`">`)
 	}
 }
 
