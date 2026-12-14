@@ -152,6 +152,7 @@ func writeStream(cmd *cobra.Command, opts *readOptions, base string, header http
 	}
 	return renderStream(cmd.OutOrStdout(), body, streamTable{since: opts.since, base: base, more: more, view: view, fields: fields})
 }
+
 // readResult is what a read says about its own output. The listener
 // decides which windows lost requests; the CLI only reads its answer.
 type readResult struct {
@@ -168,8 +169,9 @@ func verdict(cmd *cobra.Command, opts *readOptions, base string, r readResult) e
 	message := "requests up to seq " + r.evictedThrough + " were evicted, so this window is incomplete"
 	if !opts.allowPartial {
 		return fail(cmd, &usageError{
-			code:    devlisten.CodeEvicted,
-			message: message + "; pass --allow-partial to accept it",
+			code: devlisten.CodeEvicted,
+			message: message + "; pass --allow-partial to accept it, or stop the app first: " +
+				"with a full store, each new request evicts another",
 			// The window after the newest evicted request is complete.
 			next: again(cmd, base, r.evictedThrough),
 		})

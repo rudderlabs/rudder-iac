@@ -206,6 +206,8 @@ The ready line then has `cursor` and `ui`. Without `--store` they answer 404
 
 ```sh
 $ rudder-cli sources listen --port 4321 --store > events.ndjson 2> listen.log &
+# a cursor, taken before the action under test
+$ cur=$(curl -fsS "$url/_dev/v1/events?view=counts" | jq .cursor)
 # the properties of one event
 $ rudder-cli sources events --url "$url" --since "$cur" --event 'Order Completed' --fields properties --json
 # the event without the context the SDK collects on its own, about 0.4 KB
@@ -238,7 +240,8 @@ With `--store`, a window that lost requests to the memory limit makes `sources
 events` print the events that are left and then exit 1 with `events_evicted`.
 `--allow-partial` accepts the loss, prints a `note:` line on stderr and exits 0.
 The default window starts at cursor 0, so after the first eviction a read without
-`--since` always fails: pass the cursor from the ready line. In bash or zsh, set
+`--since` always fails: pass a cursor taken before the action, as in the
+example above. In bash or zsh, set
 `pipefail` when you pipe a read into `jq`, or the pipeline drops that exit 1.
 
 Several services can send to one listener, each with its own write key: filter

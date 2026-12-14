@@ -421,12 +421,12 @@ func TestEventsFailsOnAWindowThatLostRequests(t *testing.T) {
 		{
 			name: "table", args: []string{"--since", "2026-09-30T12:00:00Z"}, header: lossy,
 			stdout: "3 events since 2026-09-30T12:00:00Z\n", fails: true,
-			stderr: "Error: " + message + "; pass --allow-partial to accept it\nNext: rudder-cli sources events --url URL --since 44\n",
+			stderr: "Error: " + message + "; pass --allow-partial to accept it, or stop the app first: with a full store, each new request evicts another\nNext: rudder-cli sources events --url URL --since 44\n",
 		},
 		{
 			name: "JSON", args: []string{"--json"}, header: lossy,
 			stdout: streamBody, fails: true,
-			stderr: `{"error":{"status":null,"code":"events_evicted","message":"` + message + `; pass --allow-partial to accept it",` +
+			stderr: `{"error":{"status":null,"code":"events_evicted","message":"` + message + `; pass --allow-partial to accept it, or stop the app first: with a full store, each new request evicts another",` +
 				`"param":null,"details":null,"next":"rudder-cli sources events --url URL --since 44 --json"}}` + "\n",
 		},
 		{

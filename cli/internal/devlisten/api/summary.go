@@ -315,7 +315,7 @@ func (h *Handler) diagnose(rd reading, all, filtered counts, q *eventsQuery) []d
 			"The SDK loaded its config but sent no event: check the SDK plugins, or the action never ran.",
 			requests("&kind=control"))
 	}
-	if browser := all.BySource.BySdk["browser"]; reqs > 0 && (browser == nil || browser.Requests == 0) &&
+	if browser := all.BySource.BySdk["browser"]; reqs > 0 && !rd.lost && (browser == nil || browser.Requests == 0) &&
 		control.SourceConfig == 0 && control.Preflight == 0 {
 		add("no_browser_traffic", reqs,
 			"If the app also runs a browser SDK, the browser did not reach the listener: no browser request, config request or preflight arrived.",
@@ -347,7 +347,7 @@ func (h *Handler) diagnose(rd reading, all, filtered counts, q *eventsQuery) []d
 			"Every request that arrived was accepted. This says nothing about events that never came: read byEvent.",
 			"rudder-cli sources events --since "+since+q.args()+" --json")
 	}
-	if (q.filtered() || len(q.writeKeys) > 0) && reqs > 0 && filtered.Requests.Total == 0 && filtered.Control.Total == 0 {
+	if (q.filtered() || len(q.writeKeys) > 0) && reqs > 0 && !rd.lost && filtered.Requests.Total == 0 && filtered.Control.Total == 0 {
 		add("filtered_empty", reqs,
 			"Requests arrived, but the filters match none. Names are exact and case-sensitive.",
 			"rudder-cli sources events --since "+since+" --json")

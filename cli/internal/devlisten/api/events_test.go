@@ -949,3 +949,17 @@ func TestAWindowEmptiedByEvictionIsNotNothingNew(t *testing.T) {
 
 	require.Equal(t, []string{"events_evicted"}, got)
 }
+
+// An event that was evicted is not a filter that names it wrongly, and a
+// browser whose requests were evicted is not a browser that never arrived.
+func TestAWindowThatLostRequestsDoesNotBlameTheFilterOrTheBrowser(t *testing.T) {
+	t.Parallel()
+	st := store.NewWithLimits(1, 64<<20)
+	h := New(st, testConfig("127.0.0.1"))
+	track(t, st, `{"userId":"u","event":"Target"}`)
+	track(t, st, `{"userId":"u","event":"Other"}`)
+
+	got := codes(summaryOf(t, h, "since=0&event=Target").Summary.Diagnosis)
+
+	require.Equal(t, []string{"events_evicted"}, got)
+}

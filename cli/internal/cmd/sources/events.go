@@ -127,7 +127,8 @@ func newCmdEvents() *cobra.Command {
 			--view compact drops the SDK's auto-collected context; --fields PATH keeps only that dotted
 			path (repeat it; it cannot be combined with --view).
 
-			The stream carries no cursor. Take it from the ready line. At most --limit events per page;
+			The stream carries no cursor. To read only what comes next, take one before the action:
+			curl -fsS "URL/_dev/v1/events?view=counts" | jq .cursor At most --limit events per page;
 			when more are left, stderr names the --since to continue from. Events of rejected requests
 			are not in the stream: read them on URL/_dev/v1/requests or the review page.
 
@@ -141,7 +142,8 @@ func newCmdEvents() *cobra.Command {
 			# The properties of one event
 			$ rudder-cli sources events --url "$url" --since "$cur" --event 'Order Completed' --fields properties --json
 
-			# Check a property type (guard the empty stream)
+			# Check a property type (guard the empty stream). In bash or zsh, run
+			# set -o pipefail first, or the pipe hides the exit 1 of a lossy read.
 			$ rudder-cli sources events --url "$url" --since "$cur" --event 'Order Completed' --fields properties --json | jq -e -s 'length > 0 and all(.[]; .properties.total | type == "number")'
 
 			# How many events
