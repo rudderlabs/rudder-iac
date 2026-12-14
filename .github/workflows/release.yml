@@ -12,7 +12,54 @@ permissions:
   # id-token: write
 
 jobs:
+  # A malformed dispatch payload stops here, before e2e touches the live workspace
+  # or anything is published.
+  check-tag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      # Whoever sends the dispatch sets client_payload.tag, so it reaches the
+      # shell only through env, and only once it looks like a release tag.
+      - name: Check the tag
+        env:
+          TAG: ${{ github.event.client_payload.tag }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::client_payload.tag is not a vX.Y.Z tag"
+            exit 1
+          fi
+
+  # Nothing below publishes unless e2e passes on the release tag: every publishing
+  # job needs e2e, directly or through another job, so a failed, cancelled or
+  # skipped e2e skips them all.
+  #
+  # release-please has already created the tag and the GitHub release by now. Until
+  # the jobs below finish, that release is the latest one and has no assets.
+  #
+  # To retry after a failed e2e, use "Re-run failed jobs" on this run. A rerun tests
+  # the same tag and uses the workflow files of the first run. If the code at the
+  # tag is broken, do not move the tag: fix main and cut a new release.
+  e2e:
+    needs: check-tag
+    name: "e2e"
+    uses: ./.github/workflows/e2e.yml
+    with:
+      ref: refs/tags/${{ github.event.client_payload.tag }}
+    secrets:
+      RUDDERSTACK_ACCESS_TOKEN: ${{ secrets.RUDDERSTACK_ACCESS_TOKEN }}
+
+  docker:
+    needs: e2e
+    uses: ./.github/workflows/docker.yml
+    secrets:
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+
   goreleaser:
+    needs: e2e
     runs-on: ubuntu-latest
     permissions:
       contents: write # goreleaser uploads the archives to the release
@@ -67,7 +114,7 @@ jobs:
   #
   # Keep slow or fallible steps out of the goreleaser job, and put them in a job
   # that needs this one. Until this job ends, releases/latest/download/install.sh
-  # answers 404, and a goreleaser failure skips this job.
+  # answers 404, and an e2e or goreleaser failure skips this job.
   #
   # If a release still ends up without install.sh, because the goreleaser job
   # failed after its uploads or this job was wrong when the release ran (a rerun
