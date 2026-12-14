@@ -159,7 +159,7 @@ type CustomTypeV1 struct {
 	ItemTypes   []string               `mapstructure:"item_types,omitempty" json:"item_types,omitempty" validate:"excluded_with=ItemType,dive,oneof=string number integer boolean null array object"`
 	Config      map[string]any         `mapstructure:"config,omitempty" json:"config,omitempty"`
 	Properties  []CustomTypePropertyV1 `mapstructure:"properties,omitempty" json:"properties,omitempty" validate:"omitempty,dive"`
-	Variants    VariantsV1             `mapstructure:"variants,omitempty" json:"variants,omitempty" validate:"excluded_unless=Type object,omitempty,max=1,dive"`
+	Variants    VariantsV1             `mapstructure:"variants,omitempty" json:"variants,omitempty" validate:"excluded_unless=Type object,omitempty,dive"`
 }
 
 // CustomTypePropertyV1 represents a property reference within a custom type (V1 spec)

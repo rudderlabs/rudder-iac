@@ -67,7 +67,8 @@ func createRudderAnalyticsMethod(rule *plan.EventRule, nameRegistry *core.NameRe
 		if rule.Event.Name != "" {
 			builder.WriteString(fmt.Sprintf(" and event name %q", rule.Event.Name))
 		}
-		core.Warn(builder.String())
+		builder.WriteString(core.SectionHint(rule.Event.EventType))
+		core.Warn(core.Warning{Message: builder.String(), FailsStrict: true})
 
 		return nil, nil // Skip invalid event rules
 	}
@@ -83,7 +84,7 @@ func createRudderAnalyticsMethod(rule *plan.EventRule, nameRegistry *core.NameRe
 	case plan.EventTypeScreen:
 		err = buildScreenMethod(rule, method, nameRegistry)
 	default:
-		core.Warn(fmt.Sprintf("unsupported event type: %q", rule.Event.EventType))
+		core.Warn(core.Warning{Message: fmt.Sprintf("unsupported event type: %q", rule.Event.EventType), FailsStrict: true})
 		return nil, nil // Skip page events
 	}
 

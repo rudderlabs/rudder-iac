@@ -1,11 +1,16 @@
 package tests
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"testing"
 
+	"github.com/rudderlabs/rudder-iac/api/client"
 	retlClient "github.com/rudderlabs/rudder-iac/api/client/retl"
+	"github.com/rudderlabs/rudder-iac/cli/internal/auth"
+	"github.com/rudderlabs/rudder-iac/cli/internal/config"
+	"github.com/rudderlabs/rudder-iac/cli/internal/e2eguard"
 )
 
 var (
@@ -16,6 +21,9 @@ var (
 // runs the package tests. It honours the cli/logging and cli/testing rules by
 // printing only essential information and performing cleanup after execution.
 func TestMain(m *testing.M) {
+	// First, before the sweeps below: they delete upstream resources too.
+	requireDisposableWorkspace()
+
 	// A cancelled run can leave its connection seed behind, and the suites that
 	// run before TestRETLConnectionImportClaim cannot destroy past it.
 	if os.Getenv("RUN_RETL_E2E") == "1" {
@@ -50,6 +58,52 @@ func TestMain(m *testing.M) {
 	}
 
 	os.Exit(exitCode)
+}
+
+// requireDisposableWorkspace exits before any test or sweep runs when the
+// configured token belongs to a workspace this suite must not wipe.
+// e2eguard.Verdict holds the rules and the reason the gate is here rather than
+// in each suite.
+func requireDisposableWorkspace() {
+	config.InitConfig(config.DefaultConfigFile())
+
+	// auth.AccessToken is what the binary under test resolves: the environment,
+	// then the keychain a browser login wrote, then the config file. Reading
+	// config.Auth.AccessToken alone would miss a keychain login and wave the run
+	// through as credential-less.
+	token := auth.AccessToken()
+
+	var (
+		workspace  *client.Workspace
+		resolveErr error
+	)
+	if token != "" {
+		workspace, resolveErr = resolveWorkspace(token)
+	}
+
+	if err := e2eguard.Verdict(token != "", workspace, resolveErr, os.Getenv(e2eguard.AllowEnv)); err != nil {
+		fmt.Println("e2e:", err)
+		os.Exit(1)
+	}
+
+	// Name the target on every run, so a wrong token is visible in the log of a
+	// suite that passed the gate.
+	if workspace != nil {
+		fmt.Printf("e2e: workspace %q (%s), environment %q\n", workspace.Name, workspace.ID, workspace.Environment)
+	}
+}
+
+func resolveWorkspace(token string) (*client.Workspace, error) {
+	apiClient, err := client.New(
+		token,
+		client.WithBaseURL(config.GetConfig().APIURL),
+		client.WithUserAgent("rudder-cli-test"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("creating api client: %w", err)
+	}
+
+	return apiClient.Workspaces.GetByAuthToken(context.Background())
 }
 
 // sweepSeededConnections runs removeSeededConnections outside any test, which
@@ -88,21 +142,12 @@ func (tb *mainTB) Errorf(format string, args ...any) {
 // attentive_tag/http/rs/salesforce destinations; if its cleanup destroy fails,
 // only s3 is registered on the next run and the residue fails the whole load.
 //
-// rETL kinds: retl-source-table and retl-connections load only behind their
-// own flags, and a destroy cannot see a kind it has not loaded. PR runs are
-// cancelled in-progress by design, so a run killed mid TestRETLConnectionsApply
-// would otherwise leave rows the next run's opening destroy cannot reach —
-// the source then cannot be deleted either while a connection still uses it.
-//
 // Keep this with the tests rather than as CI repository variables, so the
 // requirement travels with the code. Callers still set
-// RUDDERSTACK_CLI_EXPERIMENTAL themselves for their own flags; it is set here
-// too because the rETL flags take effect only under it.
+// RUDDERSTACK_CLI_EXPERIMENTAL themselves for their own flags.
 func allowManagedResidue(t *testing.T) {
 	t.Helper()
 
 	t.Setenv("RUDDERSTACK_CLI_EXPERIMENTAL", "true")
 	t.Setenv("RUDDERSTACK_X_UNVERIFIED_DESTINATIONS", "true")
-	t.Setenv("RUDDERSTACK_X_RETL_TABLE_SUPPORT", "true")
-	t.Setenv("RUDDERSTACK_X_RETL_CONNECTION_SUPPORT", "true")
 }

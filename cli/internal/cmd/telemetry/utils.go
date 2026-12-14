@@ -7,9 +7,11 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/rudderlabs/rudder-iac/api/client"
 	"github.com/rudderlabs/rudder-iac/cli/internal/config"
 	"github.com/rudderlabs/rudder-iac/cli/internal/telemetry"
 )
@@ -21,6 +23,45 @@ const (
 type KV struct {
 	K string
 	V interface{}
+}
+
+// ciPlatforms names the CI service behind each variable that service sets on
+// every job. The CLI reports the name as ci_platform when
+// RUDDERSTACK_CLI_CI_PLATFORM is not set, so runs in a user's own pipeline are
+// not counted as runs by a person. The official workflow sets both
+// RUDDERSTACK_CLI_* variables, so cli_workflow_version still tells its runs
+// apart. The bare CI variable is left out: some tools and coding agents set it
+// to turn off prompts on a developer's machine.
+var ciPlatforms = []struct{ envVar, platform string }{
+	{"GITHUB_ACTIONS", "github-actions"},
+	{"GITLAB_CI", "gitlab-ci"},
+	{"CIRCLECI", "circleci"},
+	{"BUILDKITE", "buildkite"},
+	{"JENKINS_URL", "jenkins"},
+	{"TF_BUILD", "azure-pipelines"},
+	{"BITBUCKET_BUILD_NUMBER", "bitbucket-pipelines"},
+	{"CODEBUILD_BUILD_ID", "aws-codebuild"},
+	{"TEAMCITY_VERSION", "teamcity"},
+	{"TRAVIS", "travis-ci"},
+	{"DRONE", "drone"},
+}
+
+// ciAlsoRequires names a second variable a job sets, for a service whose first
+// one can also sit in a shell profile. JENKINS_URL does, on a machine that
+// talks to Jenkins; BUILD_ID is set only inside a job.
+var ciAlsoRequires = map[string]string{"JENKINS_URL": "BUILD_ID"}
+
+// detectCIPlatform returns the CI service the CLI runs in, or "" outside CI.
+func detectCIPlatform() string {
+	for _, ci := range ciPlatforms {
+		if os.Getenv(ci.envVar) == "" {
+			continue
+		}
+		if also, ok := ciAlsoRequires[ci.envVar]; !ok || os.Getenv(also) != "" {
+			return ci.platform
+		}
+	}
+	return ""
 }
 
 // getCIExecutionContext returns the execution context of the CLI if running in CI.
@@ -38,6 +79,12 @@ func getCIExecutionContext() map[string]interface{} {
 		}
 	}
 
+	if _, set := executionContext["ci_platform"]; !set {
+		if platform := detectCIPlatform(); platform != "" {
+			executionContext["ci_platform"] = platform
+		}
+	}
+
 	return executionContext
 }
 
@@ -49,6 +96,19 @@ var TrackCommand = trackCommand
 // reported is set once any command event is emitted, so TrackInvalidInput does
 // not count a failure twice.
 var reported atomic.Bool
+
+// workspaceID is the workspace the access token reaches, once a command has
+// looked it up. It is the only thing that ties a command event to a workspace.
+var workspaceID atomic.Value
+
+// SetWorkspace records the workspace a command signed in to, so the event the
+// command reports carries its id. A command that never looks the workspace up,
+// such as validate, reports none. A nil workspace records nothing.
+func SetWorkspace(w *client.Workspace) {
+	if w != nil {
+		workspaceID.Store(w.ID)
+	}
+}
 
 // telemetryReady is a variable so tests can stand in for loaded config.
 var telemetryReady = telemetry.Ready
@@ -95,6 +155,23 @@ func TrackInvalidInput(root *cobra.Command, args []string, err error, tracked []
 func trackCommand(command string, err error, extras ...KV) {
 	reported.Store(true)
 
+	// Building the properties writes the session file, so stop before it when
+	// nothing will be sent: an opt-out, or a run that never initialised
+	// telemetry at all.
+	if !telemetryReady() {
+		return
+	}
+
+	if err := telemetry.TrackEvent(CommandExecutedEvent, eventProps(command, err, extras...)); err != nil {
+		log.Error("failed to track command", "error", err)
+	}
+}
+
+// eventProps builds the properties of a command event. The one thing it drops
+// is the location flags a command passes, since those are paths; project_id
+// below is what stands in for them. Everything else a caller puts in extras is
+// sent as it is, so a caller decides what not to pass.
+func eventProps(command string, err error, extras ...KV) map[string]interface{} {
 	props := map[string]interface{}{
 		"command": command,
 		"errored": err != nil,
@@ -102,6 +179,17 @@ func trackCommand(command string, err error, extras ...KV) {
 
 	for _, extra := range extras {
 		props[extra.K] = extra.V
+	}
+
+	// The location flags are paths. The callers no longer pass them; these two
+	// stay so that a caller adding one back does not start sending paths.
+	delete(props, "location")
+	delete(props, "sqlLocation")
+
+	sessionID, projectID := correlationIDs(stateFile(), processStart, time.Now())
+	props["session_id"] = sessionID
+	if projectID != "" {
+		props["project_id"] = projectID
 	}
 
 	// Automatically add experimental flags
@@ -114,9 +202,14 @@ func trackCommand(command string, err error, extras ...KV) {
 	// Automatically add execution context (CI)
 	maps.Copy(props, getCIExecutionContext())
 
-	if err := telemetry.TrackEvent(CommandExecutedEvent, props); err != nil {
-		log.Error("failed to track command", "error", err)
+	// Without these a run by a coding agent counts as a run by a person
+	maps.Copy(props, telemetry.AgentProps())
+
+	if id, _ := workspaceID.Load().(string); id != "" {
+		props["workspace_id"] = id
 	}
+
+	return props
 }
 
 // TrackPreRunFailures reports failures of the PreRunE and PersistentPreRunE

@@ -2,7 +2,9 @@ package providers
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"strconv"
 
 	"github.com/rudderlabs/rudder-iac/api/client/catalog"
 	"github.com/rudderlabs/rudder-iac/typer/plan"
@@ -10,6 +12,7 @@ import (
 
 type JSONSchemaPlanProvider struct {
 	trackingPlanID string
+	version        int
 	client         catalog.TrackingPlanStore
 }
 
@@ -20,12 +23,33 @@ func NewJSONSchemaPlanProvider(trackingPlanID string, client catalog.TrackingPla
 	}
 }
 
+// WithVersion pins the provider to a historical tracking plan version.
+// Zero, the default, reads the latest version.
+func (p *JSONSchemaPlanProvider) WithVersion(version int) *JSONSchemaPlanProvider {
+	p.version = version
+	return p
+}
+
+// fetchTrackingPlan reads the latest plan, or the given version when it is not zero.
+func fetchTrackingPlan(ctx context.Context, store catalog.TrackingPlanStore, id string, version int) (*catalog.TrackingPlanWithSchemas, error) {
+	if version == 0 {
+		return store.GetTrackingPlanWithSchemas(ctx, id)
+	}
+	return store.GetTrackingPlanVersionWithSchemas(ctx, id, version)
+}
+
 func (p *JSONSchemaPlanProvider) GetTrackingPlan(ctx context.Context) (*plan.TrackingPlan, error) {
-	apitp, err := p.client.GetTrackingPlanWithSchemas(ctx, p.trackingPlanID)
+	apitp, err := fetchTrackingPlan(ctx, p.client, p.trackingPlanID, p.version)
 	if err != nil {
 		return nil, err
 	}
 
+	return planFromAPI(apitp)
+}
+
+// planFromAPI converts the API's tracking plan into the typer's plan contract.
+// The remote and snapshot providers share it so both read the same wire shape.
+func planFromAPI(apitp *catalog.TrackingPlanWithSchemas) (*plan.TrackingPlan, error) {
 	rules := make([]plan.EventRule, 0, len(apitp.Events))
 	for _, ev := range apitp.Events {
 		rule, err := parseTrackingPlanEventSchema(&ev)
@@ -35,7 +59,7 @@ func (p *JSONSchemaPlanProvider) GetTrackingPlan(ctx context.Context) (*plan.Tra
 		rules = append(rules, *rule)
 	}
 
-	tp := &plan.TrackingPlan{
+	return &plan.TrackingPlan{
 		Name:  apitp.Name,
 		Rules: rules,
 		Metadata: plan.PlanMetadata{
@@ -43,9 +67,7 @@ func (p *JSONSchemaPlanProvider) GetTrackingPlan(ctx context.Context) (*plan.Tra
 			TrackingPlanVersion: apitp.Version,
 			URL:                 fmt.Sprintf("https://app.rudderstack.com/trackingPlans/%s", apitp.ID),
 		},
-	}
-
-	return tp, nil
+	}, nil
 }
 
 func parseEventType(s string) (plan.EventType, error) {
@@ -243,6 +265,22 @@ func parseEventRulesDefs(ev *catalog.TrackingPlanEventSchema) (map[string]*plan.
 	return customTypes, nil
 }
 
+// beyondFloat64 returns the first number in values that no float64 can hold.
+// The catalog client decodes numbers as json.Number, which takes any size, and
+// every generator but Go writes enum and match numbers as float64.
+func beyondFloat64(values []any) (json.Number, bool) {
+	for _, v := range values {
+		n, ok := v.(json.Number)
+		if !ok {
+			continue
+		}
+		if _, err := strconv.ParseFloat(string(n), 64); err != nil {
+			return n, true
+		}
+	}
+	return "", false
+}
+
 type typeDefinition struct {
 	Types     []plan.PropertyType
 	ItemTypes []plan.PropertyType
@@ -266,6 +304,9 @@ func parseTypeDefinition(def map[string]any, customTypes map[string]*plan.Custom
 	// parse enums
 	if enumVal, exists := def["enum"]; exists {
 		if enumSlice, ok := enumVal.([]any); ok {
+			if n, ok := beyondFloat64(enumSlice); ok {
+				return nil, fmt.Errorf("enum value %s does not fit in float64", n)
+			}
 			td.Config = &plan.PropertyConfig{
 				Enum: enumSlice,
 			}
@@ -432,39 +473,38 @@ func parseVariants(def map[string]any, customTypes map[string]*plan.CustomType) 
 		return nil, fmt.Errorf("allOf must be an array")
 	}
 
-	// We expect a single variant definition in allOf
-	if len(allOfList) != 1 {
-		return nil, fmt.Errorf("expected exactly one variant definition in allOf")
+	// The control plane emits one allOf entry per variant, in order.
+	variants := make([]plan.Variant, 0, len(allOfList))
+	for i, entry := range allOfList {
+		variantDef, ok := entry.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("variant definition %d must be an object", i)
+		}
+
+		variantAllOf, exists := variantDef["allOf"]
+		if !exists {
+			return nil, fmt.Errorf("variant definition %d must have allOf", i)
+		}
+
+		variantAllOfList, ok := variantAllOf.([]any)
+		if !ok {
+			return nil, fmt.Errorf("variant allOf %d must be an array", i)
+		}
+
+		cases, discriminator, defaultSchema, err := parseVariantCases(variantAllOfList, customTypes)
+		if err != nil {
+			return nil, fmt.Errorf("parsing variant %d: %w", i, err)
+		}
+
+		variants = append(variants, plan.Variant{
+			Type:          "discriminator",
+			Discriminator: discriminator,
+			Cases:         cases,
+			DefaultSchema: defaultSchema,
+		})
 	}
 
-	variantDef, ok := allOfList[0].(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("variant definition must be an object")
-	}
-
-	variantAllOf, exists := variantDef["allOf"]
-	if !exists {
-		return nil, fmt.Errorf("variant definition must have allOf")
-	}
-
-	variantAllOfList, ok := variantAllOf.([]any)
-	if !ok {
-		return nil, fmt.Errorf("variant allOf must be an array")
-	}
-
-	cases, discriminator, defaultSchema, err := parseVariantCases(variantAllOfList, customTypes)
-	if err != nil {
-		return nil, err
-	}
-
-	variant := plan.Variant{
-		Type:          "discriminator",
-		Discriminator: discriminator,
-		Cases:         cases,
-		DefaultSchema: defaultSchema,
-	}
-
-	return []plan.Variant{variant}, nil
+	return variants, nil
 }
 
 // parseVariantCases parses individual variant cases from the allOf structure
@@ -539,6 +579,9 @@ func parseVariantCases(
 				enumList, ok := enumDef.([]any)
 				if !ok {
 					return nil, "", nil, fmt.Errorf("enum must be an array")
+				}
+				if n, ok := beyondFloat64(enumList); ok {
+					return nil, "", nil, fmt.Errorf("match value %s of '%s' does not fit in float64", n, propName)
 				}
 
 				// Parse the then schema

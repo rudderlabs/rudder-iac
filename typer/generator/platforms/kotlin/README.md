@@ -25,7 +25,7 @@ kotlin/
 ├── escape.go                    # String/comment escaping functions
 ├── templates.go                 # Template registration and rendering
 ├── rudderanalytics.go          # RudderAnalytics wrapper method generation
-├── variants.go                  # Variant (sealed class) generation
+├── variants.go                  # Variant (sealed class) generation, including several variants per type
 ├── templates/                   # Go templates for code generation
 │   ├── Main.kt.tmpl            # Main file template
 │   ├── typealias.tmpl          # Type alias template
@@ -83,7 +83,7 @@ All Kotlin identifiers (class names, method names, property names) must be valid
 3. Format: `ProductPremiumClicked` (PascalCase)
 4. Use in identifier: `class TrackProductPremiumClickedProperties`
 
-**Sanitization rules** (`sanitizeForIdentifier`):
+**Sanitization rules** (`core.SanitizeForIdentifier`):
 
 - Keep: Letters, digits, `_`, `-`, space, `.`
 - Replace with space: All other characters (quotes, backslashes, etc.)
@@ -482,6 +482,7 @@ make typer-kotlin-validate
 - Pattern: `CustomType{Name}` or `Property{Name}`
 - Subclasses: `Case{MatchValue}`
 - Example: `CustomTypePageType.CaseSearch`, `CustomTypePageType.CaseProduct`
+- With several variants on one type, each variant gets its own sealed class named `{Type}{Discriminator}` (for example `TrackCheckoutStartedPropertiesDeviceType`), and `{Type}` becomes a data class with one field per variant. Two variants may list the same property: each sealed class keeps its own field for it, so each case enforces its own requiredness, and the wrapper's `rudderSerialize()` puts the variants in order, so the later variant's value wins when both set the key and a null never overwrites a present value. Two variants may not list one key with different definitions, and a variant may not list another variant's discriminator; generation fails in both cases. A case may list a base property: the base is written first, so the case's value wins.
 
 **Methods:**
 
@@ -626,6 +627,24 @@ The Kotlin generator supports options to customize code generation behavior. Opt
 **Type:** `string`
 **Default:** `Main.kt`
 **Description:** Name of the generated Kotlin file (e.g., `MyEvents.kt`).
+
+#### `emit`
+
+**Type:** `string`
+**Default:** `all`
+**Description:** What to generate. Allowed values are `all` and `common`. Any other value fails with `invalid emit value "<value>": must be "all" or "common"`.
+
+- `all` writes the models and a `RudderAnalytics` client that calls the RudderStack Kotlin SDK (`Analytics`, `RudderOption`). The file needs the SDK on the classpath, so it doesn't compile in Kotlin Multiplatform common code or for iOS.
+- `common` writes the models and an SDK-free `RudderTyper` client. The file imports only `kotlinx-serialization-json` and `kotlin.jvm.JvmName`. `RudderTyper` sends events through a `RudderTyperTransport` that the app implements once for each platform, on the Kotlin SDK for Android and the Swift SDK for iOS.
+
+##### Shape of the `common` output
+
+- `RudderTyperTransport` has four methods (`track`, `identify`, `group`, `screen`). Each ends with a `RudderTyperOptions` parameter, a class that holds `context` and `integrations`, so a later release can add fields without breaking transports that apps have written.
+- `RudderTyper(transport, trackingPlanId, trackingPlanVersion)` defaults both values to the generated plan. Swift can't see Kotlin default arguments, so a `RudderTyper` built in Swift must pass both values, and every typed call must pass `options`. The version has to exist for that plan, because RudderStack drops an event that names a version the plan doesn't have.
+- Traits for `identify` and `group` always go through the `traits` parameter, whichever identity section the rule uses.
+- Values in the maps are `String`, `Boolean`, `Long`, `Double`, `Map`, `List` and `null`. Swift receives a Kotlin `Boolean` as `KotlinBoolean`, an `NSNumber`, which the Swift SDK encodes as `1` or `0`. The iOS transport has to convert it to a Swift `Bool`, recursively.
+
+The reference output for this mode is `testdata/validator/.../common/Main.kt`. The Docker validator compiles it as a JVM file with the SDK on the classpath, so it doesn't prove the file builds in common code.
 
 #### `composeImmutable`
 

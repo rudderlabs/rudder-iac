@@ -107,7 +107,6 @@ func NewCmdTest() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			defer func() {
 				telemetry.TrackCommand(telemetry.CommandName(cmd), err, []telemetry.KV{
-					{K: "location", V: location},
 					{K: "all", V: all},
 					{K: "modified", V: modified},
 					{K: "verbose", V: verbose},
@@ -122,6 +121,7 @@ func NewCmdTest() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("fetching workspace information: %w", err)
 			}
+			telemetry.SetWorkspace(workspace)
 
 			// Get resource graph
 			graph, err := p.ResourceGraph()

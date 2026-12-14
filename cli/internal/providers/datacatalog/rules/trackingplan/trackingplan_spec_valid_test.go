@@ -902,7 +902,7 @@ func TestTrackingPlanSpecSyntaxValidRule_VariantReferencePaths(t *testing.T) {
 		assert.Empty(t, results, "Valid variant should produce no errors")
 	})
 
-	t.Run("more than one variant is invalid", func(t *testing.T) {
+	t.Run("more than one variant is accepted by the spec validator", func(t *testing.T) {
 		validVariant := localcatalog.Variant{
 			Type:          "discriminator",
 			Discriminator: "#/properties/signup-props/method",
@@ -917,6 +917,9 @@ func TestTrackingPlanSpecSyntaxValidRule_VariantReferencePaths(t *testing.T) {
 			},
 		}
 
+		secondVariant := validVariant
+		secondVariant.Discriminator = "#/properties/signup-props/plan"
+
 		spec := localcatalog.TrackingPlan{
 			LocalID: "test_tp",
 			Name:    "Test TP",
@@ -925,15 +928,13 @@ func TestTrackingPlanSpecSyntaxValidRule_VariantReferencePaths(t *testing.T) {
 					Type:     "event_rule",
 					LocalID:  "rule1",
 					Event:    &localcatalog.TPRuleEvent{Ref: "#/events/user-events/signup"},
-					Variants: localcatalog.Variants{validVariant, validVariant},
+					Variants: localcatalog.Variants{validVariant, secondVariant},
 				},
 			},
 		}
 
 		results := validateTrackingPlanSpec(localcatalog.KindTrackingPlans, specs.SpecVersionV0_1, map[string]any{}, spec)
-		assert.NotEmpty(t, results)
-		assert.Contains(t, extractRefs(results), "/rules/0/variants")
-		assert.Contains(t, extractMsgs(results), "'variants' length must be less than or equal to 1")
+		assert.Empty(t, results)
 	})
 
 	t.Run("invalid variant generates correct reference paths", func(t *testing.T) {
@@ -1232,19 +1233,20 @@ func TestTrackingPlanSpecSyntaxValidRule_V1Variants(t *testing.T) {
 		assert.Contains(t, extractMsgs(results)[0], "'match' values must be one of [string bool integer]")
 	})
 
-	t.Run("more than one variant (max=1) — error", func(t *testing.T) {
+	t.Run("more than one variant is accepted", func(t *testing.T) {
 		t.Parallel()
+
+		second := validVariant()
+		second.Discriminator = "#property:plan"
 
 		spec := localcatalog.TrackingPlanV1{
 			LocalID: "tp_v1",
 			Name:    "Test TP V1",
-			Rules:   []*localcatalog.TPRuleV1{baseRule(localcatalog.VariantsV1{validVariant(), validVariant()})},
+			Rules:   []*localcatalog.TPRuleV1{baseRule(localcatalog.VariantsV1{validVariant(), second})},
 		}
 
 		results := validateTrackingPlanSpecV1(localcatalog.KindTrackingPlansV1, specs.SpecVersionV1, nil, spec)
-		assert.Len(t, results, 1)
-		assert.Equal(t, "/rules/0/variants", extractRefs(results)[0])
-		assert.Contains(t, extractMsgs(results)[0], "'variants' length must be less than or equal to 1")
+		assert.Empty(t, results)
 	})
 }
 

@@ -7,6 +7,7 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/provider/rules/funcs"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/datacatalog/localcatalog"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
+	"github.com/rudderlabs/rudder-iac/cli/internal/validation/rules"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -194,7 +195,7 @@ func TestCustomTypeSemanticValid_V1(t *testing.T) {
 					Type:    "object",
 					Properties: []localcatalog.CustomTypePropertyV1{
 						{Property: "#property:email"},
-						{Property: "#property:signup_method"},
+						{Property: "#property:signup_method", Required: true},
 					},
 					Variants: localcatalog.VariantsV1{
 						{
@@ -222,6 +223,55 @@ func TestCustomTypeSemanticValid_V1(t *testing.T) {
 
 		results := validateCustomTypeSemanticV1(localcatalog.KindCustomTypes, specs.SpecVersionV1, nil, spec, graph)
 		assert.Empty(t, results)
+	})
+
+	t.Run("optional discriminator — error", func(t *testing.T) {
+		t.Parallel()
+
+		graph := resources.NewGraph()
+		graph.AddResource(propertyResourceWithType("email", "Email", "string"))
+		graph.AddResource(propertyResourceWithType("signup_method", "Signup Method", "string"))
+		graph.AddResource(customTypeResource("contact_info", "ContactInfo"))
+
+		spec := localcatalog.CustomTypeSpecV1{
+			Types: []localcatalog.CustomTypeV1{
+				{
+					LocalID: "contact_info",
+					Name:    "ContactInfo",
+					Type:    "object",
+					Properties: []localcatalog.CustomTypePropertyV1{
+						{Property: "#property:email"},
+						{Property: "#property:signup_method"},
+					},
+					Variants: localcatalog.VariantsV1{
+						{
+							Type:          "discriminator",
+							Discriminator: "#property:signup_method",
+							Cases: []localcatalog.VariantCaseV1{
+								{
+									DisplayName: "Email",
+									Match:       []any{"email"},
+									Properties: []localcatalog.PropertyReferenceV1{
+										{Property: "#property:email"},
+									},
+								},
+							},
+							Default: localcatalog.DefaultPropertiesV1{
+								Properties: []localcatalog.PropertyReferenceV1{
+									{Property: "#property:email"},
+								},
+							},
+						},
+					},
+				},
+			},
+		}
+
+		results := validateCustomTypeSemanticV1(localcatalog.KindCustomTypes, specs.SpecVersionV1, nil, spec, graph)
+		assert.Equal(t, []rules.ValidationResult{{
+			Reference: "/types/0/variants/0/discriminator",
+			Message:   "discriminator property must be marked required: true in the parent's properties",
+		}}, results)
 	})
 
 	t.Run("missing refs, invalid discriminator, and duplicate name", func(t *testing.T) {
@@ -516,7 +566,7 @@ func TestCustomTypeSemanticValid_V1_VariantDuplicateProperties(t *testing.T) {
 					Type:    "object",
 					Properties: []localcatalog.CustomTypePropertyV1{
 						{Property: "#property:email"},
-						{Property: "#property:method"},
+						{Property: "#property:method", Required: true},
 					},
 					Variants: localcatalog.VariantsV1{
 						{
@@ -574,7 +624,7 @@ func TestCustomTypeSemanticValid_V1_VariantDuplicateProperties(t *testing.T) {
 					Type:    "object",
 					Properties: []localcatalog.CustomTypePropertyV1{
 						{Property: "#property:email"},
-						{Property: "#property:method"},
+						{Property: "#property:method", Required: true},
 					},
 					Variants: localcatalog.VariantsV1{
 						{

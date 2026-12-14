@@ -82,11 +82,15 @@ func validateTrackingPlanVariantsV1(spec localcatalog.TrackingPlanV1, graph *res
 		ruleRef := fmt.Sprintf("/rules/%d", i)
 
 		ownRefs := make([]string, 0, len(rule.Properties))
+		var requiredRefs []string
 		for _, prop := range rule.Properties {
 			ownRefs = append(ownRefs, prop.Property)
+			if prop.Required {
+				requiredRefs = append(requiredRefs, prop.Property)
+			}
 		}
 		results = append(results, variant.ValidateVariantSemanticV1(
-			rule.Variants, ownRefs, ruleRef, graph,
+			rule.Variants, ownRefs, requiredRefs, ruleRef, graph,
 		)...)
 	}
 	return results

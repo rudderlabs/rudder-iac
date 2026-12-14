@@ -12,6 +12,7 @@
       "androidKotlin": "cloud"
     },
     "projectId": "rudder-cli-e2e",
+    "authMethod": "serviceAccountKey",
     "eventToTopicMap": [
       {
         "from": "Product Viewed",

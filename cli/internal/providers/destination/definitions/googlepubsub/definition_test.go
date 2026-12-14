@@ -28,7 +28,7 @@ func TestNewDefinitionMetadata(t *testing.T) {
 
 	expectedSourceTypes := []string{
 		"android", "android_kotlin", "ios", "ios_swift", "web",
-		"unity", "react_native", "flutter", "cordova", "cloud",
+		"unity", "react_native", "flutter", "cordova", "cloud", "warehouse",
 	}
 	assert.Equal(t, expectedSourceTypes, registered.SupportedSourceTypes())
 
@@ -40,8 +40,15 @@ func TestNewDefinitionMetadata(t *testing.T) {
 
 	assert.NotContains(t, registered.SupportedSourceTypes(), "amp")
 	assert.NotContains(t, registered.SupportedSourceTypes(), "shopify")
-	assert.NotContains(t, registered.SupportedSourceTypes(), "warehouse")
+
+	// db-config.json declares neither rETL field, so the backend fallback applies.
+	assert.Nil(t, googlepubsub.NewDefinition().SyncBehaviours)
+	assert.Equal(t, []string{"upsert", "mirror", "full"}, registered.SyncBehaviours())
+	assert.False(t, registered.SupportsVisualMapper())
+
 	assert.Empty(t, registered.GatedKeyPaths())
+
+	assert.Equal(t, map[string]any{"auth_method": "serviceAccountKey"}, registered.ConfigDefaults())
 
 	byAPI, err := registry.GetByAPIType("GOOGLEPUBSUB", 1)
 	require.NoError(t, err)
@@ -97,6 +104,115 @@ func TestGooglePubSubConfigValidation(t *testing.T) {
 		require.NotEmpty(t, errors)
 		assert.Equal(t, "/credentials", errors[0].Path)
 		assert.Contains(t, errors[0].Message, "required")
+	})
+
+	t.Run("explicit serviceAccountKey still requires credentials", func(t *testing.T) {
+		t.Parallel()
+		config := minimalConfig()
+		config["auth_method"] = "serviceAccountKey"
+		delete(config, "credentials")
+
+		errors := registered.ValidateConfig(config)
+
+		require.Len(t, errors, 1)
+		assert.Equal(t, "/credentials", errors[0].Path)
+		assert.Contains(t, errors[0].Message, "required")
+	})
+
+	t.Run("unknown auth_method rejected", func(t *testing.T) {
+		t.Parallel()
+		config := minimalConfig()
+		config["auth_method"] = "oauth"
+
+		errors := registered.ValidateConfig(config)
+
+		require.Len(t, errors, 1)
+		assert.Equal(t, "/auth_method", errors[0].Path)
+		assert.Contains(t, errors[0].Message, "must be one of")
+	})
+
+	workloadIdentityConfig := func() map[string]any {
+		return map[string]any{
+			"project_id":                       "rudder-cli-e2e",
+			"auth_method":                      "workloadIdentityFederation",
+			"workload_identity_project_number": "123456789012",
+			"workload_identity_pool_id":        "rudderstack-pool",
+			"workload_identity_provider_id":    "rudderstack-provider",
+		}
+	}
+
+	t.Run("workload identity federation needs no credentials", func(t *testing.T) {
+		t.Parallel()
+
+		errors := registered.ValidateConfig(workloadIdentityConfig())
+
+		assert.Empty(t, errors)
+	})
+
+	t.Run("workload identity federation accepts a target service account", func(t *testing.T) {
+		t.Parallel()
+		config := workloadIdentityConfig()
+		config["workload_identity_target_service_account"] = "publisher@rudder-cli-e2e.iam.gserviceaccount.com"
+
+		errors := registered.ValidateConfig(config)
+
+		assert.Empty(t, errors)
+	})
+
+	t.Run("workload identity federation requires its identifiers", func(t *testing.T) {
+		t.Parallel()
+
+		for _, key := range []string{
+			"workload_identity_project_number",
+			"workload_identity_pool_id",
+			"workload_identity_provider_id",
+		} {
+			t.Run(key, func(t *testing.T) {
+				t.Parallel()
+				config := workloadIdentityConfig()
+				delete(config, key)
+
+				errors := registered.ValidateConfig(config)
+
+				require.Len(t, errors, 1)
+				assert.Equal(t, "/"+key, errors[0].Path)
+				assert.Contains(t, errors[0].Message, "required")
+			})
+		}
+	})
+
+	t.Run("workload identity fields reject invalid values", func(t *testing.T) {
+		t.Parallel()
+
+		cases := []struct {
+			name  string
+			key   string
+			value string
+		}{
+			{"project number with letters", "workload_identity_project_number", "project-123"},
+			{"project number over 20 digits", "workload_identity_project_number", strings.Repeat("1", 21)},
+			// schema.json declares the bare regex, so the backend rejects a template here.
+			{"project number as template", "workload_identity_project_number", "{{ config.number || 123 }}"},
+			{"pool id under 4 characters", "workload_identity_pool_id", "abc"},
+			{"pool id with uppercase", "workload_identity_pool_id", "Rudder-Pool"},
+			{"pool id with reserved gcp- prefix", "workload_identity_pool_id", "gcp-pool"},
+			{"provider id over 32 characters", "workload_identity_provider_id", strings.Repeat("a", 33)},
+			{"provider id with reserved gcp- prefix", "workload_identity_provider_id", "gcp-provider"},
+			{"target service account outside iam.gserviceaccount.com", "workload_identity_target_service_account", "publisher@example.com"},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				config := workloadIdentityConfig()
+				config[tc.key] = tc.value
+
+				errors := registered.ValidateConfig(config)
+
+				require.Len(t, errors, 1)
+				assert.Equal(t, "/"+tc.key, errors[0].Path)
+			})
+		}
 	})
 
 	t.Run("valid minimal config", func(t *testing.T) {
@@ -288,14 +404,14 @@ func TestGooglePubSubConfigValidation(t *testing.T) {
 		t.Parallel()
 		config := minimalConfig()
 		config["consent_management"] = map[string]any{
-			"warehouse": []any{},
+			"amp": []any{},
 		}
 
 		errors := registered.ValidateConfig(config)
 
 		require.Len(t, errors, 1)
-		assert.Equal(t, "/consent_management/warehouse", errors[0].Path)
-		assert.Contains(t, errors[0].Message, "source type 'warehouse' is not supported")
+		assert.Equal(t, "/consent_management/amp", errors[0].Path)
+		assert.Contains(t, errors[0].Message, "source type 'amp' is not supported")
 	})
 
 	t.Run("invalid consent provider rejected", func(t *testing.T) {
@@ -388,6 +504,25 @@ func TestGooglePubSubConversionRoundTrip(t *testing.T) {
 			}`,
 		},
 		{
+			Name: "workload identity federation",
+			LocalJSON: `{
+				"project_id": "rudder-cli-e2e",
+				"auth_method": "workloadIdentityFederation",
+				"workload_identity_project_number": "123456789012",
+				"workload_identity_pool_id": "rudderstack-pool",
+				"workload_identity_provider_id": "rudderstack-provider",
+				"workload_identity_target_service_account": "publisher@rudder-cli-e2e.iam.gserviceaccount.com"
+			}`,
+			APIJSON: `{
+				"projectId": "rudder-cli-e2e",
+				"authMethod": "workloadIdentityFederation",
+				"workloadIdentityProjectNumber": "123456789012",
+				"workloadIdentityPoolId": "rudderstack-pool",
+				"workloadIdentityProviderId": "rudderstack-provider",
+				"workloadIdentityTargetServiceAccount": "publisher@rudder-cli-e2e.iam.gserviceaccount.com"
+			}`,
+		},
+		{
 			Name: "consent source boundary mappings",
 			LocalJSON: `{
 				"project_id": "rudder-cli-e2e",
@@ -406,5 +541,6 @@ func TestGooglePubSubConversionRoundTrip(t *testing.T) {
 				}
 			}`,
 		},
+		testutil.WarehouseSettings,
 	})
 }
