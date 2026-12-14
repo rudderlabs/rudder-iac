@@ -17,6 +17,10 @@ on:
   pull_request:
     branches:
       - main
+  # The merge queue waits for the required checks on this event. It takes no path
+  # filter, so every merge group runs the tests, docs-only ones included.
+  merge_group:
+    types: [checks_requested]
 
 # Supersession, keyed per PR: a new commit cancels the older run of that same PR
 # instead of letting every intermediate commit spend a full e2e suite against the live
@@ -28,8 +32,8 @@ on:
 #
 # Keyed on the PR number, not github.head_ref: head_ref is only a branch name, so two
 # PRs sharing one (typically from different forks) would cancel each other. The number
-# is unset outside pull_request, so push runs fall back to github.run_id: a group of
-# one, never cancelled.
+# is unset outside pull_request, so push and merge_group runs fall back to
+# github.run_id: a group of one, never cancelled.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -43,8 +47,9 @@ jobs:
   # below skip on its answer.
   changes:
     name: "detect code changes"
-    # A push run has already passed the workflow-level filter. With this job skipped,
-    # its output is empty and the test jobs below still run.
+    # A push run has already passed the workflow-level filter, and a merge group always
+    # runs the tests. With this job skipped, its output is empty and the test jobs below
+    # still run.
     if: github.event_name == 'pull_request'
     runs-on: "ubuntu-24.04"
     permissions:
@@ -103,8 +108,8 @@ jobs:
         run: go version
 
       # No concurrency group on purpose: unit runs are free to overlap across PRs,
-      # which is what keeps a fast signal on every PR now that queued e2e runs get
-      # superseded.
+      # which is what keeps a fast signal on every PR while e2e runs wait their turn
+      # for the shared workspace.
       - name: running unit tests
         run: make test
 
@@ -124,6 +129,7 @@ jobs:
     needs: changes
     # Same gate as the unit job. Dependabot runs do not get RUDDERSTACK_ACCESS_TOKEN,
     # so they skip the live-workspace suite; main's post-merge run still covers the bump.
+    # A merge group does not accept a skip: see e2e-result.
     if: >-
       ${{ !cancelled() && needs.changes.outputs.code != 'false'
       && github.actor != 'dependabot[bot]' }}
@@ -138,16 +144,14 @@ jobs:
     # never overlap.
     #
     # cancel-in-progress stays false — supersession belongs to the workflow-level group
-    # above, not here. Do not add `queue: max`: the default single-pending-slot
-    # behaviour drops redundant queued runs, which is itself a saving.
+    # above, not here.
     #
-    # That single-pending-slot behaviour is also this group's one sharp edge, and the
-    # reason the `e2e-result` job exists. A concurrency group holds at most one running
-    # and one pending job: when a third arrives, the *pending* one is cancelled outright.
-    # With several PRs pushing at once that is routine — on 16 Sep, #847's queued job was
-    # evicted by runs from #849 and #851 ninety seconds later, and surfaced on #847 as a
-    # red check on a tree whose e2e had passed twice. Eviction is a scheduling outcome,
-    # not a test result, so it must not be reported as one.
+    # queue: max keeps up to 100 jobs waiting. The default keeps one and cancels it when
+    # another arrives, which used to be a welcome saving. It is not safe for a merge
+    # group: an evicted run fails the required check and drops the pull request from the
+    # queue, and any PR or main push could cause that. A newer commit on a PR still
+    # cancels that PR's older run through the workflow-level group. Every other member
+    # of this group needs queue: max too, or its arrival may cancel the waiting jobs.
     #
     # The group name is deliberately the one the pre-split workflow used. Renaming it
     # would open a window where a run on the old definition and a run on the new one
@@ -155,6 +159,7 @@ jobs:
     concurrency:
       group: test-and-upload-code-coverage
       cancel-in-progress: false
+      queue: max
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -239,16 +244,20 @@ jobs:
           disable_search: true
           files: coverage-e2e.out
 
-  # The check the PR surface shows for e2e. It exists to tell two things apart that
-  # GitHub renders identically on the `e2e` job:
+  # The check the PR surface and the merge queue show for e2e. It exists to tell two
+  # things apart that GitHub renders identically on the `e2e` job:
   #
   #   failure   — the suite ran and something broke. Red, and it should be.
-  #   cancelled — the job never started (0 steps): evicted from the shared-workspace
-  #               queue by a later run, so this tree got no e2e signal at all.
+  #   cancelled — the run was stopped before it gave a result, for example because the
+  #               shared-workspace queue was full.
   #
-  # The second is not a result about the code, so it does not fail the PR — but it is
-  # not silently green either: the job writes to the step summary and annotates the run,
-  # so "e2e did not run" is visible rather than inferred from a green tick.
+  # In a merge group only success passes. Nothing tests the tree again before it
+  # lands, so cancelled and skipped fail like a failure does.
+  #
+  # Elsewhere the second is not a result about the code, so it does not fail the PR —
+  # but it is not silently green either: the job writes to the step summary and
+  # annotates the run, so "e2e did not run" is visible rather than inferred from a
+  # green tick.
   #
   # A cancellation of the whole workflow run (someone hits cancel, or the workflow-level
   # per-PR group supersedes it) cancels this job too, so it cannot mask that case.
@@ -262,7 +271,13 @@ jobs:
       - name: report the e2e outcome
         env:
           RESULT: ${{ needs.e2e.result }}
+          EVENT: ${{ github.event_name }}
         run: |
+          if [[ "$EVENT" == "merge_group" && "$RESULT" != "success" ]]; then
+            echo "::error title=e2e did not pass::The 'e2e tests (run)' job ended as '$RESULT'. A merge group needs a pass. Add the pull request to the queue again."
+            echo "### e2e did not pass in the merge group: $RESULT" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           case "$RESULT" in
             success)
               echo "e2e suite passed." >> "$GITHUB_STEP_SUMMARY"
@@ -271,13 +286,12 @@ jobs:
               echo "e2e suite skipped for this run." >> "$GITHUB_STEP_SUMMARY"
               ;;
             cancelled)
-              echo "::warning title=e2e did not run::Evicted from the shared-workspace queue by a later run, so this tree has no e2e signal. Re-run the job to get one; main's post-merge run is the authority."
+              echo "::warning title=e2e did not run::The e2e job was cancelled, so this tree has no e2e signal. Re-run the job to get one; main's post-merge run is the authority."
               {
                 echo "### e2e did not run"
                 echo
-                echo "The suite holds a mutex over a single shared workspace. A concurrency group"
-                echo "keeps at most one running and one pending job, so a later run evicted this"
-                echo "one before it started — **this is a scheduling outcome, not a test result**."
+                echo "The e2e job was cancelled before it gave a result, for example because the"
+                echo "shared-workspace queue was full. **This is not a test result**."
                 echo
                 echo "Re-run the \`e2e tests (run)\` job to get a signal for this tree."
               } >> "$GITHUB_STEP_SUMMARY"
