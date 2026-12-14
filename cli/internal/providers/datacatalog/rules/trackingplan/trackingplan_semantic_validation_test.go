@@ -248,7 +248,7 @@ func TestTrackingPlanSemanticValid_VariantDiscriminator(t *testing.T) {
 		assert.Empty(t, results, "string discriminator in own properties — no errors")
 	})
 
-	t.Run("optional discriminator — error", func(t *testing.T) {
+	t.Run("optional discriminator — allowed", func(t *testing.T) {
 		t.Parallel()
 
 		graph := resources.NewGraph()
@@ -284,10 +284,7 @@ func TestTrackingPlanSemanticValid_VariantDiscriminator(t *testing.T) {
 		}
 
 		results := validateTrackingPlanSemantic(localcatalog.KindTrackingPlans, specs.SpecVersionV0_1, nil, spec, graph)
-		assert.Equal(t, []rules.ValidationResult{{
-			Reference: "/rules/0/variants/0/discriminator",
-			Message:   "discriminator property must be marked required: true in the parent's properties",
-		}}, results)
+		assert.Empty(t, results)
 	})
 
 	t.Run("valid discriminator type — integer", func(t *testing.T) {
@@ -998,7 +995,7 @@ func TestTrackingPlanSemanticValid_V1VariantDiscriminator(t *testing.T) {
 		assert.Empty(t, results, "string discriminator in own properties — no errors")
 	})
 
-	t.Run("optional discriminator — error", func(t *testing.T) {
+	t.Run("optional discriminator — allowed", func(t *testing.T) {
 		t.Parallel()
 
 		graph := resources.NewGraph()
@@ -1036,10 +1033,7 @@ func TestTrackingPlanSemanticValid_V1VariantDiscriminator(t *testing.T) {
 		}
 
 		results := validateTrackingPlanSemanticV1(localcatalog.KindTrackingPlansV1, specs.SpecVersionV1, nil, spec, graph)
-		assert.Equal(t, []rules.ValidationResult{{
-			Reference: "/rules/0/variants/0/discriminator",
-			Message:   "discriminator property must be marked required: true in the parent's properties",
-		}}, results)
+		assert.Empty(t, results)
 	})
 
 	t.Run("invalid discriminator type — object", func(t *testing.T) {
