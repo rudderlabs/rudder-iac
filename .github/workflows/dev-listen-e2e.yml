@@ -124,9 +124,17 @@ jobs:
       # each listener they start.
       - name: sources listen e2e
         run: go test -race -count=1 ./cli/tests -run TestSourcesListen -v
+      # A merge group only replays the seed corpus. Live fuzzing uses random inputs,
+      # so it could drop an unrelated pull request from the queue. It stays on pull
+      # requests, pushes and the nightly run.
+      - name: replay the fuzz seed corpus
+        if: github.event_name == 'merge_group'
+        run: go test -count=1 ./cli/internal/devlisten/ingest -run '^Fuzz'
       - name: fuzz the body reader
+        if: github.event_name != 'merge_group'
         run: go test ./cli/internal/devlisten/ingest -run '^$' -fuzz '^FuzzBody$' -fuzztime 30s
       - name: fuzz the query scan
+        if: github.event_name != 'merge_group'
         run: go test ./cli/internal/devlisten/ingest -run '^$' -fuzz '^FuzzQueryValue$' -fuzztime 30s
       # A fuzz failure writes the failing input here. Keep it to replay locally.
       - name: upload failing fuzz inputs
