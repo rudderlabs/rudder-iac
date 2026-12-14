@@ -157,13 +157,6 @@ func TestGetAvailableExperimentalFlags(t *testing.T) {
 		"every ExperimentalConfig field should produce a flag")
 }
 
-func TestIsValidExperimentalFlag_SourcesListen(t *testing.T) {
-	t.Parallel()
-
-	assert.True(t, IsValidExperimentalFlag("sourcesListen"))
-	assert.Equal(t, "RUDDERSTACK_X_SOURCES_LISTEN", GetEnvironmentVariableName("sourcesListen"))
-}
-
 func TestIsValidExperimentalFlag_OAuthAccounts(t *testing.T) {
 	t.Parallel()
 

@@ -67,7 +67,6 @@ func recovery() {
 var (
 	debugCmd        *cobra.Command
 	experimentalCmd *cobra.Command
-	devCmd          *cobra.Command
 	datagraphCmd    *cobra.Command
 )
 
@@ -104,8 +103,7 @@ func init() {
 	rootCmd.AddCommand(debugCmd)
 	rootCmd.AddCommand(experimentalCmd)
 
-	devCmd = sourcescmd.NewCmdSources()
-	rootCmd.AddCommand(devCmd)
+	rootCmd.AddCommand(sourcescmd.NewCmdSources())
 
 	rootCmd.AddCommand(typer.NewCmdTyper())
 	rootCmd.AddCommand(transformations.NewCmdTransformations())
@@ -130,10 +128,6 @@ func initConfig() {
 	// in order to avoid confusion between Experimental and ExperimentalFlags when used to toggle experimental features
 	if viper.GetBool("experimental") {
 		experimentalCmd.Hidden = false
-	}
-
-	if config.GetConfig().ExperimentalFlags.SourcesListen {
-		devCmd.Hidden = false
 	}
 
 	if config.GetConfig().ExperimentalFlags.OAuthAccounts {

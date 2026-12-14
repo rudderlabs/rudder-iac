@@ -69,8 +69,7 @@ jobs:
       - uses: actions/setup-go@7a3fe6cf4cb3a834922a1244abfce67bcef6a0c5 # v6.2.0
         with:
           go-version-file: go.mod
-      # TestMain builds the binary once. The tests set the gate variables for
-      # each listener they start.
+      # TestMain builds the binary once.
       - name: sources listen e2e
         run: go test -race -count=1 ./cli/tests -run TestSourcesListen -v
       - name: fuzz the body reader

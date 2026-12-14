@@ -14,15 +14,12 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/config"
 )
 
-// TestMain turns sourcesListen on for the whole package; cli/tests covers the
-// flag-off path through the binary.
+// TestMain keeps the developer's config and telemetry out of the tests.
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "dev-test-*")
 	if err != nil {
 		panic(err)
 	}
-	_ = os.Setenv("RUDDERSTACK_CLI_EXPERIMENTAL", "true")
-	_ = os.Setenv("RUDDERSTACK_X_SOURCES_LISTEN", "true")
 	_ = os.Setenv("RUDDERSTACK_CLI_TELEMETRY_DISABLED", "true")
 	config.InitConfig(filepath.Join(dir, "config.json"))
 
@@ -43,12 +40,6 @@ func execute(args ...string) (stdout, stderr string, err error) {
 	err = root.Execute()
 
 	return out.String(), errOut.String(), err
-}
-
-func TestNewCmdDevIsHidden(t *testing.T) {
-	t.Parallel()
-
-	require.True(t, NewCmdSources().Hidden)
 }
 
 func TestDevPrintsHelp(t *testing.T) {
@@ -92,20 +83,4 @@ func TestDevUsageErrors(t *testing.T) {
 			require.Equal(t, tc.want+"\nNext: rudder-cli sources --help\n", stderr)
 		})
 	}
-}
-
-// Cobra runs only the nearest PersistentPreRunE, so a child with its own
-// would skip the experimental gate.
-func TestNoChildReplacesTheGate(t *testing.T) {
-	t.Parallel()
-
-	var walk func(*cobra.Command)
-	walk = func(c *cobra.Command) {
-		for _, child := range c.Commands() {
-			require.Nil(t, child.PersistentPreRunE, child.CommandPath())
-			require.Nil(t, child.PersistentPreRun, child.CommandPath())
-			walk(child)
-		}
-	}
-	walk(NewCmdSources())
 }
