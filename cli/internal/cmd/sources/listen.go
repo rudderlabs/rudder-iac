@@ -40,6 +40,19 @@ type listenOptions struct {
 	allowHosts []string
 	store      bool
 	out        string
+	// create opens the --out file; nil means createOut. Tests replace it.
+	create func(name string) (outFile, error)
+}
+
+type outFile interface {
+	io.WriteCloser
+	Sync() error
+}
+
+// createOut uses O_EXCL, so a second listener fails at start instead of
+// sharing the file. The events can hold personal data, so only the owner reads it.
+func createOut(name string) (outFile, error) {
+	return os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 }
 
 func newCmdListen() *cobra.Command {
@@ -176,10 +189,13 @@ func (o listenOptions) validate() *usageError {
 // so a pipe sees nothing else; the ready line goes to stderr.
 func runListen(ctx context.Context, stdout, stderr io.Writer, opts listenOptions, version string) error {
 	out, outName := stdout, "stdout"
+	var file outFile
 	if opts.out != "" {
-		// O_EXCL makes a second listener fail at start instead of sharing
-		// the file. The events can hold personal data, so only the owner reads it.
-		f, err := os.OpenFile(opts.out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		create := opts.create
+		if create == nil {
+			create = createOut
+		}
+		f, err := create(opts.out)
 		switch {
 		case errors.Is(err, fs.ErrExist):
 			return startupError(stderr, "out_exists", fmt.Errorf("--out %s exists; give a new file", opts.out),
@@ -188,7 +204,7 @@ func runListen(ctx context.Context, stdout, stderr io.Writer, opts listenOptions
 			return startupError(stderr, "listen_failed", fmt.Errorf("creating --out: %w", err), "rudder-cli sources listen --help")
 		}
 		defer func() { _ = f.Close() }()
-		out, outName = f, opts.out
+		file, out, outName = f, f, opts.out
 	}
 	srv, err := devlisten.Start(devlisten.Config{
 		Port:       opts.port,
@@ -201,6 +217,10 @@ func runListen(ctx context.Context, stdout, stderr io.Writer, opts listenOptions
 		Stamp:      opts.out != "",
 		Log:        stderr,
 	})
+	if err != nil && file != nil {
+		// Left behind, the empty file makes the same command fail with out_exists.
+		_ = os.Remove(opts.out)
+	}
 	switch {
 	case errors.Is(err, devlisten.ErrPortInUse):
 		return startupError(stderr, "port_in_use", err, "rudder-cli sources listen --port 0")
@@ -258,6 +278,14 @@ func runListen(ctx context.Context, stdout, stderr io.Writer, opts listenOptions
 			fmt.Errorf("writing events to %s: %w; the listener stopped, and %d accepted %s never written",
 				outName, outFailed, lost, events),
 			"rudder-cli sources listen --help")
+	}
+	if file != nil {
+		// Some file systems report a failed write only here.
+		if err := errors.Join(file.Sync(), file.Close()); err != nil {
+			return startupError(stderr, "output_failed",
+				fmt.Errorf("closing %s: %w; events may not have reached the disk", outName, err),
+				"rudder-cli sources listen --help")
+		}
 	}
 	if served != nil {
 		return startupError(stderr, "listen_failed", fmt.Errorf("serving: %w", served), "rudder-cli sources listen --help")

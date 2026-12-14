@@ -66,7 +66,8 @@ listener keeps nothing in memory, so a long run uses no more memory than a short
 one. If stdout is a pipe that stops reading, the SDK's request waits for it. If an
 event cannot be written, because the reader closed the pipe or the disk is full,
 the listener stops and exits 1 with `output_failed` on stderr. The error says how
-many accepted events were never written.
+many accepted events were never written. With `--out`, the last line of the file
+can then be half written: drop it.
 
 `--port 0` takes a free port, so parallel runs never collide; read the port from
 the ready line. A fixed port that is taken exits 1 with `port_in_use`. `--bind

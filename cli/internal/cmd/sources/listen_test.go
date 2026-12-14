@@ -346,6 +346,49 @@ func TestListenOutRefusesAFileThatExists(t *testing.T) {
 	require.Equal(t, "kept\n", string(data))
 }
 
+func TestListenOutLeavesNoFileWhenItCannotStart(t *testing.T) {
+	t.Parallel()
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = taken.Close() })
+	path := filepath.Join(t.TempDir(), "events")
+	var stderr bytes.Buffer
+
+	err = runListen(context.Background(), io.Discard, &stderr,
+		listenOptions{bind: "127.0.0.1", port: taken.Addr().(*net.TCPAddr).Port, out: path}, "1.2.3")
+
+	var silent *cmderrors.SilentError
+	require.ErrorAs(t, err, &silent)
+	require.Equal(t, "port_in_use", lastError(t, stderr.String()).Code)
+	require.NoFileExists(t, path, "the same command must work once the port is free")
+}
+
+// unsyncedFile takes every write and fails to reach the disk, as a network
+// file system over quota does.
+type unsyncedFile struct{ io.Writer }
+
+func (unsyncedFile) Sync() error  { return syscall.EDQUOT }
+func (unsyncedFile) Close() error { return nil }
+
+func TestListenReportsAnOutFileThatDidNotReachTheDisk(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var stderr bytes.Buffer
+
+	err := runListen(ctx, io.Discard, &stderr, listenOptions{
+		bind:   "127.0.0.1",
+		out:    "events",
+		create: func(string) (outFile, error) { return unsyncedFile{io.Discard}, nil },
+	}, "1.2.3")
+
+	var silent *cmderrors.SilentError
+	require.ErrorAs(t, err, &silent)
+	got := lastError(t, stderr.String())
+	require.Equal(t, "output_failed", got.Code)
+	require.Equal(t, "closing events: "+syscall.EDQUOT.Error()+"; events may not have reached the disk", got.Message)
+}
+
 // failingWriter fails every write, as a closed pipe or a full disk does.
 type failingWriter struct{}
 
