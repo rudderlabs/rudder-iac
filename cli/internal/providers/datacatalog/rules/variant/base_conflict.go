@@ -8,12 +8,9 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/validation/rules"
 )
 
-// ClosedObject is true when the parent of the variants is an object that does
-// not allow additional properties.
-type ClosedObject bool
-
 // checkBaseConflicts rejects variant properties that no event could satisfy
-// next to the base properties. It applies to a single variant too.
+// next to the base properties. It applies to a single variant too. closed is
+// true when the parent is an object that does not allow additional properties.
 func checkBaseConflicts(shapes []variantShape, baseRefs []string, closed bool, graph *resources.Graph) []rules.ValidationResult {
 	baseByName := make(map[string]string, len(baseRefs))
 	for _, ref := range baseRefs {

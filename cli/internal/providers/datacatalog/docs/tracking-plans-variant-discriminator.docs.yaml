@@ -46,8 +46,8 @@ match_behavior:
                 - type: event_rule
                   id: signed_up_rule
                   event:
-                  $ref: "#/events/plans/signed_up"
-                  allow_unplanned: false
+                    $ref: "#/events/plans/signed_up"
+                    allow_unplanned: false
                   properties:
                     - $ref: "#/properties/plans/tier"
                       required: true
@@ -101,8 +101,8 @@ match_behavior:
                 - type: event_rule
                   id: signed_up_rule
                   event:
-                  $ref: "#/events/plans/signed_up"
-                  allow_unplanned: false
+                    $ref: "#/events/plans/signed_up"
+                    allow_unplanned: false
                   properties:
                     - $ref: "#/properties/plans/tier"
                       required: true
@@ -120,6 +120,65 @@ match_behavior:
             reference: "/spec/rules/0/variants/0/cases/0/match/0"
             severity: "warning"
             message_contains: "is not one of the enum values"
+      - example_id: "tp-match-legacy-optional-discriminator"
+        title: "Discriminator not marked required"
+        files:
+          props.yaml: |
+            version: rudder/0.1
+            kind: properties
+            metadata:
+              name: plans
+            spec:
+              properties:
+                - id: tier
+                  name: tier
+                  type: string
+                  propConfig:
+                    enum: [silver, gold]
+                - id: seats
+                  name: seats
+                  type: integer
+          events.yaml: |
+            version: rudder/0.1
+            kind: events
+            metadata:
+              name: plans
+            spec:
+              events:
+                - id: signed_up
+                  name: Signed Up
+                  event_type: track
+          spec.yaml: |
+            version: rudder/0.1
+            kind: tp
+            metadata:
+              name: signup-plan
+            spec:
+              id: signup_plan
+              display_name: Signup Plan
+              rules:
+                - type: event_rule
+                  id: signed_up_rule
+                  event:
+                    $ref: "#/events/plans/signed_up"
+                    allow_unplanned: false
+                  properties:
+                    - $ref: "#/properties/plans/tier"
+                      required: false
+                  variants:
+                    - type: discriminator
+                      discriminator: "#/properties/plans/tier"
+                      cases:
+                        - display_name: "Paid"
+                          match: [gold]
+                          properties:
+                            - $ref: "#/properties/plans/seats"
+                              required: true
+        expected_diagnostics:
+          - file: "spec.yaml"
+            reference: "/spec/rules/0/variants/0/discriminator"
+            severity: "warning"
+            message_contains: "is not marked required"
   - applies_to:
       - kind: "tracking-plan"
         version: "rudder/v1"
@@ -234,3 +293,60 @@ match_behavior:
             reference: "/spec/rules/0/variants/0/cases/0/match/0"
             severity: "warning"
             message_contains: "is not one of the enum values"
+      - example_id: "tp-match-v1-optional-discriminator"
+        title: "Discriminator not marked required"
+        files:
+          props.yaml: |
+            version: rudder/v1
+            kind: properties
+            metadata:
+              name: plans
+            spec:
+              properties:
+                - id: tier
+                  name: tier
+                  type: string
+                  config:
+                    enum: [silver, gold]
+                - id: seats
+                  name: seats
+                  type: integer
+          events.yaml: |
+            version: rudder/v1
+            kind: events
+            metadata:
+              name: plans
+            spec:
+              events:
+                - id: signed_up
+                  name: Signed Up
+                  event_type: track
+          spec.yaml: |
+            version: rudder/v1
+            kind: tracking-plan
+            metadata:
+              name: signup-plan
+            spec:
+              id: signup_plan
+              display_name: Signup Plan
+              rules:
+                - type: event_rule
+                  id: signed_up_rule
+                  event: "#event:signed_up"
+                  properties:
+                    - property: "#property:tier"
+                      required: false
+                  variants:
+                    - type: discriminator
+                      discriminator: "#property:tier"
+                      cases:
+                        - display_name: "Paid"
+                          match: [gold]
+                          properties:
+                            - property: "#property:seats"
+                              required: true
+        expected_diagnostics:
+          - file: "spec.yaml"
+            reference: "/spec/rules/0/variants/0/discriminator"
+            severity: "warning"
+            message_contains: "is not marked required"

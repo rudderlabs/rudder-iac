@@ -27,7 +27,7 @@ func TestValidateVariantSemanticV1_BaseConflicts(t *testing.T) {
 
 	for name, tc := range map[string]struct {
 		variant  localcatalog.VariantV1
-		closed   ClosedObject
+		closed   bool
 		expected []rules.ValidationResult
 	}{
 		"case property named like a base property": {
@@ -99,7 +99,7 @@ func TestValidateVariantSemanticV0_BaseConflicts(t *testing.T) {
 		Default: []localcatalog.PropertyReference{{Ref: "#property:email"}},
 	}}
 
-	results := ValidateVariantSemanticV0(variants, multiVariantOwn, "/rules/0", multiVariantGraph(), ClosedObject(true))
+	results := ValidateVariantSemanticV0(variants, multiVariantOwn, "/rules/0", multiVariantGraph(), true)
 	assert.Equal(t, []rules.ValidationResult{
 		{Reference: "/rules/0/variants/0/cases/0/properties/0/$ref", Message: sameNameAsBaseMessage},
 		{Reference: "/rules/0/variants/0/default/0/$ref", Message: closedObjectMessage},

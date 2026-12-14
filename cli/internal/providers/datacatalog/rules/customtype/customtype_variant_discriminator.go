@@ -33,8 +33,7 @@ func NewCustomTypeVariantDiscriminatorRule() rules.Rule {
 						variants = variant.FromV0(item.Variants)
 						path     = fmt.Sprintf("/types/%d", i)
 					)
-					results = append(results, variant.CheckOptionalDiscriminators(variants, optional, path)...)
-					results = append(results, variant.CheckMatchValues(variants, path, graph)...)
+					results = append(results, variant.CheckDiscriminators(variants, optional, path, graph)...)
 				}
 				return results
 			},
@@ -54,8 +53,7 @@ func NewCustomTypeVariantDiscriminatorRule() rules.Rule {
 						variants = variant.FromV1(item.Variants)
 						path     = fmt.Sprintf("/types/%d", i)
 					)
-					results = append(results, variant.CheckOptionalDiscriminators(variants, optional, path)...)
-					results = append(results, variant.CheckMatchValues(variants, path, graph)...)
+					results = append(results, variant.CheckDiscriminators(variants, optional, path, graph)...)
 				}
 				return results
 			},

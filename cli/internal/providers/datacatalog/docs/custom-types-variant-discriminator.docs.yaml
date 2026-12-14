@@ -92,6 +92,51 @@ match_behavior:
             reference: "/spec/types/0/variants/0/cases/0/match/0"
             severity: "warning"
             message_contains: "is not one of the enum values"
+      - example_id: "ct-match-legacy-optional-discriminator"
+        title: "Discriminator not marked required"
+        files:
+          props.yaml: |
+            version: rudder/0.1
+            kind: properties
+            metadata:
+              name: plans
+            spec:
+              properties:
+                - id: tier
+                  name: tier
+                  type: string
+                  propConfig:
+                    enum: [silver, gold]
+                - id: seats
+                  name: seats
+                  type: integer
+          spec.yaml: |
+            version: rudder/0.1
+            kind: custom-types
+            metadata:
+              name: account-types
+            spec:
+              types:
+                - id: account
+                  name: Account
+                  type: object
+                  properties:
+                    - $ref: "#/properties/plans/tier"
+                      required: false
+                  variants:
+                    - type: discriminator
+                      discriminator: "#/properties/plans/tier"
+                      cases:
+                        - display_name: "Paid"
+                          match: [gold]
+                          properties:
+                            - $ref: "#/properties/plans/seats"
+                              required: true
+        expected_diagnostics:
+          - file: "spec.yaml"
+            reference: "/spec/types/0/variants/0/discriminator"
+            severity: "warning"
+            message_contains: "is not marked required"
   - applies_to:
       - kind: "custom-types"
         version: "rudder/v1"
@@ -182,3 +227,48 @@ match_behavior:
             reference: "/spec/types/0/variants/0/cases/0/match/0"
             severity: "warning"
             message_contains: "is not one of the enum values"
+      - example_id: "ct-match-v1-optional-discriminator"
+        title: "Discriminator not marked required"
+        files:
+          props.yaml: |
+            version: rudder/v1
+            kind: properties
+            metadata:
+              name: plans
+            spec:
+              properties:
+                - id: tier
+                  name: tier
+                  type: string
+                  config:
+                    enum: [silver, gold]
+                - id: seats
+                  name: seats
+                  type: integer
+          spec.yaml: |
+            version: rudder/v1
+            kind: custom-types
+            metadata:
+              name: account-types
+            spec:
+              types:
+                - id: account
+                  name: Account
+                  type: object
+                  properties:
+                    - property: "#property:tier"
+                      required: false
+                  variants:
+                    - type: discriminator
+                      discriminator: "#property:tier"
+                      cases:
+                        - display_name: "Paid"
+                          match: [gold]
+                          properties:
+                            - property: "#property:seats"
+                              required: true
+        expected_diagnostics:
+          - file: "spec.yaml"
+            reference: "/spec/types/0/variants/0/discriminator"
+            severity: "warning"
+            message_contains: "is not marked required"
