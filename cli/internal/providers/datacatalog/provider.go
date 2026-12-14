@@ -390,8 +390,8 @@ func (p *Provider) SemanticRules() []rules.Rule {
 		eventRules.NewEventSemanticValidRule(),
 		categoryRules.NewCategorySemanticValidRule(),
 		customtypeRules.NewCustomTypeSemanticValidRule(),
-		customtypeRules.NewCustomTypeVariantMatchValuesRule(),
+		customtypeRules.NewCustomTypeVariantDiscriminatorRule(),
 		trackingplanRules.NewTrackingPlanSemanticValidRule(eventRuleIncludesEnabled),
-		trackingplanRules.NewTrackingPlanVariantMatchValuesRule(),
+		trackingplanRules.NewTrackingPlanVariantDiscriminatorRule(),
 	}
 }

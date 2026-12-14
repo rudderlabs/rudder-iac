@@ -27,3 +27,14 @@ func TestCheckMatchValues(t *testing.T) {
 		{Reference: "/rules/0/variants/1/cases/1/match/0", Message: "match value 'usa' does not match the pattern ^[A-Z]{2}$, so no valid event matches it"},
 	}, results)
 }
+
+func TestCheckOptionalDiscriminators(t *testing.T) {
+	results := CheckOptionalDiscriminators([]MatchedVariant{
+		{Discriminator: "#property:tier"},
+		{Discriminator: "#property:code"},
+	}, []string{"#property:code"}, "/rules/0")
+
+	assert.Equal(t, []rules.ValidationResult{
+		{Reference: "/rules/0/variants/1/discriminator", Message: "discriminator property is not marked required: true, so no case or default applies when it is missing"},
+	}, results)
+}

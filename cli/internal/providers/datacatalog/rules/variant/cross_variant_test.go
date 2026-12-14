@@ -45,7 +45,7 @@ func TestValidateVariantSemanticV1_MultipleVariants(t *testing.T) {
 			v1Variant("#property:plan", localcatalog.PropertyReferenceV1{Property: "#property:coupon"}),
 		}
 
-		results := ValidateVariantSemanticV1(variants, multiVariantOwn, multiVariantOwn, "/rules/0", multiVariantGraph())
+		results := ValidateVariantSemanticV1(variants, multiVariantOwn, "/rules/0", multiVariantGraph())
 		assert.Empty(t, results)
 	})
 
@@ -57,7 +57,7 @@ func TestValidateVariantSemanticV1_MultipleVariants(t *testing.T) {
 			v1Variant("#property:plan", localcatalog.PropertyReferenceV1{Property: "#property:email"}),
 		}
 
-		results := ValidateVariantSemanticV1(variants, multiVariantOwn, multiVariantOwn, "/rules/0", multiVariantGraph())
+		results := ValidateVariantSemanticV1(variants, multiVariantOwn, "/rules/0", multiVariantGraph())
 		assert.Empty(t, results)
 	})
 
@@ -69,7 +69,7 @@ func TestValidateVariantSemanticV1_MultipleVariants(t *testing.T) {
 			v1Variant("#property:method", localcatalog.PropertyReferenceV1{Property: "#property:coupon"}),
 		}
 
-		results := ValidateVariantSemanticV1(variants, multiVariantOwn, multiVariantOwn, "/rules/0", multiVariantGraph())
+		results := ValidateVariantSemanticV1(variants, multiVariantOwn, "/rules/0", multiVariantGraph())
 		assert.Equal(t, []rules.ValidationResult{{
 			Reference: "/rules/0/variants/1/discriminator",
 			Message:   "discriminator '#property:method' is already used by variant 0, each variant needs its own discriminator",
@@ -84,7 +84,7 @@ func TestValidateVariantSemanticV1_MultipleVariants(t *testing.T) {
 			v1Variant("#property:plan", localcatalog.PropertyReferenceV1{Property: "#property:email_alt"}),
 		}
 
-		results := ValidateVariantSemanticV1(variants, multiVariantOwn, multiVariantOwn, "/rules/0", multiVariantGraph())
+		results := ValidateVariantSemanticV1(variants, multiVariantOwn, "/rules/0", multiVariantGraph())
 		assert.Equal(t, []rules.ValidationResult{{
 			Reference: "/rules/0/variants/1/cases/0/properties/0/property",
 			Message:   "property '#property:email_alt' has the same name 'email' as '#property:email' in variant 0, rename or remove one of them",
@@ -99,7 +99,7 @@ func TestValidateVariantSemanticV1_MultipleVariants(t *testing.T) {
 			v1Variant("#property:plan", localcatalog.PropertyReferenceV1{Property: "#property:method_alt"}),
 		}
 
-		results := ValidateVariantSemanticV1(variants, multiVariantOwn, multiVariantOwn, "/rules/0", multiVariantGraph())
+		results := ValidateVariantSemanticV1(variants, multiVariantOwn, "/rules/0", multiVariantGraph())
 		assert.Equal(t, []rules.ValidationResult{{
 			Reference: "/rules/0/variants/1/cases/0/properties/0/property",
 			Message:   "property '#property:method_alt' has the same name 'method' as '#property:method' in variant 0, rename or remove one of them",
@@ -137,7 +137,7 @@ func TestValidateVariantSemanticV1_MultipleVariants(t *testing.T) {
 				}},
 			},
 		} {
-			results := ValidateVariantSemanticV1(tc.variants, multiVariantOwn, multiVariantOwn, "/rules/0", multiVariantGraph())
+			results := ValidateVariantSemanticV1(tc.variants, multiVariantOwn, "/rules/0", multiVariantGraph())
 			assert.Equal(t, tc.expected, results, name)
 		}
 	})
@@ -150,7 +150,7 @@ func TestValidateVariantSemanticV1_MultipleVariants(t *testing.T) {
 			v1Variant("#property:plan", localcatalog.PropertyReferenceV1{Property: "#property:method", Required: true}),
 		}
 
-		results := ValidateVariantSemanticV1(variants, multiVariantOwn, multiVariantOwn, "/rules/0", multiVariantGraph())
+		results := ValidateVariantSemanticV1(variants, multiVariantOwn, "/rules/0", multiVariantGraph())
 		assert.Equal(t, []rules.ValidationResult{{
 			Reference: "/rules/0/variants/1/cases/0/properties/0/property",
 			Message:   "variant 1 lists '#property:method', the discriminator of variant 0, remove it from this variant",
@@ -181,7 +181,7 @@ func TestValidateVariantSemanticV0_MultipleVariants(t *testing.T) {
 			v0("#property:plan", "#property:coupon"),
 		}
 
-		results := ValidateVariantSemanticV0(variants, multiVariantOwn, multiVariantOwn, "/rules/0", multiVariantGraph())
+		results := ValidateVariantSemanticV0(variants, multiVariantOwn, "/rules/0", multiVariantGraph())
 		assert.Empty(t, results)
 	})
 
@@ -193,7 +193,7 @@ func TestValidateVariantSemanticV0_MultipleVariants(t *testing.T) {
 			v0("#property:method", "#property:coupon"),
 		}
 
-		results := ValidateVariantSemanticV0(variants, multiVariantOwn, multiVariantOwn, "/rules/0", multiVariantGraph())
+		results := ValidateVariantSemanticV0(variants, multiVariantOwn, "/rules/0", multiVariantGraph())
 		assert.Equal(t, []rules.ValidationResult{{
 			Reference: "/rules/0/variants/1/discriminator",
 			Message:   "discriminator '#property:method' is already used by variant 0, each variant needs its own discriminator",
@@ -208,7 +208,7 @@ func TestValidateVariantSemanticV0_MultipleVariants(t *testing.T) {
 			v0("#property:plan", "#property:email_alt"),
 		}
 
-		results := ValidateVariantSemanticV0(variants, multiVariantOwn, multiVariantOwn, "/rules/0", multiVariantGraph())
+		results := ValidateVariantSemanticV0(variants, multiVariantOwn, "/rules/0", multiVariantGraph())
 		assert.Equal(t, []rules.ValidationResult{{
 			Reference: "/rules/0/variants/1/cases/0/properties/0/$ref",
 			Message:   "property '#property:email_alt' has the same name 'email' as '#property:email' in variant 0, rename or remove one of them",

@@ -44,6 +44,22 @@ func CheckMatchValues(variants []MatchedVariant, basePath string, graph *resourc
 	return results
 }
 
+// CheckOptionalDiscriminators reports discriminators the parent lists without
+// requiring them. That is allowed, but the variant checks nothing without one.
+func CheckOptionalDiscriminators(variants []MatchedVariant, optionalRefs []string, basePath string) []rules.ValidationResult {
+	var results []rules.ValidationResult
+	for i, v := range variants {
+		if !slices.Contains(optionalRefs, v.Discriminator) {
+			continue
+		}
+		results = append(results, rules.ValidationResult{
+			Reference: fmt.Sprintf("%s/variants/%d/discriminator", basePath, i),
+			Message:   "discriminator property is not marked required: true, so no case or default applies when it is missing",
+		})
+	}
+	return results
+}
+
 // discriminatorConfig returns the rules of the discriminator property, or of its
 // custom type. Unresolved references are reported by the error rules.
 func discriminatorConfig(ref string, graph *resources.Graph) map[string]any {

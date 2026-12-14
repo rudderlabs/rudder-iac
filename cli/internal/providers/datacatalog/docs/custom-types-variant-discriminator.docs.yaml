@@ -1,4 +1,4 @@
-rule_id: "datacatalog/custom-types/variant-match-values"
+rule_id: "datacatalog/custom-types/variant-discriminator"
 match_behavior:
   - applies_to:
       - kind: "custom-types"

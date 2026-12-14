@@ -79,7 +79,7 @@ func TestValidateVariantSemanticV1_BaseConflicts(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			results := ValidateVariantSemanticV1(localcatalog.VariantsV1{tc.variant}, multiVariantOwn, multiVariantOwn, "/rules/0", multiVariantGraph(), tc.closed)
+			results := ValidateVariantSemanticV1(localcatalog.VariantsV1{tc.variant}, multiVariantOwn, "/rules/0", multiVariantGraph(), tc.closed)
 			assert.Equal(t, tc.expected, results)
 		})
 	}
@@ -99,7 +99,7 @@ func TestValidateVariantSemanticV0_BaseConflicts(t *testing.T) {
 		Default: []localcatalog.PropertyReference{{Ref: "#property:email"}},
 	}}
 
-	results := ValidateVariantSemanticV0(variants, multiVariantOwn, multiVariantOwn, "/rules/0", multiVariantGraph(), ClosedObject(true))
+	results := ValidateVariantSemanticV0(variants, multiVariantOwn, "/rules/0", multiVariantGraph(), ClosedObject(true))
 	assert.Equal(t, []rules.ValidationResult{
 		{Reference: "/rules/0/variants/0/cases/0/properties/0/$ref", Message: sameNameAsBaseMessage},
 		{Reference: "/rules/0/variants/0/default/0/$ref", Message: closedObjectMessage},
