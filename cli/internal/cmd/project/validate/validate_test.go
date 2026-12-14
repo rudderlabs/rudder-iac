@@ -240,7 +240,6 @@ func TestValidateTracksRunFailureAsErrored(t *testing.T) {
 		Command: "validate",
 		Errored: true,
 		Extras: []telemetry.KV{
-			{K: "location", V: location},
 			{K: "json", V: false},
 		},
 	}}, *calls)

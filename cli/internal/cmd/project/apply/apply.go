@@ -154,7 +154,6 @@ func NewCmdApply() *cobra.Command {
 
 			defer func() {
 				telemetry.TrackCommand(telemetry.CommandName(cmd), err, []telemetry.KV{
-					{K: "location", V: location},
 					{K: "dryRun", V: dryRun},
 					{K: "confirm", V: confirm},
 					{K: "json", V: jsonOutput},
