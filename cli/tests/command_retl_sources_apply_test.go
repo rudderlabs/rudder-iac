@@ -33,7 +33,7 @@ const (
 // apply the account alone, read its id back and feed it to the sources through
 // a generated var file.
 //
-// Gated behind RUN_RETL_E2E; test-with-coverage.yml records why.
+// Gated behind RUN_RETL_E2E; .github/workflows/e2e.yml records why.
 func TestRETLSourcesApply(t *testing.T) {
 	if os.Getenv("RUN_RETL_E2E") != "1" {
 		t.Skip("set RUN_RETL_E2E=1; this suite applies to a live workspace")

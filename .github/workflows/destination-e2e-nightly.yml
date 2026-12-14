@@ -17,11 +17,11 @@ jobs:
     name: "destination e2e tests (live control plane)"
     runs-on: "ubuntu-24.04"
     timeout-minutes: 30
-    # Shares the mutex with test-with-coverage.yml's e2e job: both destroy and
+    # Shares the mutex with the e2e job in e2e.yml: both destroy and
     # snapshot the same workspace, so they must never overlap. Concurrency groups
     # are repository-wide, so the matching name serializes across workflows.
     # queue: max must match too, or this job's arrival may cancel a waiting merge
-    # group run.
+    # group or release run.
     concurrency:
       group: test-and-upload-code-coverage
       cancel-in-progress: false

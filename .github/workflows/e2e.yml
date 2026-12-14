@@ -1,0 +1,134 @@
+# The live control plane e2e suite. test-with-coverage.yml calls it for merge
+# groups and pushes. release.yml calls it on the release tag before it publishes.
+name: e2e suite
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: ref to test, such as refs/tags/v1.2.3; leave empty to test the caller's commit
+        type: string
+        required: false
+        default: ""
+    secrets:
+      RUDDERSTACK_ACCESS_TOKEN:
+        required: true
+      CODECOV_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    name: "e2e tests (run)"
+    runs-on: "ubuntu-24.04"
+    timeout-minutes: 30
+    # The mutex over the single shared workspace. These tests open with a workspace-wide
+    # destroy and count-guard their snapshots over every managed resource, so two must
+    # never overlap.
+    #
+    # cancel-in-progress stays false: a new arrival must wait, not stop the run that
+    # holds the workspace.
+    #
+    # queue: max keeps up to 100 jobs waiting. The default keeps one and cancels it when
+    # another arrives. That is not safe for a merge group or a release: an evicted run
+    # drops the pull request from the queue or blocks publishing, and any main push
+    # could cause that. Every other member of this group needs queue: max too, or its
+    # arrival may cancel the waiting jobs.
+    #
+    # The group name is deliberately the one the pre-split workflow used. Renaming it
+    # would open a window where a run on the old definition and a run on the new one
+    # hold different group names and write to the same workspace at once.
+    concurrency:
+      group: test-and-upload-code-coverage
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: checkout
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          # Empty means the caller's commit.
+          ref: ${{ inputs.ref }}
+          # This job never pushes, but it uploads artifacts. Don't leave the git
+          # credential on disk where an upload could capture it (zizmor
+          # artipacked). Matches gen-rule-docs.yml.
+          persist-credentials: false
+
+      - name: setup go
+        uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00 # v6.0.0
+        with:
+          check-latest: true
+          cache: true
+          go-version: "~1.25"
+
+      - name: checking go version
+        run: go version
+
+      - name: running e2e tests
+        run: make test-e2e
+        env:
+          RUDDERSTACK_API_URL: ${{ vars.RUDDERSTACK_API_URL }}
+          RUDDERSTACK_ACCESS_TOKEN: ${{ secrets.RUDDERSTACK_ACCESS_TOKEN }}
+          RUDDERSTACK_CLI_DEBUG: ${{ vars.RUDDERSTACK_CLI_DEBUG }}
+          RUDDERSTACK_CLI_TELEMETRY_DISABLED: ${{ vars.RUDDERSTACK_CLI_TELEMETRY_DISABLED }}
+          RUDDERSTACK_CLI_EXPERIMENTAL: ${{ vars.RUDDERSTACK_CLI_EXPERIMENTAL }}
+          # Matters because a run can be cancelled: a run killed mid-
+          # TestDestinationsApply skips its t.Cleanup destroy and leaves unverified
+          # destinations upstream, and with the flag off the next run's opening
+          # destroy fails hard in destination LoadResources ("managed destination ...
+          # has unregistered type"), which needs manual repair. Every e2e test already
+          # sets it for itself via allowManagedResidue, so this is a
+          # backstop for one that forgets and a way to flip it without a code change.
+          # The variable does not exist yet; unset, this resolves to empty.
+          RUDDERSTACK_X_UNVERIFIED_DESTINATIONS: ${{ vars.RUDDERSTACK_X_UNVERIFIED_DESTINATIONS }}
+          # RUN_DESTINATION_E2E is deliberately not passed: TestDestinationsApply
+          # makes ~225 destination writes, each posting to the production outbox, so
+          # it runs once a day in destination-e2e-nightly.yml instead of on every
+          # commit.
+          #
+          # Gates TestConnectionsApply, which opens with the same workspace-wide
+          # destroy. Same rule: set the repository variable to 1 only while that
+          # workspace is disposable.
+          RUN_CONNECTION_E2E: ${{ vars.RUN_CONNECTION_E2E }}
+          # Gates the seven RETL suites. Passed as a literal rather than through a
+          # repository variable on purpose: RUN_CONNECTION_E2E above reads
+          # ${{ vars.RUN_CONNECTION_E2E }}, that variable has never been defined,
+          # and DEX-901 found the suite it gates has therefore never run. A gate
+          # wired to an undefined variable is silent disablement. The gate exists
+          # so a local `go test ./cli/...` does not apply to whatever workspace
+          # ~/.rudder/config.json names; in this lane it is always on.
+          RUN_RETL_E2E: "1"
+          # Gates TestImportReferencesManagedTransformation. A literal, not a
+          # repository variable: a gate wired to an undefined variable silently never
+          # runs. The gate only keeps a local `go test ./cli/...` off whatever
+          # workspace ~/.rudder/config.json names; this lane's workspace is disposable.
+          RUN_IMPORT_E2E: "1"
+
+      # Only this job drives the binary, so only it produces CLI logs. upload-artifact
+      # rejects a duplicate artifact name within a run, so no other job of a calling
+      # workflow may upload one. if-no-files-found: a cancelled run may die before the
+      # log exists.
+      - name: upload cli logs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: cli.log
+          path: ~/.rudder/cli.log
+          if-no-files-found: ignore
+
+      # Not for a release run: Codecov would file the tag's coverage under the
+      # commit that main is on when the run starts.
+      - name: upload e2e coverage to Codecov
+        if: inputs.ref == ''
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          slug: rudderlabs/rudder-iac
+          flags: e2e
+          disable_search: true
+          files: coverage-e2e.out

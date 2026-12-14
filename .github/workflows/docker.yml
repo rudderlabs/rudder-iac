@@ -1,8 +1,14 @@
 name: Docker Build and Push
 
 on:
-  repository_dispatch:
-    types: [release-created]
+  # release.yml calls this for a release, after e2e passes on the tag. Do not add a
+  # release trigger here: it would publish without that run. In a called workflow
+  # github.event_name and the event payload are the caller's, so the
+  # repository_dispatch checks below still match a release.
+  workflow_call:
+    secrets:
+      DOCKERHUB_TOKEN:
+        required: true
   pull_request:
     types: [opened, synchronize]
 
@@ -20,8 +26,10 @@ jobs:
 
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
-          # For repository_dispatch, checkout the specific tag
-          ref: ${{ github.event.client_payload.tag || github.ref }}
+          # For a release, check out the tag that e2e passed on. refs/tags/,
+          # because for a bare name checkout takes a branch of that name over
+          # the tag.
+          ref: ${{ github.event.client_payload.tag && format('refs/tags/{0}', github.event.client_payload.tag) || github.ref }}
 
       - name: Docker Setup
         uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1
