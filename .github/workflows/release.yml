@@ -12,8 +12,29 @@ permissions:
   # id-token: write
 
 jobs:
-  # Nothing below publishes unless e2e passes on the release tag: every other job
-  # needs this one, directly or through another job, so a failed, cancelled or
+  # A malformed dispatch payload stops here, before e2e touches the live workspace
+  # or anything is published.
+  check-tag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      # Whoever sends the dispatch sets client_payload.tag, so it reaches the
+      # shell only through env, and only once it looks like a release tag.
+      - name: Check the tag
+        env:
+          TAG: ${{ github.event.client_payload.tag }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::client_payload.tag is not a vX.Y.Z tag"
+            exit 1
+          fi
+
+  # Nothing below publishes unless e2e passes on the release tag: every publishing
+  # job needs e2e, directly or through another job, so a failed, cancelled or
   # skipped e2e skips them all.
   #
   # release-please has already created the tag and the GitHub release by now. Until
@@ -23,6 +44,7 @@ jobs:
   # the same tag and uses the workflow files of the first run. If the code at the
   # tag is broken, do not move the tag: fix main and cut a new release.
   e2e:
+    needs: check-tag
     name: "e2e"
     uses: ./.github/workflows/e2e.yml
     with:

@@ -164,7 +164,7 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           if [[ "$EVENT" == "merge_group" && "$RESULT" != "success" ]]; then
-            echo "::error title=e2e did not pass::The 'e2e tests (run)' job ended as '$RESULT'. A merge group needs a pass. Add the pull request to the queue again."
+            echo "::error title=e2e did not pass::The 'e2e / e2e tests (run)' job ended as '$RESULT'. A merge group needs a pass. Add the pull request to the queue again."
             echo "### e2e did not pass in the merge group: $RESULT" >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
@@ -192,11 +192,11 @@ jobs:
                 echo "The e2e job was cancelled before it gave a result, for example because the"
                 echo "shared-workspace queue was full. **This is not a test result**."
                 echo
-                echo "Re-run the \`e2e tests (run)\` job to get a signal for this tree."
+                echo "Re-run the \`e2e / e2e tests (run)\` job to get a signal for this tree."
               } >> "$GITHUB_STEP_SUMMARY"
               ;;
             *)
-              echo "::error title=e2e failed::The e2e suite ran and failed. See the 'e2e tests (run)' job."
+              echo "::error title=e2e failed::The e2e suite ran and failed. See the 'e2e / e2e tests (run)' job."
               echo "### e2e suite failed" >> "$GITHUB_STEP_SUMMARY"
               exit 1
               ;;
