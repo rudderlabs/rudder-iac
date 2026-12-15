@@ -31,6 +31,28 @@ type Destination struct {
 	Transformation *DestinationTransformationLink `json:"transformation,omitempty"`
 }
 
+// defaultDestinationVersion is the definition major a destination without a
+// stored version runs on: config-backend's DEFAULT_MAJOR_VERSION, applied by
+// Destination.resolveMajor.
+const defaultDestinationVersion = 1
+
+// UnmarshalJSON reads a missing or null version as defaultDestinationVersion.
+// Destinations created before definitions were versioned store no version, and
+// read as 0 they would match no registered definition: import would skip them
+// and a managed one would fail every apply.
+func (d *Destination) UnmarshalJSON(data []byte) error {
+	type plain Destination
+	var decoded plain
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	if decoded.Version == 0 {
+		decoded.Version = defaultDestinationVersion
+	}
+	*d = Destination(decoded)
+	return nil
+}
+
 // VersionInfo is the lifecycle advisory the API attaches to a destination whose stored major is not
 // its definition's current one: whether that major is still supported or already retired, how
 // urgently the user should move, and where the upgrade is documented.

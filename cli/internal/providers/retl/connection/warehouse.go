@@ -91,9 +91,10 @@ func AcceptedSyncBehaviours(sourceDefinition string, destinationAccepted []strin
 // to widen the other.
 //
 // Mirroring needs the destination's field set declared up front, which is what
-// the vdm-next destinations do through their own config. The JSON mapper and
-// object mapping declare no such set, so a spec cannot carry mirror there
-// however the two endpoints feel about it.
+// the vdm-next destinations do through their own config and the Customer.io
+// destinations through destination_config. The JSON mapper and object mapping
+// declare no such set, so a spec cannot carry mirror there however the two
+// endpoints feel about it.
 //
 // On object mapping that is stricter than the backend, deliberately. The
 // backend refuses mirror on the JSON mapper alone (FLOWS_DISALLOWING_MIRROR in
@@ -105,7 +106,7 @@ func AcceptedSyncBehaviours(sourceDefinition string, destinationAccepted []strin
 // connection that cannot do what its spec says.
 func specSupportsSyncBehaviour(behaviour string, flow Flow) bool {
 	if behaviour == string(retlClient.SyncBehaviourMirror) {
-		return flow == FlowVisualMapperV2
+		return flow == FlowVisualMapperV2 || flow == FlowDestinationSpecific
 	}
 	return true
 }

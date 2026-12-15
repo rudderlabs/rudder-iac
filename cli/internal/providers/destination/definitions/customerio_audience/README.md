@@ -33,7 +33,7 @@ spec:
       warehouse: cloud
 ```
 
-The above example uses `{{ .VAR }}` references for the site ID and both API keys — see [Secrets](#secrets). Rudder CLI creates and updates the destination, but it can't connect any source to it — see [Connect a source](#connect-a-source).
+The above example uses `{{ .VAR }}` references for the site ID and both API keys — see [Secrets](#secrets). Rudder CLI connects Reverse ETL sources to it, but no event stream source — see [Connect a source](#connect-a-source).
 
 ## Config keys
 
@@ -84,7 +84,7 @@ Both keys are objects keyed by the local source type — the tokens listed under
 
 Maps each source type you connect to the mode its events reach Customer.io Audience in. Customer.io Audience accepts only `warehouse: cloud`.
 
-- Rudder CLI can't connect a source to this destination, so no check ever asks for the entry — see [Connect a source](#connect-a-source).
+- A Reverse ETL connection doesn't need the entry: `warehouse` connects in `cloud` mode unless the destination names another mode.
 
 ```yaml
 connection_mode:
@@ -107,9 +107,6 @@ Customer.io Audience accepts events from these source types in the mentioned con
 
 ## Connect a source
 
-> [!WARNING]
-> Rudder CLI can't connect any source to Customer.io Audience. It refuses every event stream source by type, and every Reverse ETL connection by flow. Connect a Reverse ETL source to this destination in the dashboard instead.
-
 **Event stream sources aren't supported.** Customer.io Audience accepts only `warehouse`, the type a Reverse ETL source resolves to. Every event stream source resolves to a type it doesn't accept — a JavaScript source to `web`, and webhook and server-side SDK sources to `cloud` — and reports, for example:
 
 ```text
@@ -117,15 +114,37 @@ destination 'customerio-audience-prod' (type 'customerio_audience') does not sup
 source type 'web' is not among supported source types: warehouse
 ```
 
-**Reverse ETL connections are refused outright.** A Reverse ETL source resolves to `warehouse`, which the definition accepts, but Customer.io Audience syncs segments through a destination-specific Reverse ETL flow that Rudder CLI doesn't support:
+**Reverse ETL connections run Customer.io Audience's own flow.** The connection names the Customer.io segment under `destination_config`:
 
-```text
-destination api type "CUSTOMERIO_AUDIENCE" uses a destination-specific rETL flow, which is not supported
+```yaml
+version: rudder/v1
+kind: retl-connections
+metadata:
+  name: retl-connections
+spec:
+  connections:
+    - id: users-to-audience
+      source: "#retl-source-sql-model:users"
+      destination: "#destination:customerio-audience-prod"
+      config:
+        sync_behaviour: mirror
+        schedule:
+          type: manual
+        identifiers:
+          - from: email
+            to: email
+        destination_config:
+          audience_id: 12345
 ```
 
-Neither refusal depends on the destination config, so no `config` change clears it.
+- `destination_config.audience_id` is required and must be a positive integer. `destination_config.object` is not allowed.
+- `identifiers` holds exactly one identifier, which targets a Customer.io identifier such as `email` or `id`.
+- `sync_behaviour` is `mirror`, the only behaviour Customer.io Audience accepts.
+- `object`, `event`, `constants` and `cursor_column` are not allowed.
+- Several Reverse ETL sources can connect to the same Customer.io Audience destination. A source and a destination still connect once per project.
+- `destination_config` can't change after the connection is created. Delete and recreate the connection to sync another segment.
 
-`rudder-cli import` skips a Customer.io Audience connection made in the dashboard for the same reason, and leaves it in the workspace unchanged.
+Customer.io Audience has no legacy JSON mapper connections. `rudder-cli import` skips a connection without `destination_config.audienceId` and leaves it in the workspace unchanged.
 
 ## Secrets
 

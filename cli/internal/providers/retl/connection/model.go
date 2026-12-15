@@ -123,8 +123,9 @@ type ConnectionSpec struct {
 // field is an error rather than a silently dropped setting. Object is a pointer
 // so validation can tell an omitted object (a JSON mapper connection) from an
 // explicitly empty one, which is a spec error. SyncBehaviour lists mirror,
-// which only a visual-mapper-v2 connection can use; V-R2 refuses it on the
-// other flows, where the destination's field set is not declared up front.
+// which only a visual-mapper-v2 or destination-specific connection can use;
+// V-R2 refuses it on the other flows, where the destination's field set is not
+// declared up front.
 type ConfigSpec struct {
 	SyncBehaviour string            `json:"sync_behaviour"          mapstructure:"sync_behaviour" validate:"required,oneof=upsert mirror full"`
 	Schedule      ScheduleSpec      `json:"schedule"                mapstructure:"schedule"`
@@ -135,6 +136,20 @@ type ConfigSpec struct {
 	Object        *string           `json:"object,omitempty"        mapstructure:"object"         validate:"omitempty,pattern=retl_object_name"`
 	CursorColumn  string            `json:"cursor_column,omitempty" mapstructure:"cursor_column"  validate:"excluded_unless=SyncBehaviour upsert,omitempty,pattern=retl_column_name"`
 	SyncSettings  *SyncSettingsSpec `json:"sync_settings,omitempty" mapstructure:"sync_settings"`
+
+	DestinationConfig *DestinationConfigSpec `json:"destination_config,omitempty" mapstructure:"destination_config"`
+}
+
+// DestinationConfigSpec is the integration-owned config a destination-specific
+// flow requires, and the only place such a connection names its target. Each
+// destination takes exactly one of the fields: Customer.io Audience the
+// audience, Customer.io the object. The connection semantic rule enforces the
+// pairing, since it depends on the destination rather than on this spec.
+// Object takes any name: the backend loads the valid objects from Customer.io
+// itself, so a fixed list here would refuse objects it accepts.
+type DestinationConfigSpec struct {
+	AudienceID *int    `json:"audience_id,omitempty" mapstructure:"audience_id" validate:"omitempty,gte=1"`
+	Object     *string `json:"object,omitempty"      mapstructure:"object"      validate:"omitempty,pattern=retl_object_name"`
 }
 
 // ScheduleSpec is when the connection syncs. Which of the optional fields is
@@ -174,8 +189,10 @@ type ConstantSpec struct {
 // SyncSettingsSpec bundles the operational settings of a connection. Every
 // field is optional: what the spec omits keeps the backend default.
 type SyncSettingsSpec struct {
-	SyncLogs   *SyncLogsSpec   `json:"sync_logs,omitempty"   mapstructure:"sync_logs"`
-	FailedKeys *FailedKeysSpec `json:"failed_keys,omitempty" mapstructure:"failed_keys"`
+	SyncLogs          *SyncLogsSpec          `json:"sync_logs,omitempty"          mapstructure:"sync_logs"`
+	FailedKeys        *FailedKeysSpec        `json:"failed_keys,omitempty"        mapstructure:"failed_keys"`
+	ErrorDetails      *ErrorDetailsSpec      `json:"error_details,omitempty"      mapstructure:"error_details"`
+	MembershipHistory *MembershipHistorySpec `json:"membership_history,omitempty" mapstructure:"membership_history"`
 }
 
 // SyncLogsSpec controls retention of sync log snapshots. The pointers keep an
@@ -189,6 +206,22 @@ type SyncLogsSpec struct {
 // FailedKeysSpec controls retry behaviour for failed keys.
 type FailedKeysSpec struct {
 	Retry *bool `json:"retry,omitempty" mapstructure:"retry"`
+}
+
+// ErrorDetailsSpec controls whether the error text of failed records is kept in
+// the warehouse. It is off unless the spec turns it on, because that text can
+// carry PII.
+type ErrorDetailsSpec struct {
+	Enabled       *bool `json:"enabled,omitempty"        mapstructure:"enabled"`
+	RetentionDays *int  `json:"retention_days,omitempty" mapstructure:"retention_days" validate:"omitempty,gte=1"`
+}
+
+// MembershipHistorySpec controls durable audience membership history. An
+// omitted retention_days keeps history forever, which is also the backend
+// default. The bounds are the backend's MIN/MAX_MEMBERSHIP_HISTORY_RETENTION_DAYS.
+type MembershipHistorySpec struct {
+	Enabled       *bool `json:"enabled,omitempty"        mapstructure:"enabled"`
+	RetentionDays *int  `json:"retention_days,omitempty" mapstructure:"retention_days" validate:"omitempty,gte=30,lte=36500"`
 }
 
 // connectionResource is the graph-side representation of one connection: the

@@ -15,6 +15,7 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/event-stream/source"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -69,8 +70,9 @@ func TestLoadImportable(t *testing.T) {
 
 		require.NoError(t, err)
 		require.Len(t, mock.ListCalls, 1)
-		require.NotNil(t, mock.ListCalls[0].HasExternalID)
-		assert.False(t, *mock.ListCalls[0].HasExternalID, "must list only connections without an externalId")
+		// Unfiltered: the server's hasExternalId=false matches NULL only, and a
+		// connection stored with externalId "" is just as importable.
+		assert.Nil(t, mock.ListCalls[0].HasExternalID)
 
 		remotes := collection.GetAll(EventStreamConnectionResourceType)
 		require.Len(t, remotes, 1)
@@ -471,4 +473,37 @@ func TestList(t *testing.T) {
 			EnabledKey:       false,
 		},
 	}, result)
+}
+
+// The server's hasExternalId filter is "not NULL", so a connection stored with
+// externalId "" comes back from the managed listing. No spec can own an empty
+// id: it must stay out of state, where every such row would collide on one URN
+// and plan a delete, and be offered for import like a NULL one.
+func TestBlankExternalIDIsUnmanaged(t *testing.T) {
+	mock := &MockConnectionClient{
+		// The stub ignores the filter, as the server does for a '' row.
+		ListFunc: func(_ client.ListConnectionsOptions) (*client.ConnectionsPage, error) {
+			return &client.ConnectionsPage{Connections: []client.Connection{
+				{ID: "conn-managed", ExternalID: "android-to-s3", SourceID: "src-remote-1", DestinationID: "dst-remote-1"},
+				{ID: "conn-blank", ExternalID: "", SourceID: "src-remote-1", DestinationID: "dst-remote-1"},
+			}}, nil
+		},
+		GetDestinationsFunc: func() ([]client.Destination, error) {
+			return []client.Destination{{ID: "dst-remote-1", Name: "S3 Bucket", ExternalID: "s3"}}, nil
+		},
+	}
+	mock.SetGetSourcesFunc(func(_ context.Context) ([]sourceClient.EventStreamSource, error) {
+		return []sourceClient.EventStreamSource{
+			{ID: "src-remote-1", Name: "Android App", WorkspaceID: "workspace-123", ExternalID: "android"},
+		}, nil
+	})
+	h := NewHandler(mock, "event-stream")
+
+	remote, err := h.LoadResourcesFromRemote(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"conn-managed"}, lo.Keys(remote.GetAll(EventStreamConnectionResourceType)))
+
+	importable, err := h.LoadImportable(t.Context(), &mockNamer{})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"conn-blank"}, lo.Keys(importable.GetAll(EventStreamConnectionResourceType)))
 }

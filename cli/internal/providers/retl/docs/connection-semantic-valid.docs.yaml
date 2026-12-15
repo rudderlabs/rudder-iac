@@ -21,7 +21,16 @@ match_behavior:
   # and forbid it when it is, so the only sources that can omit it are the
   # exempt ones. So is V-R10,
   # because no destination that supports object mapping carries a hyphen in its
-  # type or API type. Known limitation: these checks see only
+  # type or API type. Customer.io and Customer.io Audience run a
+  # destination-specific flow, except a Customer.io connection with neither
+  # destination_config nor object, which is a legacy JSON mapper connection
+  # that can be imported and updated but not created: destination_config names
+  # the object or the audience, a top-level object, event, constants and cursor_column are
+  # refused, Customer.io Audience takes exactly one identifier and mirror only,
+  # and the destination may take several rETL sources. mirror is refused on
+  # the JSON mapper and object mapping flows. Membership history can only be
+  # enabled for a Lookout audience source (externalId lookout:audience:{id}),
+  # which a source the CLI manages never is. Known limitation: these checks see only
   # project-managed connections; a connection that exists remotely but is not in
   # the project is invisible at validate time.
   - applies_to:
@@ -209,6 +218,131 @@ match_behavior:
                     identifiers:
                       - from: email
                         to: user_id
+      - example_id: "retl-connection-semantic-valid-customerio-audience"
+        title: "Customer.io Audience connection"
+        description: "Customer.io Audience runs its own flow: destination_config names an existing audience, the sync mirrors it, and the single identifier targets a Customer.io field. Mappings are optional."
+        files:
+          model.yaml: *users-model
+          destination.yaml: &customerio-audience-destination |
+            # customerio_audience is unverified: validate this project with
+            # RUDDERSTACK_CLI_EXPERIMENTAL=true and
+            # RUDDERSTACK_X_UNVERIFIED_DESTINATIONS=true, or its type is
+            # unknown. The umbrella switch is required too: without it
+            # config.GetConfig clears every experimental flag.
+            version: rudder/v1
+            kind: destination
+            metadata:
+              name: my-customerio-audience
+            spec:
+              id: my-customerio-audience
+              display_name: Customer.io Audience
+              type: customerio_audience
+              enabled: true
+              definition_version: 1
+              config:
+                site_id: '{{ .MY_CUSTOMERIO_AUDIENCE_SITE_ID }}'
+                api_key: '{{ .MY_CUSTOMERIO_AUDIENCE_API_KEY }}'
+                app_api_key: '{{ .MY_CUSTOMERIO_AUDIENCE_APP_API_KEY }}'
+                region: US
+                connection_mode:
+                  warehouse: cloud
+          connections.yaml: |
+            version: rudder/v1
+            kind: retl-connections
+            metadata:
+              name: retl-connections
+            spec:
+              connections:
+                - id: users-to-audience
+                  source: "#retl-source-sql-model:users-model"
+                  destination: "#destination:my-customerio-audience"
+                  config:
+                    sync_behaviour: mirror
+                    schedule:
+                      type: manual
+                    identifiers:
+                      - from: email
+                        to: email
+                    destination_config:
+                      audience_id: 12345
+      - example_id: "retl-connection-semantic-valid-customerio"
+        title: "Customer.io connection syncing people"
+        description: "Customer.io runs its own flow: destination_config names the Customer.io object, which the backend checks against the workspace, and the sync upserts or mirrors it."
+        files:
+          model.yaml: *users-model
+          destination.yaml: &customerio-destination |
+            version: rudder/v1
+            kind: destination
+            metadata:
+              name: my-customerio
+            spec:
+              id: my-customerio
+              display_name: Customer.io
+              type: customerio
+              enabled: true
+              definition_version: 1
+              config:
+                site_id: '{{ .MY_CUSTOMERIO_SITE_ID }}'
+                api_key: '{{ .MY_CUSTOMERIO_API_KEY }}'
+                datacenter: US
+                user_id_identifier_type: id
+                connection_mode:
+                  warehouse: cloud
+          connections.yaml: |
+            version: rudder/v1
+            kind: retl-connections
+            metadata:
+              name: retl-connections
+            spec:
+              connections:
+                - id: users-to-customerio
+                  source: "#retl-source-sql-model:users-model"
+                  destination: "#destination:my-customerio"
+                  config:
+                    sync_behaviour: upsert
+                    schedule:
+                      type: basic
+                      every_minutes: 60
+                    identifiers:
+                      - from: user_id
+                        to: id
+                    mappings:
+                      - from: email
+                        to: email
+                    destination_config:
+                      object: person
+      - example_id: "retl-connection-semantic-valid-customerio-legacy-json-mapper"
+        title: "Legacy JSON mapper connection to Customer.io"
+        description: "A Customer.io connection without destination_config or object is a legacy JSON mapper connection, the shape the backend still stores for connections made before the destination-specific flow. It validates as a JSON mapper connection so an imported one can be updated. The backend creates no new connection of this shape, so applying it as a new connection fails and asks for destination_config.object."
+        files:
+          model.yaml: *users-model
+          destination.yaml: *customerio-destination
+          connections.yaml: |
+            version: rudder/v1
+            kind: retl-connections
+            metadata:
+              name: retl-connections
+            spec:
+              connections:
+                - id: users-to-customerio
+                  source: "#retl-source-sql-model:users-model"
+                  destination: "#destination:my-customerio"
+                  config:
+                    sync_behaviour: upsert
+                    schedule:
+                      type: basic
+                      every_minutes: 60
+                    event:
+                      type: identify
+                    identifiers:
+                      - from: user_id
+                        to: user_id
+                    mappings:
+                      - from: email
+                        to: traits.email
+                    constants:
+                      - key: traits.source
+                        value: warehouse
     invalid:
       - example_id: "retl-connection-semantic-source-not-found"
         title: "Connection whose rETL source does not exist in the project"
@@ -467,35 +601,39 @@ match_behavior:
             reference: "/spec/connections/0/destination"
             severity: "error"
             message_contains: "destination 'my-pixel-destination' config is missing fields required to connect a 'warehouse' source: access_token"
-      - example_id: "retl-connection-semantic-destination-specific-flow"
-        title: "Destination that drives rETL through its own flow"
-        description: "Customer.io Audience connections run a destination-specific flow this CLI does not support, whatever the connection config says."
+      - example_id: "retl-connection-semantic-customerio-audience-without-audience"
+        title: "Customer.io Audience connection that names no audience"
+        description: "A destination-specific flow takes its target from destination_config, so the audience is required."
         files:
           model.yaml: *users-model
-          destination.yaml: |
-            # customerio_audience is one of the two destinations running their own
-            # rETL flow, and it is unverified: validate this project with
-            # RUDDERSTACK_CLI_EXPERIMENTAL=true
-            # RUDDERSTACK_X_UNVERIFIED_DESTINATIONS=true or its type is unknown.
-            # Both are needed: the umbrella variable ungates the other one, and
-            # without it every experimental flag reads as false.
+          destination.yaml: *customerio-audience-destination
+          connections.yaml: |
             version: rudder/v1
-            kind: destination
+            kind: retl-connections
             metadata:
-              name: my-customerio-audience
+              name: retl-connections
             spec:
-              id: my-customerio-audience
-              display_name: Customer.io Audience
-              type: customerio_audience
-              enabled: true
-              definition_version: 1
-              config:
-                site_id: '{{ .MY_CUSTOMERIO_AUDIENCE_SITE_ID }}'
-                api_key: '{{ .MY_CUSTOMERIO_AUDIENCE_API_KEY }}'
-                app_api_key: '{{ .MY_CUSTOMERIO_AUDIENCE_APP_API_KEY }}'
-                region: US
-                connection_mode:
-                  warehouse: cloud
+              connections:
+                - id: users-to-audience
+                  source: "#retl-source-sql-model:users-model"
+                  destination: "#destination:my-customerio-audience"
+                  config:
+                    sync_behaviour: mirror
+                    schedule:
+                      type: manual
+                    identifiers:
+                      - from: email
+                        to: email
+        expected_diagnostics:
+          - file: "connections.yaml"
+            reference: "/spec/connections/0/config"
+            severity: "error"
+            message_contains: "'destination_config' is required for destination api type \"CUSTOMERIO_AUDIENCE\": set 'audience_id'"
+      - example_id: "retl-connection-semantic-customerio-audience-upsert"
+        title: "Upsert sync to Customer.io Audience, which accepts mirror only"
+        files:
+          model.yaml: *users-model
+          destination.yaml: *customerio-audience-destination
           connections.yaml: |
             version: rudder/v1
             kind: retl-connections
@@ -511,16 +649,47 @@ match_behavior:
                     schedule:
                       type: manual
                     identifiers:
+                      - from: email
+                        to: email
+                    destination_config:
+                      audience_id: 12345
+        expected_diagnostics:
+          - file: "connections.yaml"
+            reference: "/spec/connections/0/config/sync_behaviour"
+            severity: "error"
+            message_contains: "'sync_behaviour' must be one of [mirror] for source definition 'postgres' and destination 'my-customerio-audience' on the destination-specific flow"
+      - example_id: "retl-connection-semantic-destination-config-json-mapper"
+        title: "destination_config on a destination without its own flow"
+        files:
+          model.yaml: *users-model
+          destination.yaml: *http-destination
+          connections.yaml: |
+            version: rudder/v1
+            kind: retl-connections
+            metadata:
+              name: retl-connections
+            spec:
+              connections:
+                - id: users-to-webhook
+                  source: "#retl-source-sql-model:users-model"
+                  destination: "#destination:my-http-destination"
+                  config:
+                    sync_behaviour: upsert
+                    schedule:
+                      type: manual
+                    identifiers:
                       - from: user_id
                         to: user_id
                     mappings:
                       - from: email
                         to: traits.email
+                    destination_config:
+                      object: person
         expected_diagnostics:
           - file: "connections.yaml"
-            reference: "/spec/connections/0/destination"
+            reference: "/spec/connections/0/config/destination_config"
             severity: "error"
-            message_contains: "destination api type \"CUSTOMERIO_AUDIENCE\" uses a destination-specific rETL flow, which is not supported"
+            message_contains: "'destination_config' is not allowed: destination api type \"HTTP\" does not run a destination-specific rETL flow"
       - example_id: "retl-connection-semantic-object-without-visual-mapper"
         title: "Object on a destination that only runs the JSON mapper"
         files:
@@ -900,3 +1069,37 @@ match_behavior:
             reference: "/spec/connections/0/config/event"
             severity: "error"
             message_contains: "'event' is not allowed with object mapping"
+      - example_id: "retl-connection-semantic-membership-history-not-lookout"
+        title: "Membership history enabled on a source that is not a Lookout audience"
+        description: "The backend records membership history only for a Lookout audience source. Leaving it off, or setting only its retention, is accepted on any source."
+        files:
+          model.yaml: *users-model
+          destination.yaml: *http-destination
+          connections.yaml: |
+            version: rudder/v1
+            kind: retl-connections
+            metadata:
+              name: retl-connections
+            spec:
+              connections:
+                - id: users-to-webhook
+                  source: "#retl-source-sql-model:users-model"
+                  destination: "#destination:my-http-destination"
+                  config:
+                    sync_behaviour: upsert
+                    schedule:
+                      type: manual
+                    identifiers:
+                      - from: user_id
+                        to: user_id
+                    mappings:
+                      - from: email
+                        to: traits.email
+                    sync_settings:
+                      membership_history:
+                        enabled: true
+        expected_diagnostics:
+          - file: "connections.yaml"
+            reference: "/spec/connections/0/config/sync_settings/membership_history/enabled"
+            severity: "error"
+            message_contains: "membership history can only be enabled for a Lookout audience source"

@@ -11,7 +11,6 @@ import (
 	bingads "github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/bingads_offline_conversions"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/braze"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/common"
-	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/customerio"
 	customerioaudience "github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/customerio_audience"
 	facebookpixel "github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/facebook_pixel"
 	httpdest "github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/http"
@@ -545,12 +544,23 @@ func TestConnectionSemanticValid_DestinationCompatibility(t *testing.T) {
 			},
 		},
 		{
-			name:        "a destination driving its own rETL flow",
-			destination: destinationFixture{id: "my-cio-destination", typ: "customerio_audience", enabled: true, config: map[string]any{}},
-			expected: []rules.ValidationResult{{
-				Reference: "/connections/0/destination",
-				Message:   `destination api type "CUSTOMERIO_AUDIENCE" uses a destination-specific rETL flow, which is not supported`,
-			}},
+			// The destination decides the flow, so a JSON mapper config aimed at
+			// it is judged by the destination-specific rules.
+			name: "a JSON mapper config aimed at a destination driving its own rETL flow",
+			destination: destinationFixture{
+				id: "my-cio-destination", typ: "customerio_audience", enabled: true,
+				config: map[string]any{"connection_mode": map[string]any{"warehouse": "cloud"}},
+			},
+			expected: []rules.ValidationResult{
+				{
+					Reference: "/connections/0/config/destination_config",
+					Message:   `'destination_config' is required for destination api type "CUSTOMERIO_AUDIENCE": set 'audience_id'`,
+				},
+				{
+					Reference: "/connections/0/config/sync_behaviour",
+					Message:   "'sync_behaviour' must be one of [mirror] for source definition 'postgres' and destination 'my-cio-destination' on the destination-specific flow",
+				},
+			},
 		},
 		{
 			name:        "an object aimed at a destination without the visual mapper",
@@ -740,26 +750,19 @@ func TestConnectionSemanticValid_DestinationCompatibility(t *testing.T) {
 // TestConnectionSemanticValid_WarehouseDestinationFlows drives one backfilled
 // destination per flow outcome through its real definition: every one runs a
 // JSON mapper connection on upsert or full but not mirror, and object mapping
-// only where upstream declares the visual mapper. Customer.io accepts warehouse
-// sources yet keeps its destination-specific flow refused.
+// only where upstream declares the visual mapper. Customer.io's own flow is
+// covered by TestConnectionSemanticValid_DestinationSpecific.
 func TestConnectionSemanticValid_WarehouseDestinationFlows(t *testing.T) {
 	t.Parallel()
 
 	registry := definitions.NewRegistry()
 	require.NoError(t, registry.Register(am.NewDefinition()))
 	require.NoError(t, registry.Register(s3.NewDefinition()))
-	require.NoError(t, registry.Register(customerio.NewDefinition()))
 
-	var (
-		specificFlow = []rules.ValidationResult{{
-			Reference: "/connections/0/destination",
-			Message:   `destination api type "CUSTOMERIO" uses a destination-specific rETL flow, which is not supported`,
-		}}
-		jsonMirrorRefused = []rules.ValidationResult{{
-			Reference: "/connections/0/config/sync_behaviour",
-			Message:   "'sync_behaviour' must be one of [upsert full] for source definition 'postgres' and destination 'my-destination' on JSON mapping",
-		}}
-	)
+	jsonMirrorRefused := []rules.ValidationResult{{
+		Reference: "/connections/0/config/sync_behaviour",
+		Message:   "'sync_behaviour' must be one of [upsert full] for source definition 'postgres' and destination 'my-destination' on JSON mapping",
+	}}
 
 	tests := []struct {
 		typ           string
@@ -771,7 +774,6 @@ func TestConnectionSemanticValid_WarehouseDestinationFlows(t *testing.T) {
 			Reference: "/connections/0/config/object",
 			Message:   `'object' is not allowed: destination api type "S3" does not support object mapping`,
 		}}},
-		{typ: "customerio", jsonMapper: specificFlow, objectMapping: specificFlow},
 	}
 
 	for _, tt := range tests {
@@ -790,11 +792,6 @@ func TestConnectionSemanticValid_WarehouseDestinationFlows(t *testing.T) {
 			objectEntry := connectionTo(dest.id)
 			objectMappingEntry(&objectEntry)
 			assert.Equal(t, tt.objectMapping, validateConnectionsSemantic(registry, specOf(objectEntry), graph), "object mapping")
-
-			// A refused flow refuses every sync behaviour alike (customerio).
-			if tt.jsonMapper != nil {
-				return
-			}
 
 			fullEntry := connectionTo(dest.id)
 			fullEntry.Config.SyncBehaviour = "full"
@@ -1029,6 +1026,31 @@ func TestConnectionSemanticValid_SourceCapability(t *testing.T) {
 			},
 		},
 		{
+			name:        "membership history enabled on a source that is not a Lookout audience",
+			model:       postgresModel(),
+			destination: httpDestination(),
+			mutate: func(c *retlConnection.ConnectionSpec) {
+				c.Config.SyncSettings = &retlConnection.SyncSettingsSpec{
+					MembershipHistory: &retlConnection.MembershipHistorySpec{Enabled: lo.ToPtr(true)},
+				}
+			},
+			expected: []rules.ValidationResult{{
+				Reference: "/connections/0/config/sync_settings/membership_history/enabled",
+				Message:   "membership history can only be enabled for a Lookout audience source; rETL source 'users-model' is not one",
+			}},
+		},
+		{
+			name:        "membership history left off with a retention is accepted on any source",
+			model:       postgresModel(),
+			destination: httpDestination(),
+			mutate: func(c *retlConnection.ConnectionSpec) {
+				c.Config.SyncSettings = &retlConnection.SyncSettingsSpec{
+					MembershipHistory: &retlConnection.MembershipHistorySpec{Enabled: lo.ToPtr(false), RetentionDays: lo.ToPtr(90)},
+				}
+			},
+			expected: nil,
+		},
+		{
 			name:        "the JSON mapper flow has no mirror to offer",
 			model:       postgresModel(),
 			destination: httpDestination(),
@@ -1091,8 +1113,8 @@ func TestConnectionSemanticValid_SourceCapability(t *testing.T) {
 			destination: destinationFixture{id: "my-cio-destination", typ: "customerio_audience", enabled: true, config: map[string]any{}},
 			expected: []rules.ValidationResult{
 				{
-					Reference: "/connections/0/destination",
-					Message:   `destination api type "CUSTOMERIO_AUDIENCE" uses a destination-specific rETL flow, which is not supported`,
+					Reference: "/connections/0/config/destination_config",
+					Message:   `'destination_config' is required for destination api type "CUSTOMERIO_AUDIENCE": set 'audience_id'`,
 				},
 				{
 					Reference: "/connections/0/source",

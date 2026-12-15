@@ -2,6 +2,7 @@ package connection
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -22,6 +23,12 @@ import (
 // (src/modules/retl/constants.ts) — a source kind is not exempt just because an
 // exemption exists for its warehouse.
 var fileBasedSourceDefinitions = []string{"s3", "sftp"}
+
+// lookoutAudienceSourceID is the source externalId config-backend requires
+// before it accepts membership history (LOOKOUT_AUDIENCE_EXTERNAL_ID in
+// src/modules/retl/membershipHistoryConfig.ts). A CLI-managed source's
+// externalId is its local id.
+var lookoutAudienceSourceID = regexp.MustCompile(`^lookout:audience:.+$`)
 
 // NewConnectionSemanticValidRule validates the cross-resource concerns of a
 // rETL connection: that both endpoints exist, that the topology they form is
@@ -83,13 +90,30 @@ func validateConnectionsSemantic(
 
 		pair := esRules.ConnectionEdge{SourceURN: endpoints.sourceURN, DestinationURN: endpoints.destinationURN}
 		results = append(results, esRules.ValidatePairUniqueness(edges, pair, connectionRef(index))...)
-		results = append(results, validateDestinationSources(edges, index, endpoints)...)
+		results = append(results, validateDestinationSources(edges, index, endpoints, runsDestinationSpecificFlow(registry, endpoints))...)
 
 		entry := connectionEntry{index: index, endpoints: endpoints, config: c.Config}
 		results = append(results, validateDestinationCompatibility(registry, entry)...)
 		results = append(results, validateSourceCapability(entry)...)
+		results = append(results, validateMembershipHistory(entry)...)
 	}
 	return results
+}
+
+// validateMembershipHistory mirrors the backend's refusal to enable membership
+// history on anything but a Lookout audience source. Turning it off, or only
+// setting its retention, is accepted on any source.
+func validateMembershipHistory(entry connectionEntry) []rules.ValidationResult {
+	settings := entry.config.SyncSettings
+	if settings == nil || settings.MembershipHistory == nil || settings.MembershipHistory.Enabled == nil || !*settings.MembershipHistory.Enabled {
+		return nil
+	}
+	if lookoutAudienceSourceID.MatchString(entry.endpoints.sourceID) {
+		return nil
+	}
+	return []rules.ValidationResult{result(configRef(entry.index)+"/sync_settings/membership_history/enabled", fmt.Sprintf(
+		"membership history can only be enabled for a Lookout audience source; rETL source '%s' is not one", entry.endpoints.sourceID,
+	))}
 }
 
 // validateEnabledEndpoints (V-C7): a connection marked enabled should have both
@@ -220,12 +244,30 @@ func validateEndpointsExist(index int, endpoints connectionEndpoints) []rules.Va
 	return results
 }
 
+// runsDestinationSpecificFlow reports whether the connection's destination
+// drives rETL through its own flow. A destination this rule cannot read or
+// whose definition is unregistered counts as not, as validateDestinationCompatibility
+// skips those too.
+func runsDestinationSpecificFlow(registry *definitions.Registry, endpoints connectionEndpoints) bool {
+	destinationData, ok := endpoints.destination.RawData().(*destination.DestinationResource)
+	if !ok {
+		return false
+	}
+	registered, err := registry.Get(destinationData.Type, destinationData.DefinitionVersion)
+	if err != nil {
+		return false
+	}
+	return retlConnection.UsesDestinationSpecificFlow(registered.APIType)
+}
+
 // validateDestinationSources enforces the two rules about who else may feed a
 // destination: an event stream source may not share it (V-E1), and neither may
 // a second rETL source (V-R1). Both are enforced in the webapp only, so the CLI
-// is the last line of defense. The Customer.io audience exception to V-R1 is
-// out of this release: that flow is rejected outright.
-func validateDestinationSources(edges []esRules.ConnectionEdge, index int, endpoints connectionEndpoints) []rules.ValidationResult {
+// is the last line of defense. A destination-specific destination is exempt
+// from V-R1, as the backend allows it several rETL connections
+// (connection-constraints.ts); a source-destination pair still connects once,
+// because the import matcher pairs remote and local connections by endpoints.
+func validateDestinationSources(edges []esRules.ConnectionEdge, index int, endpoints connectionEndpoints, multipleRETLSources bool) []rules.ValidationResult {
 	esSourcePrefix := esSource.ResourceType + ":"
 
 	var results []rules.ValidationResult
@@ -241,7 +283,7 @@ func validateDestinationSources(edges []esRules.ConnectionEdge, index int, endpo
 				"destination '%s' is also connected to event stream source '%s' in this project; a destination cannot receive from both event stream and rETL sources",
 				endpoints.destinationID, foreignID,
 			)))
-		case e.SourceURN != endpoints.sourceURN:
+		case e.SourceURN != endpoints.sourceURN && !multipleRETLSources:
 			results = append(results, result(destinationRef(index), fmt.Sprintf(
 				"destination '%s' is also connected to rETL source '%s' in this project; a destination can only receive from one rETL source",
 				endpoints.destinationID, foreignID,
@@ -274,22 +316,18 @@ func validateDestinationCompatibility(registry *definitions.Registry, entry conn
 		return nil
 	}
 
-	// ClassifyFlow is the same derivation the backend runs, and its two refusals
-	// are not equally final. A destination-specific integration is rejected
-	// outright — nothing else said about it would hold, since its config is
-	// never read as a generic one. An object aimed at a destination without the
-	// visual mapper (V-R5) is instead independent of whether that destination
-	// takes rETL sources at all (V-C4), so it waits until V-C4 has had its say
-	// rather than hiding it.
+	// ClassifyFlow is the same derivation the backend runs. On Customer.io a
+	// spec without destination_config or object is a legacy JSON mapper
+	// connection: it validates as one so an imported connection stays
+	// manageable, and the handler refuses to create a new one. An object aimed at
+	// a destination without the visual mapper (V-R5) is independent of whether
+	// that destination takes rETL sources at all (V-C4), so it waits until V-C4
+	// has had its say rather than hiding it.
 	var (
 		supported        = registered.SupportedSourceTypes()
-		flow, flowErr    = retlConnection.ClassifyFlow(registered.APIType, registered.SupportsVisualMapper(), registered.SupportsVisualMapperV2(), entry.config.Object)
+		flow, flowErr    = retlConnection.ClassifyFlow(registered.APIType, registered.SupportsVisualMapper(), registered.SupportsVisualMapperV2(), entry.config.Object, entry.config.DestinationConfig != nil)
 		acceptsWarehouse = slices.Contains(supported, common.SourceTypeWarehouse)
 	)
-
-	if flowErr != nil && retlConnection.UsesDestinationSpecificFlow(registered.APIType) {
-		return []rules.ValidationResult{result(destinationRef(entry.index), flowErr.Error())}
-	}
 
 	// V-C4: rETL sources reach a destination as warehouse sources, so the
 	// definition has to declare that source type.
@@ -312,16 +350,110 @@ func validateDestinationCompatibility(registry *definitions.Registry, entry conn
 	entry.registered, entry.flow = registered, flow
 
 	results := validateDestinationConfig(entry, destinationData.Config)
-	// The two non-JSON flows declare the destination's field set up front, so
+	// The non-JSON flows declare the destination's field set up front, so
 	// constants and an event belong to the JSON mapper alone whichever of them
 	// a connection runs. What they do with identifiers differs, so the rest is
-	// per flow rather than shared.
-	if flow == retlConnection.FlowJSONMapper {
-		results = append(results, validateJSONMappings(entry.index, entry.config)...)
-	} else {
+	// per flow rather than shared. The destination-specific flow names its
+	// target in destination_config, which no other flow carries.
+	switch flow {
+	case retlConnection.FlowDestinationSpecific:
+		results = append(results, validateDestinationSpecific(entry.index, registered.APIType, entry.config)...)
+	case retlConnection.FlowJSONMapper:
+		results = append(results, legacyJSONMapperHint(entry.index, registered.APIType, validateJSONMappings(entry.index, entry.config))...)
+		results = append(results, destinationConfigNotAllowed(entry.index, registered.APIType, entry.config)...)
+	default:
 		results = append(results, validateMappedMappings(entry.index, entry.config, flow)...)
+		results = append(results, destinationConfigNotAllowed(entry.index, registered.APIType, entry.config)...)
 	}
 	return append(results, validateSyncBehaviour(entry)...)
+}
+
+// legacyJSONMapperHint adds the likelier fix to the JSON mapper diagnostics of
+// a Customer.io connection without destination_config. Such a spec is read as
+// a legacy JSON mapper connection, but a new Customer.io connection written
+// without destination_config fails the JSON mapper checks too, and those alone
+// would point the author at user_id and anonymous_id rather than at the
+// missing block.
+func legacyJSONMapperHint(index int, apiType string, results []rules.ValidationResult) []rules.ValidationResult {
+	if len(results) == 0 || !retlConnection.UsesDestinationSpecificFlow(apiType) {
+		return results
+	}
+	return append(results, result(configRef(index)+"/destination_config", fmt.Sprintf(
+		"'destination_config' is missing: a new connection to destination api type %q needs 'object' under 'destination_config'; without it the connection is validated as a legacy JSON mapper connection, which can be imported and updated but not created",
+		apiType,
+	)))
+}
+
+// destinationConfigNotAllowed rejects destination_config on every flow but the
+// destination-specific one, the only flow with a config of its own to carry.
+func destinationConfigNotAllowed(index int, apiType string, config retlConnection.ConfigSpec) []rules.ValidationResult {
+	if config.DestinationConfig == nil {
+		return nil
+	}
+	return []rules.ValidationResult{result(configRef(index)+"/destination_config", fmt.Sprintf(
+		"'destination_config' is not allowed: destination api type %q does not run a destination-specific rETL flow", apiType,
+	))}
+}
+
+// validateDestinationSpecific covers the destination-specific flow. The API
+// refuses a top-level object, an event and constants on it, the flow does not
+// support a cursor column yet, and destination_config is where the connection
+// names its target: the audience for Customer.io Audience, the object for
+// Customer.io. Customer.io Audience stores exactly one identifier. Identifier
+// targets are the destination's own fields, so neither they nor the mappings
+// have reserved targets here.
+func validateDestinationSpecific(index int, apiType string, config retlConnection.ConfigSpec) []rules.ValidationResult {
+	var results []rules.ValidationResult
+
+	if config.Object != nil {
+		results = append(results, result(configRef(index)+"/object",
+			"'object' is not allowed with a destination-specific flow; set the target under 'destination_config'"))
+	}
+	if len(config.Constants) > 0 {
+		results = append(results, result(configRef(index)+"/constants", "'constants' is not allowed with a destination-specific flow"))
+	}
+	if config.Event != nil {
+		results = append(results, result(configRef(index)+"/event", "'event' is not allowed with a destination-specific flow"))
+	}
+	if config.CursorColumn != "" {
+		results = append(results, result(configRef(index)+"/cursor_column", "'cursor_column' is not allowed with a destination-specific flow"))
+	}
+
+	var required, excluded string
+	switch apiType {
+	case retlConnection.CustomerIOAudienceAPIType:
+		required, excluded = "audience_id", "object"
+		if len(config.Identifiers) != 1 {
+			results = append(results, result(configRef(index)+"/identifiers", fmt.Sprintf(
+				"destination api type %q supports a single identifier, found %d", apiType, len(config.Identifiers),
+			)))
+		}
+	case retlConnection.CustomerIOAPIType:
+		required, excluded = "object", "audience_id"
+	}
+
+	destinationConfig := config.DestinationConfig
+	if destinationConfig == nil {
+		return append(results, result(configRef(index)+"/destination_config", fmt.Sprintf(
+			"'destination_config' is required for destination api type %q: set '%s'", apiType, required,
+		)))
+	}
+
+	fields := map[string]bool{
+		"audience_id": destinationConfig.AudienceID != nil,
+		"object":      destinationConfig.Object != nil,
+	}
+	if !fields[required] {
+		results = append(results, result(configRef(index)+"/destination_config/"+required, fmt.Sprintf(
+			"'%s' is required for destination api type %q", required, apiType,
+		)))
+	}
+	if fields[excluded] {
+		results = append(results, result(configRef(index)+"/destination_config/"+excluded, fmt.Sprintf(
+			"'%s' is not allowed for destination api type %q, which takes '%s'", excluded, apiType, required,
+		)))
+	}
+	return results
 }
 
 // validateDestinationConfig runs the destination-side config checks for a
@@ -486,13 +618,14 @@ func validateSourceCapability(entry connectionEntry) []rules.ValidationResult {
 
 // validateSyncBehaviour (V-R2): the behaviour has to be one both endpoints
 // accept and the spec can express on this flow, which for mirror means the
-// visual-mapper-v2 flow alone. AcceptedSyncBehaviours derives that set, and the
-// import eligibility check reads the same function so the two cannot disagree
-// about which remote rows are representable; specSupportsSyncBehaviour carries
-// the per-flow part, including why object mapping is stricter here than the
-// backend. An empty intersection is reported as such rather than falling back
-// to a permissive set, which would let a connection the backend refuses pass. A
-// source whose capabilities are unknown is validateSourceCapability's to
+// visual-mapper-v2 and destination-specific flows alone. AcceptedSyncBehaviours
+// derives that set, and the import eligibility check reads the same function
+// so the two cannot disagree about which remote rows are representable;
+// specSupportsSyncBehaviour carries the per-flow part, including why object
+// mapping is stricter here than the backend. An empty intersection is reported
+// as such rather than falling back to a permissive set, which would let a
+// connection the backend refuses pass. A source whose capabilities are unknown
+// is validateSourceCapability's to
 // report, so there is nothing to intersect.
 func validateSyncBehaviour(entry connectionEntry) []rules.ValidationResult {
 	sourceDefinition := entry.endpoints.sourceDefinition()

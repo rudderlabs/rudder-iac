@@ -316,8 +316,8 @@ func (h *Handler) eventStreamConnections(ctx context.Context, opts ...client.Lis
 	return conns, sourcesByID, nil
 }
 
-// LoadResourcesFromRemote lists the remote connections that carry an
-// externalId — the CLI-managed ones.
+// LoadResourcesFromRemote lists the remote connections that carry a
+// non-empty externalId — the CLI-managed ones.
 func (h *Handler) LoadResourcesFromRemote(ctx context.Context) (*resources.RemoteResources, error) {
 	collection := resources.NewRemoteResources()
 
@@ -328,6 +328,13 @@ func (h *Handler) LoadResourcesFromRemote(ctx context.Context) (*resources.Remot
 
 	resourceMap := make(map[string]*resources.RemoteResource, len(conns))
 	for _, conn := range conns {
+		// The server's hasExternalId filter is "not NULL", so a connection
+		// stored with externalId "" comes back here. No spec can own an empty
+		// id: kept, every such row would share one state URN and apply would
+		// plan to delete it. LoadImportable offers it for import instead.
+		if conn.ExternalID == "" {
+			continue
+		}
 		resourceMap[conn.ID] = &resources.RemoteResource{
 			ID:         conn.ID,
 			ExternalID: conn.ExternalID,
@@ -406,15 +413,19 @@ func mapRemoteToState(conn *client.Connection, sourceURN, destinationURN string)
 }
 
 // LoadImportable lists the remote event stream connections not yet managed by
-// the CLI (no externalId) and assigns each an identity derived from its
+// the CLI (empty externalId) and assigns each an identity derived from its
 // endpoints' names, e.g. "android-source-to-s3".
 func (h *Handler) LoadImportable(ctx context.Context, idNamer namer.Namer) (*resources.RemoteResources, error) {
 	collection := resources.NewRemoteResources()
 
-	conns, sourcesByID, err := h.eventStreamConnections(ctx, client.WithConnectionsHasExternalID(false))
+	// Listed unfiltered: hasExternalId=false matches only NULL, and a
+	// connection stored with externalId "" is just as unmanaged (see
+	// LoadResourcesFromRemote).
+	all, sourcesByID, err := h.eventStreamConnections(ctx)
 	if err != nil {
 		return nil, err
 	}
+	conns := slices.DeleteFunc(all, func(conn client.Connection) bool { return conn.ExternalID != "" })
 
 	resourceMap := make(map[string]*resources.RemoteResource, len(conns))
 	collection.Set(EventStreamConnectionResourceType, resourceMap)

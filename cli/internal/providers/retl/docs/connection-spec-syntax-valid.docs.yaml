@@ -4,8 +4,11 @@ match_behavior:
   # two endpoint reference families (V-C2, V-C6), the schedule fields each
   # schedule type owns together with the five-minute floor (V-R3), column names
   # (V-R6), cursor_column's upsert requirement (V-R7), the event name/name_column
-  # exclusion (V-R8), the reserved constant key (V-R9a) and a declared object's
-  # shape (V-R10). A malformed or too-frequent cron expression is an error here;
+  # exclusion (V-R8), the reserved constant key (V-R9a), a declared object's
+  # shape (V-R10) and the shape of destination_config: a positive audience_id
+  # and an object name without surrounding whitespace. sync_behaviour accepts
+  # mirror here; the semantic rule refuses it outside the visual mapper v2 and
+  # destination-specific flows. A malformed or too-frequent cron expression is an error here;
   # only a dialect this CLI cannot analyse is left to the
   # retl/connection/cron-expression-valid warning.
   - applies_to:
@@ -14,7 +17,7 @@ match_behavior:
     valid:
       - example_id: "retl-connection-spec-valid"
         title: "Valid rETL connection with a basic schedule and JSON mapping"
-        description: "sync_settings is omitted, so the connection keeps the backend defaults: sync logs enabled with 30 days of retention and 5 snapshots, and failed keys retried."
+        description: "sync_settings is omitted, so the connection keeps the backend defaults: sync logs enabled with 30 days of retention and 5 snapshots, failed keys retried, and error details and membership history off."
         files:
           model.yaml: &users-model |
             version: rudder/v1
@@ -99,7 +102,72 @@ match_behavior:
                         retention_days: 7
                       failed_keys:
                         retry: false
+      - example_id: "retl-connection-spec-valid-error-details"
+        title: "Keeping the error text of failed records"
+        description: "error_details is off unless the spec turns it on, because the stored error text can carry personal data. When it is on, the text is kept for retention_days, 30 by default. membership_history.retention_days bounds membership history to between 30 and 36500 days; leaving it out keeps the history forever."
+        files:
+          model.yaml: *users-model
+          destination.yaml: *http-destination
+          connections.yaml: |
+            version: rudder/v1
+            kind: retl-connections
+            metadata:
+              name: retl-connections
+            spec:
+              connections:
+                - id: users-to-webhook
+                  source: "#retl-source-sql-model:users-model"
+                  destination: "#destination:my-http-destination"
+                  config:
+                    sync_behaviour: upsert
+                    schedule:
+                      type: manual
+                    identifiers:
+                      - from: user_id
+                        to: user_id
+                    mappings:
+                      - from: email
+                        to: traits.email
+                    sync_settings:
+                      error_details:
+                        enabled: true
+                        retention_days: 14
+                      membership_history:
+                        retention_days: 365
     invalid:
+      - example_id: "retl-connection-spec-membership-history-retention-too-short"
+        title: "Membership history retention below the 30-day floor"
+        files:
+          model.yaml: *users-model
+          destination.yaml: *http-destination
+          connections.yaml: |
+            version: rudder/v1
+            kind: retl-connections
+            metadata:
+              name: retl-connections
+            spec:
+              connections:
+                - id: users-to-webhook
+                  source: "#retl-source-sql-model:users-model"
+                  destination: "#destination:my-http-destination"
+                  config:
+                    sync_behaviour: upsert
+                    schedule:
+                      type: manual
+                    identifiers:
+                      - from: user_id
+                        to: user_id
+                    mappings:
+                      - from: email
+                        to: traits.email
+                    sync_settings:
+                      membership_history:
+                        retention_days: 7
+        expected_diagnostics:
+          - file: "connections.yaml"
+            reference: "/spec/connections/0/config/sync_settings/membership_history/retention_days"
+            severity: "error"
+            message_contains: "'retention_days' must be greater than or equal to 30"
       - example_id: "retl-connection-spec-every-minutes-too-small"
         title: "Basic schedule syncing more often than every five minutes"
         files:
@@ -162,6 +230,36 @@ match_behavior:
             reference: "/spec/connections/0/config/sync_behaviour"
             severity: "error"
             message_contains: "'sync_behaviour' must be one of [upsert mirror full]"
+      - example_id: "retl-connection-spec-audience-id-not-positive"
+        title: "Customer.io Audience id that is not a positive integer"
+        description: "audience_id names an existing Customer.io audience, and those ids start at 1. Which flow allows destination_config at all is the semantic rule's concern."
+        files:
+          model.yaml: *users-model
+          destination.yaml: *http-destination
+          connections.yaml: |
+            version: rudder/v1
+            kind: retl-connections
+            metadata:
+              name: retl-connections
+            spec:
+              connections:
+                - id: users-to-webhook
+                  source: "#retl-source-sql-model:users-model"
+                  destination: "#destination:my-http-destination"
+                  config:
+                    sync_behaviour: mirror
+                    schedule:
+                      type: manual
+                    identifiers:
+                      - from: email
+                        to: email
+                    destination_config:
+                      audience_id: 0
+        expected_diagnostics:
+          - file: "connections.yaml"
+            reference: "/spec/connections/0/config/destination_config/audience_id"
+            severity: "error"
+            message_contains: "'audience_id' must be greater than or equal to 1"
       - example_id: "retl-connection-spec-cron-malformed"
         title: "Cron expression that does not parse"
         description: "Minute 70 does not exist. The backend would store the expression unparsed and the connection would never sync, so this is an error rather than a warning."

@@ -428,6 +428,13 @@ func (h *Handler) LoadResourcesFromRemote(ctx context.Context) (*resources.Remot
 	}
 	resourceMap := make(map[string]*resources.RemoteResource)
 	for _, source := range sources {
+		// The server's hasExternalId filter is "not NULL", so a source stored
+		// with externalId "" comes back here. No spec can own an empty id: kept,
+		// it would read as managed when an apply resolves references to it.
+		// LoadImportable offers it for import instead.
+		if source.ExternalID == "" {
+			continue
+		}
 		resourceMap[source.ID] = &resources.RemoteResource{
 			ID:         source.ID,
 			ExternalID: source.ExternalID,
@@ -567,12 +574,18 @@ func (h *Handler) Import(ctx context.Context, id string, data resources.Resource
 
 func (h *Handler) LoadImportable(ctx context.Context, idNamer namer.Namer) (*resources.RemoteResources, error) {
 	collection := resources.NewRemoteResources()
-	sources, err := h.client.GetSources(ctx, sourceClient.WithSourcesHasExternalID(false))
+	// Listed unfiltered: hasExternalId=false matches only NULL, and a source
+	// stored with externalId "" is just as unmanaged (see
+	// LoadResourcesFromRemote).
+	sources, err := h.client.GetSources(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("getting event stream sources: %w", err)
 	}
 	resourceMap := make(map[string]*resources.RemoteResource)
 	for _, source := range sources {
+		if source.ExternalID != "" {
+			continue
+		}
 		externalID, err := idNamer.Name(namer.ScopeName{
 			Name:  source.Name,
 			Scope: ResourceType,

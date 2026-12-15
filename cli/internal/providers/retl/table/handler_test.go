@@ -7,6 +7,7 @@ import (
 	"sort"
 	"testing"
 
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -37,6 +38,10 @@ type fakeStore struct {
 	// connections a source is wired to, keyed by source id. Empty means the
 	// source is unconnected, which is what most lifecycle cases assume.
 	connections map[string][]retlClient.RETLConnection
+	// blankExternalIDs holds the ids of sources stored with externalId "" rather
+	// than NULL. Go reads both as "", but the server's hasExternalId filter is
+	// Not(IsNull()), so it lists these as having one.
+	blankExternalIDs map[string]bool
 }
 
 func newFakeStore(existing ...retlClient.RETLSource) *fakeStore {
@@ -155,7 +160,8 @@ func (f *fakeStore) ListRetlSources(_ context.Context, opts ...retlClient.ListRe
 		if o.SourceType != "" && string(s.SourceType) != o.SourceType {
 			continue
 		}
-		if o.HasExternalId != nil && (s.ExternalID != "") != *o.HasExternalId {
+		hasExternalID := s.ExternalID != "" || f.blankExternalIDs[id]
+		if o.HasExternalId != nil && hasExternalID != *o.HasExternalId {
 			continue
 		}
 		result.Data = append(result.Data, *s)
@@ -706,6 +712,49 @@ func TestRemoteReadsOnlyTableSources(t *testing.T) {
 	assert.Equal(t, "users-table", got["src-managed"].ExternalID)
 }
 
+// A source stored with externalId "" is listed by the server as managed, but
+// no spec can own an empty id. It must stay out of state, where every such
+// source would collide on one URN and plan a delete, and be offered for
+// import like a NULL one.
+func TestBlankExternalIDIsUnmanaged(t *testing.T) {
+	t.Parallel()
+	store := newFakeStore(
+		retlClient.RETLSource{
+			ID: "src-managed", Name: "Users", ExternalID: "users-table", WorkspaceID: "ws-1",
+			SourceType: retlClient.TableSourceType, SourceDefinitionName: "postgres",
+			Config: retlClient.RETLTableConfig{PrimaryKey: "id", Schema: "public", Table: "users"},
+		},
+		retlClient.RETLSource{
+			ID: "src-blank", Name: "Orders", WorkspaceID: "ws-1",
+			SourceType: retlClient.TableSourceType, SourceDefinitionName: "postgres",
+			Config: retlClient.RETLTableConfig{PrimaryKey: "id", Schema: "public", Table: "orders"},
+		},
+		retlClient.RETLSource{
+			ID: "src-null", Name: "Events", WorkspaceID: "ws-1",
+			SourceType: retlClient.TableSourceType, SourceDefinitionName: "postgres",
+			Config: retlClient.RETLTableConfig{PrimaryKey: "id", Schema: "public", Table: "events"},
+		},
+	)
+	store.blankExternalIDs = map[string]bool{"src-blank": true}
+	h := table.NewHandler(store, "retl")
+
+	remote, err := h.LoadResourcesFromRemote(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"src-managed"}, lo.Keys(remote.GetAll(table.ResourceType)))
+
+	st, err := h.MapRemoteToState(remote)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"retl-source-table:users-table"}, lo.Keys(st.Resources))
+
+	importable, err := h.LoadImportable(context.Background(), namer.NewExternalIdNamer(namer.StrategyKebabCase))
+	require.NoError(t, err)
+	got := make(map[string]string)
+	for id, r := range importable.GetAll(table.ResourceType) {
+		got[id] = r.ExternalID
+	}
+	assert.Equal(t, map[string]string{"src-blank": "orders", "src-null": "events"}, got)
+}
+
 func TestImportWorkspace(t *testing.T) {
 	t.Parallel()
 	store := newFakeStore(
@@ -729,7 +778,7 @@ func TestImportWorkspace(t *testing.T) {
 
 	importable, err := h.LoadImportable(context.Background(), namer.NewExternalIdNamer(namer.StrategyKebabCase))
 	require.NoError(t, err)
-	assert.Equal(t, []string{"list:table:false"}, store.calls)
+	assert.Equal(t, []string{"list:table"}, store.calls)
 	require.Len(t, importable.GetAll(table.ResourceType), 2)
 	users, ok := importable.GetByID(table.ResourceType, "src-1")
 	require.True(t, ok)

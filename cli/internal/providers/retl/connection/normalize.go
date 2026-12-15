@@ -14,10 +14,15 @@ import (
 // stores the merged object, so a spec that omits a setting and the response
 // that echoes the default describe the same connection.
 const (
-	defaultSyncLogsEnabled       = true
-	defaultSyncLogsRetentionDays = 30
-	defaultSnapshotsToRetain     = 5
-	defaultFailedKeysRetry       = true
+	defaultSyncLogsEnabled           = true
+	defaultSyncLogsRetentionDays     = 30
+	defaultSnapshotsToRetain         = 5
+	defaultFailedKeysRetry           = true
+	defaultErrorDetailsEnabled       = false
+	defaultErrorDetailsRetentionDays = 30
+	// Membership history retention has no numeric default: an absent value
+	// means "keep forever", on both sides.
+	defaultMembershipHistoryEnabled = false
 )
 
 // normalizeConfig rewrites a config into the single form the spec and the API
@@ -53,7 +58,11 @@ func normalizeSyncSettings(settings *SyncSettingsSpec) *SyncSettingsSpec {
 	if *filled.SyncLogs.Enabled == defaultSyncLogsEnabled &&
 		*filled.SyncLogs.RetentionDays == defaultSyncLogsRetentionDays &&
 		*filled.SyncLogs.SnapshotsToRetain == defaultSnapshotsToRetain &&
-		*filled.FailedKeys.Retry == defaultFailedKeysRetry {
+		*filled.FailedKeys.Retry == defaultFailedKeysRetry &&
+		*filled.ErrorDetails.Enabled == defaultErrorDetailsEnabled &&
+		*filled.ErrorDetails.RetentionDays == defaultErrorDetailsRetentionDays &&
+		*filled.MembershipHistory.Enabled == defaultMembershipHistoryEnabled &&
+		filled.MembershipHistory.RetentionDays == nil {
 		return nil
 	}
 	return filled
@@ -64,8 +73,10 @@ func normalizeSyncSettings(settings *SyncSettingsSpec) *SyncSettingsSpec {
 // neither shared nor written through.
 func syncSettingsWithDefaults(settings *SyncSettingsSpec) *SyncSettingsSpec {
 	var (
-		logs   SyncLogsSpec
-		failed FailedKeysSpec
+		logs       SyncLogsSpec
+		failed     FailedKeysSpec
+		details    ErrorDetailsSpec
+		membership MembershipHistorySpec
 	)
 	if settings != nil {
 		if settings.SyncLogs != nil {
@@ -74,6 +85,17 @@ func syncSettingsWithDefaults(settings *SyncSettingsSpec) *SyncSettingsSpec {
 		if settings.FailedKeys != nil {
 			failed = *settings.FailedKeys
 		}
+		if settings.ErrorDetails != nil {
+			details = *settings.ErrorDetails
+		}
+		if settings.MembershipHistory != nil {
+			membership = *settings.MembershipHistory
+		}
+	}
+
+	var membershipRetention *int
+	if membership.RetentionDays != nil {
+		membershipRetention = lo.ToPtr(*membership.RetentionDays)
 	}
 
 	return &SyncSettingsSpec{
@@ -83,6 +105,14 @@ func syncSettingsWithDefaults(settings *SyncSettingsSpec) *SyncSettingsSpec {
 			SnapshotsToRetain: lo.ToPtr(lo.FromPtrOr(logs.SnapshotsToRetain, defaultSnapshotsToRetain)),
 		},
 		FailedKeys: &FailedKeysSpec{Retry: lo.ToPtr(lo.FromPtrOr(failed.Retry, defaultFailedKeysRetry))},
+		ErrorDetails: &ErrorDetailsSpec{
+			Enabled:       lo.ToPtr(lo.FromPtrOr(details.Enabled, defaultErrorDetailsEnabled)),
+			RetentionDays: lo.ToPtr(lo.FromPtrOr(details.RetentionDays, defaultErrorDetailsRetentionDays)),
+		},
+		MembershipHistory: &MembershipHistorySpec{
+			Enabled:       lo.ToPtr(lo.FromPtrOr(membership.Enabled, defaultMembershipHistoryEnabled)),
+			RetentionDays: membershipRetention,
+		},
 	}
 }
 

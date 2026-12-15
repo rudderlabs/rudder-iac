@@ -27,6 +27,7 @@ func TestClassifyFlow(t *testing.T) {
 		supportsVisualMapper   bool
 		supportsVisualMapperV2 bool
 		object                 *string
+		destinationConfig      bool
 		want                   Flow
 		wantErr                string
 	}{
@@ -87,26 +88,61 @@ func TestClassifyFlow(t *testing.T) {
 			wantErr:                `'object' is not allowed: destination api type "SOMETHING_NEW" maps fields through its own destination config, not an object`,
 		},
 		{
-			name:    "a destination-specific flow",
+			name:              "customer.io with destination_config runs its own flow",
+			apiType:           "CUSTOMERIO",
+			destinationConfig: true,
+			want:              FlowDestinationSpecific,
+		},
+		{
+			// The shape the backend still stores for connections made before
+			// the destination-specific flow, and reads back as the JSON mapper.
+			name:    "customer.io without destination_config or object is a legacy json mapper connection",
 			apiType: "CUSTOMERIO",
-			wantErr: `destination api type "CUSTOMERIO" uses a destination-specific rETL flow, which is not supported`,
+			want:    FlowJSONMapper,
+		},
+		{
+			name:              "customer.io audience runs its own flow",
+			apiType:           "CUSTOMERIO_AUDIENCE",
+			destinationConfig: true,
+			want:              FlowDestinationSpecific,
+		},
+		{
+			// Customer.io Audience has no legacy shape, so the missing
+			// destination_config is the rules' to report on its own flow.
+			name:    "customer.io audience without destination_config still runs its own flow",
+			apiType: "CUSTOMERIO_AUDIENCE",
+			want:    FlowDestinationSpecific,
+		},
+		{
+			// A top-level object without destination_config stays on the
+			// destination-specific flow, whose rules point at destination_config.
+			name:    "customer.io with an object and no destination_config",
+			apiType: "CUSTOMERIO",
+			object:  ptr("person"),
+			want:    FlowDestinationSpecific,
 		},
 		{
 			// Every other input here says object mapping, so this pins that the
-			// destination-specific check wins over the rest of the table.
+			// destination decides the flow; the object is the callers' to refuse.
 			name:                   "a destination-specific flow that otherwise maps objects",
 			apiType:                "CUSTOMERIO_AUDIENCE",
 			supportsVisualMapper:   true,
 			supportsVisualMapperV2: true,
 			object:                 ptr("users"),
-			wantErr:                `destination api type "CUSTOMERIO_AUDIENCE" uses a destination-specific rETL flow, which is not supported`,
+			want:                   FlowDestinationSpecific,
+		},
+		{
+			name:    "a destination-specific flow with an empty object",
+			apiType: "CUSTOMERIO",
+			object:  ptr(""),
+			want:    FlowDestinationSpecific,
 		},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			flow, err := ClassifyFlow(test.apiType, test.supportsVisualMapper, test.supportsVisualMapperV2, test.object)
+			flow, err := ClassifyFlow(test.apiType, test.supportsVisualMapper, test.supportsVisualMapperV2, test.object, test.destinationConfig)
 			if test.wantErr != "" {
 				assert.EqualError(t, err, test.wantErr)
 				assert.Empty(t, flow)
@@ -114,6 +150,35 @@ func TestClassifyFlow(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, test.want, flow)
+		})
+	}
+}
+
+func TestCheckCreatable(t *testing.T) {
+	t.Parallel()
+
+	refusal := `destination api type "CUSTOMERIO": customerio destinations create destination-specific connections only; add destination_config.object (an existing JSON mapper connection to this destination can be imported and updated, not created)`
+	tests := []struct {
+		name    string
+		apiType string
+		flow    Flow
+		wantErr string
+	}{
+		{name: "a customer.io destination-specific connection", apiType: "CUSTOMERIO", flow: FlowDestinationSpecific},
+		{name: "a customer.io audience destination-specific connection", apiType: "CUSTOMERIO_AUDIENCE", flow: FlowDestinationSpecific},
+		{name: "a json mapper connection elsewhere", apiType: "WEBHOOK", flow: FlowJSONMapper},
+		{name: "a legacy customer.io json mapper connection", apiType: "CUSTOMERIO", flow: FlowJSONMapper, wantErr: refusal},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			err := CheckCreatable(test.apiType, test.flow)
+			if test.wantErr != "" {
+				assert.EqualError(t, err, test.wantErr)
+				return
+			}
+			assert.NoError(t, err)
 		})
 	}
 }

@@ -2076,3 +2076,56 @@ func TestHandler_LoadImportMetadata_Manifest(t *testing.T) {
 		assert.Equal(t, "rem-1", found.ImportMetadata().RemoteId)
 	})
 }
+
+// A model stored with externalId "" is listed by the server as managed, since
+// its hasExternalId filter is "not NULL", but no spec can own an empty id. It
+// must stay out of state, where every such model would collide on one URN and
+// plan a delete, and be offered for import like a NULL one.
+func TestBlankExternalIDIsUnmanaged(t *testing.T) {
+	t.Parallel()
+
+	config := retlClient.RETLSQLModelConfig{PrimaryKey: "id", Sql: "SELECT 1"}
+	managed := createTestRETLSourceWithConfig("src-managed", "Managed", "postgres", "acc-1", true, config)
+	managed.ExternalID = "managed-model"
+	var (
+		blank = createTestRETLSourceWithConfig("src-blank", "Orders Model", "postgres", "acc-1", true, config)
+		null  = createTestRETLSourceWithConfig("src-null", "Users Model", "postgres", "acc-1", true, config)
+		// Go reads '' and NULL alike, so the stub says which rows the server
+		// stores as ''.
+		storedBlank = map[string]bool{"src-blank": true}
+	)
+	list := func(_ context.Context, opts ...retlClient.ListRetlSourcesOption) (*retlClient.RETLSources, error) {
+		var o retlClient.ListRetlSourcesOptions
+		for _, opt := range opts {
+			opt(&o)
+		}
+		result := &retlClient.RETLSources{}
+		for _, s := range []retlClient.RETLSource{managed, blank, null} {
+			hasExternalID := s.ExternalID != "" || storedBlank[s.ID]
+			if o.HasExternalId != nil && hasExternalID != *o.HasExternalId {
+				continue
+			}
+			result.Data = append(result.Data, s)
+		}
+		return result, nil
+	}
+	h := sqlmodel.NewHandler(&mockRETLClient{listRetlSourcesFunc: list}, "retl")
+
+	remote, err := h.LoadResourcesFromRemote(context.Background())
+	require.NoError(t, err)
+	st, err := h.MapRemoteToState(remote)
+	require.NoError(t, err)
+	urns := make([]string, 0, len(st.Resources))
+	for urn := range st.Resources {
+		urns = append(urns, urn)
+	}
+	assert.Equal(t, []string{"retl-source-sql-model:managed-model"}, urns)
+
+	importable, err := h.LoadImportable(context.Background(), namer.NewExternalIdNamer(namer.NewKebabCase()))
+	require.NoError(t, err)
+	got := make(map[string]string)
+	for id, r := range importable.GetAll(sqlmodel.ResourceType) {
+		got[id] = r.ExternalID
+	}
+	assert.Equal(t, map[string]string{"src-blank": "orders-model", "src-null": "users-model"}, got)
+}

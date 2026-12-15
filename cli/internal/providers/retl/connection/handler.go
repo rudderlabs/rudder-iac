@@ -240,7 +240,8 @@ func (h *Handler) Create(ctx context.Context, id string, data resources.Resource
 	}
 	request.ExternalID = id
 
-	if err := h.assertCreatable(ctx, request); err != nil {
+	dst, err := h.assertCreatable(ctx, request)
+	if err != nil {
 		return nil, fmt.Errorf("vetting rETL connection %q: %w", id, err)
 	}
 
@@ -253,7 +254,7 @@ func (h *Handler) Create(ctx context.Context, id string, data resources.Resource
 	// filled in on its side). The create response is flattened by the same
 	// mapper as GET, so this is exactly what MapRemoteToState will see — and a
 	// row it skips would be re-created on every apply. Undo it instead.
-	if _, err := configFromRemote(created); err != nil {
+	if _, err := configFromRemote(created, dst.Type); err != nil {
 		if delErr := h.client.DeleteConnection(ctx, created.ID); delErr != nil {
 			return nil, fmt.Errorf("rETL connection %q was created as %q but cannot be read back (%w), and deleting it failed: %w", id, created.ID, err, delErr)
 		}
@@ -262,21 +263,31 @@ func (h *Handler) Create(ctx context.Context, id string, data resources.Resource
 	return toResourceData(created), nil
 }
 
-// assertCreatable refuses a create the read path would not be able to map back.
-func (h *Handler) assertCreatable(ctx context.Context, request *retlClient.CreateRETLConnectionRequest) error {
+// assertCreatable refuses a create the read path would not be able to map back,
+// and returns the destination the read path judges the created row by.
+func (h *Handler) assertCreatable(ctx context.Context, request *retlClient.CreateRETLConnectionRequest) (apiClient.Destination, error) {
 	dst, err := h.destination(ctx, request.DestinationID)
 	if err != nil {
-		return err
+		return apiClient.Destination{}, err
 	}
-	_, _, err = h.destinationUsable(dst, request.Object)
-	return err
+	_, flow, err := h.destinationUsable(dst, request.Object, hasDestinationConfig(request.DestinationConfig))
+	if err != nil {
+		return apiClient.Destination{}, err
+	}
+	if err := CheckCreatable(dst.Type, flow); err != nil {
+		return apiClient.Destination{}, err
+	}
+	if err := checkDestinationConfigFits(dst.Type, request.DestinationConfig); err != nil {
+		return apiClient.Destination{}, err
+	}
+	return dst, nil
 }
 
 // Update changes the mutable fields in one PUT; toUpdateRequest rejects a change
 // to a field the API refuses on update, as every other handler does. An
 // endpoint change is a replacement — delete then create — because the backend
-// allows one connection per source–destination pair, and the create response
-// is what lands in state.
+// allows one connection per destination on the generic flows, and the create
+// response is what lands in state.
 func (h *Handler) Update(ctx context.Context, id string, data resources.ResourceData, state resources.ResourceData) (*resources.ResourceData, error) {
 	remoteID, ok := state[IDKey].(string)
 	if !ok || remoteID == "" {
@@ -294,7 +305,7 @@ func (h *Handler) Update(ctx context.Context, id string, data resources.Resource
 		if err != nil {
 			return nil, fmt.Errorf("connection %q: %w", id, err)
 		}
-		if err := h.assertCreatable(ctx, request); err != nil {
+		if _, err := h.assertCreatable(ctx, request); err != nil {
 			return nil, fmt.Errorf("connection %q: %w", id, err)
 		}
 		log.Warn("replacing rETL connection after an endpoint change",
@@ -330,7 +341,11 @@ func (h *Handler) Update(ctx context.Context, id string, data resources.Resource
 		}), nil
 	}
 
-	request, err := toUpdateRequest(data, state)
+	constantsMutable, err := h.constantsMutable(ctx, destinationID, desired, stored)
+	if err != nil {
+		return nil, fmt.Errorf("connection %q: %w", id, err)
+	}
+	request, err := toUpdateRequest(data, state, constantsMutable)
 	if err != nil {
 		return nil, fmt.Errorf("connection %q: %w", id, err)
 	}
@@ -339,6 +354,22 @@ func (h *Handler) Update(ctx context.Context, id string, data resources.Resource
 		return nil, fmt.Errorf("updating rETL connection %q: %w", id, err)
 	}
 	return toResourceData(updated), nil
+}
+
+// constantsMutable reports whether an update may send constants. The backend
+// refuses them on every update of a connection to a destination-specific
+// destination, a legacy JSON mapper one included, while the JSON mapper takes
+// them everywhere else. Only that destination type decides it, so the
+// destination is looked up only when there are constants to send or clear.
+func (h *Handler) constantsMutable(ctx context.Context, destinationID string, desired, stored ConfigSpec) (bool, error) {
+	if len(desired.Constants) == 0 && len(stored.Constants) == 0 {
+		return true, nil
+	}
+	dst, err := h.destination(ctx, destinationID)
+	if err != nil {
+		return false, err
+	}
+	return !UsesDestinationSpecificFlow(dst.Type), nil
 }
 
 // replacementNeeded reports whether the desired entry moves the connection to a
@@ -492,8 +523,10 @@ func (h *Handler) destination(ctx context.Context, id string) (apiClient.Destina
 // or nil when it can, and hands back the definition and flow it had to resolve
 // to answer. Read and write both consult it, so a create cannot write a row the
 // read path would skip. It covers the destination rules only; the source-side
-// reasons remoteConnection skips for stay read-path only.
-func (h *Handler) destinationUsable(dst apiClient.Destination, object string) (*definitions.RegisteredDefinition, Flow, error) {
+// reasons remoteConnection skips for stay read-path only. The object and
+// whether destinationConfig is set are the shape ClassifyFlow reads the flow
+// from, as the backend does.
+func (h *Handler) destinationUsable(dst apiClient.Destination, object string, destinationConfig bool) (*definitions.RegisteredDefinition, Flow, error) {
 	registered, err := h.registry.GetByAPIType(dst.Type, dst.Version)
 	if err != nil {
 		// Usually a definition registered only behind a flag this run has off —
@@ -504,7 +537,7 @@ func (h *Handler) destinationUsable(dst apiClient.Destination, object string) (*
 	if !slices.Contains(registered.SupportedSourceTypes(), common.SourceTypeWarehouse) {
 		return nil, "", fmt.Errorf("destination type %q does not accept warehouse sources", dst.Type)
 	}
-	flow, err := ClassifyFlow(dst.Type, registered.SupportsVisualMapper(), registered.SupportsVisualMapperV2(), lo.EmptyableToPtr(object))
+	flow, err := ClassifyFlow(dst.Type, registered.SupportsVisualMapper(), registered.SupportsVisualMapperV2(), lo.EmptyableToPtr(object), destinationConfig)
 	if err != nil {
 		return nil, "", err
 	}
@@ -540,7 +573,7 @@ func (h *Handler) remoteConnection(
 	if !ok {
 		return nil, fmt.Errorf("connection %q: destination %q was not found in this workspace", conn.ID, conn.DestinationID)
 	}
-	registered, flow, err := h.destinationUsable(dst, conn.Object)
+	registered, flow, err := h.destinationUsable(dst, conn.Object, hasDestinationConfig(conn.DestinationConfig))
 	if err != nil {
 		return nil, fmt.Errorf("connection %q: %w", conn.ID, err)
 	}
@@ -549,7 +582,7 @@ func (h *Handler) remoteConnection(
 	}
 	// configFromRemote names the connection in its own errors, so wrapping here
 	// would only repeat the prefix the other arms add.
-	config, err := configFromRemote(&conn)
+	config, err := configFromRemote(&conn, dst.Type)
 	if err != nil {
 		return nil, err
 	}
@@ -640,15 +673,28 @@ func logSkip(conn retlClient.RETLConnection, err error) {
 		"destinationId", conn.DestinationID, "reason", err.Error())
 }
 
-// eligible lists the connections on the given side of the managed filter and
-// keeps the ones the spec contract can express, logging an actionable skip for
-// every row it drops. The endpoint catalogs are only read when there is a row
-// to judge, so an empty workspace never reaches for them.
-func (h *Handler) eligible(ctx context.Context, hasExternalID *bool) ([]*RemoteConnection, error) {
-	conns, err := h.listAll(ctx, hasExternalID)
+// eligible lists the managed or the unmanaged connections and keeps the ones
+// the spec contract can express, logging an actionable skip for every row it
+// drops. The endpoint catalogs are only read when there is a row to judge, so
+// an empty workspace never reaches for them.
+//
+// Managed means a non-empty externalId, decided here rather than by the
+// server: its hasExternalId filter is "not NULL", so a row stored with
+// externalId "" lists as managed. No spec can own an empty id. Kept as
+// managed, every such row would share one state URN and apply would plan to
+// delete it, while the unmanaged listing would never offer it for import.
+func (h *Handler) eligible(ctx context.Context, managed bool) ([]*RemoteConnection, error) {
+	var hasExternalID *bool
+	if managed {
+		hasExternalID = lo.ToPtr(true)
+	}
+	all, err := h.listAll(ctx, hasExternalID)
 	if err != nil {
 		return nil, err
 	}
+	conns := lo.Filter(all, func(conn retlClient.RETLConnection, _ int) bool {
+		return (conn.ExternalID != "") == managed
+	})
 	if len(conns) == 0 {
 		return nil, nil
 	}
@@ -669,14 +715,14 @@ func (h *Handler) eligible(ctx context.Context, hasExternalID *bool) ([]*RemoteC
 	return remotes, nil
 }
 
-// LoadResourcesFromRemote lists the CLI-managed connections — those carrying an
-// externalId — and keeps the ones the spec contract can express. The payload is
+// LoadResourcesFromRemote lists the CLI-managed connections — those carrying a
+// non-empty externalId — and keeps the ones the spec contract can express. The payload is
 // the same *RemoteConnection LoadImportable stores, so every consumer of this
 // resource type reads one type: MapRemoteToState resolves the endpoints out of
 // the merged cross-provider collection rather than out of a second fetch, and
 // the config it needs is already rebuilt on the value.
 func (h *Handler) LoadResourcesFromRemote(ctx context.Context) (*resources.RemoteResources, error) {
-	remotes, err := h.eligible(ctx, lo.ToPtr(true))
+	remotes, err := h.eligible(ctx, true)
 	if err != nil {
 		return nil, err
 	}
@@ -773,7 +819,7 @@ func resolveSourceURN(collection *resources.RemoteResources, sourceID string) (s
 // each after its endpoints, e.g. "users-to-webhook". Both endpoints are known
 // to exist: a row missing either is not importable in the first place.
 func (h *Handler) LoadImportable(ctx context.Context, idNamer namer.Namer) (*resources.RemoteResources, error) {
-	remotes, err := h.eligible(ctx, lo.ToPtr(false))
+	remotes, err := h.eligible(ctx, false)
 	if err != nil {
 		return nil, err
 	}

@@ -32,6 +32,12 @@ type mockStore struct {
 	// getAccount overrides what Get returns, so a test can hand Import an
 	// account of a particular definition.
 	getAccount *client.Account
+	// accounts is what ListAll serves, filtered the way the server filters.
+	// blankExternalIDs names the ones stored with externalId "" rather than
+	// NULL: Go reads both as "", but the server's hasExternalId filter is
+	// Not(IsNull()), so it lists these as having one.
+	accounts         []client.Account
+	blankExternalIDs map[string]bool
 }
 
 func (m *mockStore) Create(_ context.Context, req *client.CreateAccountRequest) (*client.Account, error) {
@@ -49,8 +55,20 @@ func (m *mockStore) Get(context.Context, string) (*client.Account, error) {
 	}
 	return &client.Account{ID: "remote-1"}, nil
 }
-func (m *mockStore) ListAll(context.Context, ...client.ListAccountsOption) ([]client.Account, error) {
-	return nil, nil
+func (m *mockStore) ListAll(_ context.Context, opts ...client.ListAccountsOption) ([]client.Account, error) {
+	var o client.ListAccountsOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	var result []client.Account
+	for _, a := range m.accounts {
+		hasExternalID := a.ExternalID != "" || m.blankExternalIDs[a.ID]
+		if o.HasExternalID != nil && hasExternalID != *o.HasExternalID {
+			continue
+		}
+		result = append(result, a)
+	}
+	return result, nil
 }
 func (m *mockStore) SetExternalID(_ context.Context, id, externalID string) error {
 	m.externalIDSet = [2]string{id, externalID}
@@ -629,4 +647,39 @@ func TestDelete_LeavesOtherFailuresAlone(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Same(t, failure, errors.Unwrap(err), "the failure must be wrapped as is, with no note added")
+}
+
+// An account stored with externalId "" lists as managed, but no spec can own an
+// empty id. Kept as managed it would fail every apply in MapRemoteToState, and
+// it would never be offered for import.
+func TestBlankExternalIDIsUnmanaged(t *testing.T) {
+	account := func(id, externalID string) client.Account {
+		a := client.Account{ID: id, ExternalID: externalID}
+		a.Definition.Name = "SOURCE_POSTGRES"
+		return a
+	}
+	m := &mockStore{
+		accounts: []client.Account{
+			account("acc-managed", "prod-pg"),
+			account("acc-blank", ""),
+			account("acc-null", ""),
+		},
+		blankExternalIDs: map[string]bool{"acc-blank": true},
+	}
+	h := &HandlerImpl{store: m}
+	ids := func(remotes []*RemoteAccount) []string {
+		out := make([]string, 0, len(remotes))
+		for _, r := range remotes {
+			out = append(out, r.ID)
+		}
+		return out
+	}
+
+	managed, err := h.LoadRemoteResources(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"acc-managed"}, ids(managed))
+
+	importable, err := h.LoadImportableResources(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"acc-blank", "acc-null"}, ids(importable))
 }

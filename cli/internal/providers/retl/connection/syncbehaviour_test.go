@@ -170,7 +170,7 @@ func TestEligibleSkipsUnrepresentableSyncBehaviour(t *testing.T) {
 				ListFunc:     pagedList([]retlClient.RETLConnection{tc.conn}),
 			}
 
-			remotes, err := remoteHandler(mock, t).eligible(t.Context(), lo.ToPtr(false))
+			remotes, err := remoteHandler(mock, t).eligible(t.Context(), false)
 			require.NoError(t, err)
 
 			if tc.kept {
@@ -255,7 +255,7 @@ func TestUnknownSourceDefinitionGatesOnTheSpecContractOnly(t *testing.T) {
 				ListFunc:     pagedList([]retlClient.RETLConnection{conn}),
 			}
 
-			remotes, err := remoteHandler(mock, t).eligible(t.Context(), lo.ToPtr(false))
+			remotes, err := remoteHandler(mock, t).eligible(t.Context(), false)
 			require.NoError(t, err)
 
 			if !tc.kept {

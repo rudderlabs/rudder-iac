@@ -11,6 +11,7 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/am"
 	bingads "github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/bingads_offline_conversions"
+	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/customerio"
 	customerioaudience "github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/customerio_audience"
 	facebookpixel "github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/facebook_pixel"
 	fbcustomaudience "github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/fb_custom_audience"
@@ -37,8 +38,9 @@ import (
 // fragments cover their rules too; without them those fragments would be
 // orphans, which is exactly what the gen-rule-docs workflow sets the flags for.
 func TestProviderRuleDocs(t *testing.T) {
-	// http, Amplitude, Google Ads and Facebook Pixel are verified, so a default
-	// CLI registers them and the examples using them run as written. Bing and
+	// http, Amplitude, Google Ads, Facebook Pixel and Customer.io are verified,
+	// so a default CLI registers them and the examples using them run as
+	// written. Bing and
 	// Customer.io Audience are unverified and registered only behind a flag; the
 	// examples use them for Bing's mirror-only object mapping, Customer.io
 	// Audience's own rETL flow and Facebook Custom Audience's visual mapper v2
@@ -53,6 +55,7 @@ func TestProviderRuleDocs(t *testing.T) {
 		bingads.NewDefinition(),
 		customerioaudience.NewDefinition(),
 		fbcustomaudience.NewDefinition(),
+		customerio.NewDefinition(),
 	} {
 		require.NoError(t, registry.Register(definition))
 	}
@@ -137,6 +140,8 @@ var exampleVariables = variables{
 	"MY_CUSTOMERIO_AUDIENCE_API_KEY":         "example-api-key",
 	"MY_CUSTOMERIO_AUDIENCE_APP_API_KEY":     "example-app-api-key",
 	"MY_CUSTOMERIO_AUDIENCE_SITE_ID":         "example-site-id",
+	"MY_CUSTOMERIO_SITE_ID":                  "example-site-id",
+	"MY_CUSTOMERIO_API_KEY":                  "example-api-key",
 }
 
 type variables map[string]string
