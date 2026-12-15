@@ -49,8 +49,13 @@ test: ## Run all unit tests (excluding e2e)
 	@go test --race --covermode=atomic --coverprofile=coverage-unit.out $(shell go list ./... | grep -v /cli/tests)
 
 .PHONY: test-e2e
-test-e2e: ## Run end-to-end tests
-	@go test --race --covermode=atomic --coverprofile=coverage-e2e.out -timeout 20m ./cli/tests/...  -v
+# RUDDER_E2E_ALLOW_DESTRUCTIVE: the suite destroys every managed resource in the
+# workspace its token reaches, so cli/tests refuses to run without it. Naming it
+# here keeps `go test ./...` and an IDE's run-package button harmless, while this
+# target, whose whole job is the live suite, needs no extra ceremony. The gate
+# refuses a production workspace whatever this is set to.
+test-e2e: ## Run end-to-end tests (destroys everything in the target workspace)
+	@RUDDER_E2E_ALLOW_DESTRUCTIVE=1 go test --race --covermode=atomic --coverprofile=coverage-e2e.out -timeout 20m ./cli/tests/...  -v
 
 .PHONY: test-e2e-ui
 test-e2e-ui: build ## Run the browser tests of the sources listen review page (needs Node 20+)

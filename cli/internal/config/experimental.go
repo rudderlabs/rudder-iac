@@ -27,14 +27,11 @@ type ExperimentalConfig struct {
 	// UnverifiedDestinations enables registration of destination definitions
 	// that still need the unverified gate.
 	UnverifiedDestinations bool `mapstructure:"unverifiedDestinations"`
-	// SourcesListen shows and enables the `sources` command group: a local listener that
-	// captures the events an app sends, and the commands that read them.
-	SourcesListen bool `mapstructure:"sourcesListen"`
 	// OAuthAccounts enables `workspace accounts create` and
 	// `workspace accounts reauthorize`, which authorize an OAuth integration
-	// account in a browser. They call a control-plane handoff API that is not
-	// released yet (docs/oauth-account-handoff.md), so they cannot work against
-	// production and must stay opt-in until it ships.
+	// account in a browser, against the handoff API that
+	// docs/oauth-account-handoff.md specifies. The consent page is behind a
+	// webapp flag that no CLI setting turns on, so they stay opt-in.
 	OAuthAccounts bool `mapstructure:"oauthAccounts"`
 }
 

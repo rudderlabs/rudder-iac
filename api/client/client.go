@@ -19,6 +19,13 @@ import (
 
 var ErrResourceNotFound = fmt.Errorf("resource not found")
 
+// ErrIncompleteResponse marks a success response the API began and did not
+// finish. The request is in the same position as one that never got a response
+// at all, so callers that pick an exit code treat it the same way. An error
+// status whose body breaks off comes back as an APIError instead, because there
+// the status is the more specific signal.
+var ErrIncompleteResponse = errors.New("reading response body")
+
 type HTTPClient interface {
 	Do(*http.Request) (*http.Response, error)
 }
@@ -47,7 +54,7 @@ const (
 
 var (
 	ErrEmptyAccessToken  = fmt.Errorf("access token cannot be empty")
-	ErrInvalidBaseURL    = fmt.Errorf("base url cannot be empty")
+	ErrInvalidBaseURL    = fmt.Errorf("invalid base url")
 	ErrInvalidHTTPClient = fmt.Errorf("http client cannot be nil")
 )
 
@@ -112,16 +119,31 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader) ([
 	defer res.Body.Close()
 	data, err := io.ReadAll(res.Body)
 	if err != nil {
-		return nil, err
+		// A body that breaks off loses what the API was saying, but not the status
+		// it said it with, and on an error status that status is the signal a
+		// complete body would have been classified on anyway: a 401 whose body
+		// broke off is still an auth failure. Same reasoning as the unparseable
+		// body below.
+		if res.StatusCode < 200 || res.StatusCode > 299 {
+			return nil, &APIError{
+				HTTPStatusCode: res.StatusCode,
+				Message:        fmt.Sprintf("could not read error response from API: %s", err),
+			}
+		}
+		return nil, fmt.Errorf("%w: %w", ErrIncompleteResponse, err)
 	}
 
 	// check if response has an error status code and parse API error accordingly
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		apiError := &APIError{HTTPStatusCode: res.StatusCode}
 		if len(data) > 0 {
-			err := json.Unmarshal(data, apiError)
-			if err != nil {
-				return nil, fmt.Errorf("could not parse error response from API: %w", err)
+			if err := json.Unmarshal(data, apiError); err != nil {
+				// Return the APIError anyway: the status is what callers classify on,
+				// and an unparseable body is exactly the case where it is all we have.
+				// A gateway or proxy answers 401 and 502 with an HTML page, and
+				// dropping the error here sent those back as unclassified.
+				apiError.Message = fmt.Sprintf("could not parse error response from API: %s", err)
+				return nil, apiError
 			}
 		}
 

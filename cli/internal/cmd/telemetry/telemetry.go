@@ -24,6 +24,9 @@ var telemetryCmd = &cobra.Command{
 		- The CLI version and a random installation id
 		- The CI service, coding agent or agent skill running the CLI, if any
 		- Your RudderStack workspace, when the command signs in
+		- A session id: random, and replaced after 30 minutes without a command
+		- A project id: a keyed hash of your project directory, where the key
+		  stays on this machine. The directory itself is never collected
 
 		The contents of your spec files, your access token and your secrets
 		are never collected.

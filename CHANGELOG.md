@@ -1,5 +1,37 @@
 # Changelog
 
+## [2.1.0](https://github.com/rudderlabs/rudder-iac/compare/v2.0.0...v2.1.0) (2026-12-15)
+
+
+### Features
+
+* **apply:** render the plan and results as JSON ([#880](https://github.com/rudderlabs/rudder-iac/issues/880)) ([729758d](https://github.com/rudderlabs/rudder-iac/commit/729758d78fd84b288d446a72ed8f632eba3b6cc0))
+* **cli:** classify failures with distinct exit codes ([#881](https://github.com/rudderlabs/rudder-iac/issues/881)) ([3ac55df](https://github.com/rudderlabs/rudder-iac/commit/3ac55df99625ca2adcfb03574d4ade32fc9afea2))
+* **cli:** include writeKey in event-stream-sources list ([#1087](https://github.com/rudderlabs/rudder-iac/issues/1087)) ([603203a](https://github.com/rudderlabs/rudder-iac/commit/603203a742e5db8c99bb4bcf7ece2e1a15b17d1f))
+* **cli:** make sources listen generally available ([#1092](https://github.com/rudderlabs/rudder-iac/issues/1092)) ([adc0149](https://github.com/rudderlabs/rudder-iac/commit/adc0149c0826deb1cff73a2b30753068399f88c0))
+* **datacatalog:** reject variant properties that conflict with base properties ([#1082](https://github.com/rudderlabs/rudder-iac/issues/1082)) ([e8d2fac](https://github.com/rudderlabs/rudder-iac/commit/e8d2faced2d11d4d31a5faa0c4db452b83cbfdf1))
+* **devlisten:** add --out FILE and stop on a failed event write ([#984](https://github.com/rudderlabs/rudder-iac/issues/984)) ([46e0883](https://github.com/rudderlabs/rudder-iac/commit/46e0883f34877411310c8dc051e0a3dd6ad844e0))
+* **telemetry:** add session_id and project_id to command events ([#1055](https://github.com/rudderlabs/rudder-iac/issues/1055)) ([66e203f](https://github.com/rudderlabs/rudder-iac/commit/66e203f951228f4d224ae134051cf696c80344cb))
+
+
+### Bug Fixes
+
+* **cli:** name auth login --with-token in the logged-out error ([#1088](https://github.com/rudderlabs/rudder-iac/issues/1088)) ([0722451](https://github.com/rudderlabs/rudder-iac/commit/0722451cdb9c674ec5bb309b3e62ffd9d0593d33))
+* **datacatalog:** warn instead of failing on an optional variant discriminator ([#1082](https://github.com/rudderlabs/rudder-iac/issues/1082)) ([e8d2fac](https://github.com/rudderlabs/rudder-iac/commit/e8d2faced2d11d4d31a5faa0c4db452b83cbfdf1))
+* **destination:** model Google Pub/Sub auth_method and workload identity keys ([#1086](https://github.com/rudderlabs/rudder-iac/issues/1086)) ([9e1962a](https://github.com/rudderlabs/rudder-iac/commit/9e1962a9a4d1c4ebde68ac276c78e032098092b5))
+* **devlisten:** fail a read that lost requests ([#980](https://github.com/rudderlabs/rudder-iac/issues/980)) ([17689e8](https://github.com/rudderlabs/rudder-iac/commit/17689e8f8482ba24f7896f7322cab967ffc088b0))
+* **devlisten:** show nested and duplicate fields as filters read them, and list every event type ([#986](https://github.com/rudderlabs/rudder-iac/issues/986)) ([66e842b](https://github.com/rudderlabs/rudder-iac/commit/66e842b831f8e66871771611bdf264a61ace530b))
+* **lister:** print the table instead of failing without a terminal ([#1057](https://github.com/rudderlabs/rudder-iac/issues/1057)) ([e48afcf](https://github.com/rudderlabs/rudder-iac/commit/e48afcf3359de1b030054955e593cd26910ef542))
+* **typer:** say an event naming a missing tracking plan version is validated against the latest version ([#1070](https://github.com/rudderlabs/rudder-iac/issues/1070)) ([8ac8fb4](https://github.com/rudderlabs/rudder-iac/commit/8ac8fb41c61c52b756d0edced5a512b9d87ab8f9))
+
+
+### Miscellaneous
+
+* **ci:** skip the image build and live e2e on Dependabot PRs ([#1075](https://github.com/rudderlabs/rudder-iac/issues/1075)) ([dff3796](https://github.com/rudderlabs/rudder-iac/commit/dff379670973bf41854793e2fa3ef7fca319b6b8))
+* **e2e:** pin the import preview's HTTP seed to version 1 ([#1081](https://github.com/rudderlabs/rudder-iac/issues/1081)) ([218d913](https://github.com/rudderlabs/rudder-iac/commit/218d913ffcffa82a353f7f36d92b8de25a6c7289))
+* **e2e:** refuse to run the live suite against a production workspace ([#1083](https://github.com/rudderlabs/rudder-iac/issues/1083)) ([112b22b](https://github.com/rudderlabs/rudder-iac/commit/112b22b0c8e524927265d1bbaea84eec24f63098))
+* report one sources listen e2e check on every PR (DEX-1265) ([#1090](https://github.com/rudderlabs/rudder-iac/issues/1090)) ([9a96c1b](https://github.com/rudderlabs/rudder-iac/commit/9a96c1ba5a90b5b08c621da55e77b29bd3320618))
+
 ## [2.0.0](https://github.com/rudderlabs/rudder-iac/compare/v1.4.0...v2.0.0) (2026-12-04)
 
 

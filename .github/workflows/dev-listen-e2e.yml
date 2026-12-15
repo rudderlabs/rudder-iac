@@ -7,7 +7,6 @@ on:
       - "cli/internal/devlisten/**"
       - "cli/internal/cmd/sources/**"
       - "cli/internal/cmd/root.go"
-      - "cli/internal/config/experimental.go"
       - "cli/cmd/rudder-cli/**"
       - "cli/tests/command_sources*_test.go"
       - "cli/tests/main_test.go"
@@ -20,28 +19,21 @@ on:
       - "go.sum"
       - "Makefile"
       - ".github/workflows/dev-listen-e2e.yml"
+  # No paths filter here: "sources listen e2e" is meant to be a required check, and
+  # a workflow that never runs never reports it, which leaves the pull request
+  # blocked. The changes job gates the listener jobs instead.
   pull_request:
-    # Keep in sync with the push filter above.
-    paths:
-      - "cli/internal/devlisten/**"
-      - "cli/internal/cmd/sources/**"
-      - "cli/internal/cmd/root.go"
-      - "cli/internal/config/experimental.go"
-      - "cli/cmd/rudder-cli/**"
-      - "cli/tests/command_sources*_test.go"
-      - "cli/tests/main_test.go"
-      - "cli/tests/binary.go"
-      - "cli/tests/helpers.go"
-      - "cli/tests/e2e-ui/**"
-      - "cli/tests/e2e-sdk/**"
-      - "cli/Dockerfile"
-      - "go.mod"
-      - "go.sum"
-      - "Makefile"
-      - ".github/workflows/dev-listen-e2e.yml"
+  # A merge group always runs every listener job. They need no secret and no shared
+  # workspace, take about three minutes, and a filter here would be one more thing
+  # that could wave an untested tree into main.
+  merge_group:
+    types: [checks_requested]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.sha }}
+  # The event name stops the push run of a landed merge group, which has the same
+  # SHA, from cancelling that group's run. The PR number, unlike the branch name,
+  # cannot collide between forks.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 permissions: {}
@@ -52,8 +44,65 @@ env:
   RUDDERSTACK_CLI_TELEMETRY_DISABLED: "true"
 
 jobs:
+  changes:
+    name: "detect listener changes"
+    # A push run has already passed the paths filter above, and a merge group always
+    # runs. With this job skipped, its output is empty and the listener jobs run.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+      # The files API lists a rename under its new path only, so the old path is
+      # checked too. Keep the list in sync with the push filter above.
+      - name: list changed files
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          CHANGED: ${{ github.event.pull_request.changed_files }}
+        run: |
+          paths=(
+            'cli/internal/devlisten/.*'
+            'cli/internal/cmd/sources/.*'
+            'cli/internal/cmd/root\.go'
+            'cli/cmd/rudder-cli/.*'
+            'cli/tests/command_sources[^/]*_test\.go'
+            'cli/tests/main_test\.go'
+            'cli/tests/binary\.go'
+            'cli/tests/helpers\.go'
+            'cli/tests/e2e-ui/.*'
+            'cli/tests/e2e-sdk/.*'
+            'cli/Dockerfile'
+            'go\.mod'
+            'go\.sum'
+            'Makefile'
+            '\.github/workflows/dev-listen-e2e\.yml'
+          )
+          files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)')
+          found=0
+          grep -qE "^($(IFS='|'; echo "${paths[*]}"))\$" <<< "$files" || found=$?
+          # Only "no match" (1) may skip the tests. A grep error fails this job, and
+          # the listener jobs then run. The files API stops at 3000 files.
+          if (( found > 1 )); then exit "$found"; fi
+          code=true
+          if (( found == 1 && CHANGED <= 3000 )); then code=false; fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   cli:
     name: sources listen e2e and fuzz
+    needs: changes
+    # Skips only on an explicit "false". If the changes job fails, its output is
+    # empty and the tests still run. The other listener jobs use the same gate.
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -69,13 +118,20 @@ jobs:
       - uses: actions/setup-go@7a3fe6cf4cb3a834922a1244abfce67bcef6a0c5 # v6.2.0
         with:
           go-version-file: go.mod
-      # TestMain builds the binary once. The tests set the gate variables for
-      # each listener they start.
+      # TestMain builds the binary once.
       - name: sources listen e2e
         run: go test -race -count=1 ./cli/tests -run TestSourcesListen -v
+      # A merge group only replays the seed corpus. Live fuzzing uses random inputs,
+      # so it could drop an unrelated pull request from the queue. It stays on pull
+      # requests, pushes and the nightly run.
+      - name: replay the fuzz seed corpus
+        if: github.event_name == 'merge_group'
+        run: go test -count=1 ./cli/internal/devlisten/ingest -run '^Fuzz'
       - name: fuzz the body reader
+        if: github.event_name != 'merge_group'
         run: go test ./cli/internal/devlisten/ingest -run '^$' -fuzz '^FuzzBody$' -fuzztime 30s
       - name: fuzz the query scan
+        if: github.event_name != 'merge_group'
         run: go test ./cli/internal/devlisten/ingest -run '^$' -fuzz '^FuzzQueryValue$' -fuzztime 30s
       # A fuzz failure writes the failing input here. Keep it to replay locally.
       - name: upload failing fuzz inputs
@@ -88,6 +144,8 @@ jobs:
 
   image:
     name: sources listen in the Docker image
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -113,6 +171,8 @@ jobs:
 
   page:
     name: sources listen review page (Playwright)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -155,6 +215,8 @@ jobs:
 
   sdk:
     name: sources listen with a fixture app and real SDKs
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -197,3 +259,29 @@ jobs:
         run: PATH="$GITHUB_WORKSPACE/bin:$PATH" bash cli/tests/e2e-sdk/driver.sh
       - name: Node, Python, Go and JS v3 SDKs
         run: PATH="$GITHUB_WORKSPACE/bin:$PATH" bash cli/tests/e2e-sdk/sdk.sh
+
+  # The check to require on main. It reports on every pull request and merge group.
+  result:
+    name: "sources listen e2e"
+    needs: [changes, cli, image, page, sdk]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: report the listener outcome
+        env:
+          CODE: ${{ needs.changes.outputs.code }}
+          RESULTS: >-
+            ${{ needs.cli.result }} ${{ needs.image.result }}
+            ${{ needs.page.result }} ${{ needs.sdk.result }}
+        run: |
+          # A skip passes only when the filter said no listener file changed.
+          want=success
+          if [[ "$CODE" == "false" ]]; then want=skipped; fi
+          echo "listener jobs (cli image page sdk): $RESULTS, expected: $want"
+          for result in $RESULTS; do
+            if [[ "$result" != "$want" ]]; then
+              echo "::error title=sources listen e2e failed::A listener job ended as '$result', expected '$want'."
+              exit 1
+            fi
+          done

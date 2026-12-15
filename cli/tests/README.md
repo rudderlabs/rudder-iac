@@ -24,11 +24,27 @@ Make targets:
 | `make test-all` | Unit + E2E tests        |
 | `make test-e2e-ui` | Browser tests of the `sources listen` review page |
 
+> [!WARNING]
+> Every live suite here opens by destroying every managed resource in the
+> workspace its token reaches. Point it only at a workspace you are willing to
+> lose.
+
 Prerequisites:
 
-1. Export `RUDDERSTACK_ACCESS_TOKEN`.  
-   When unset, the tests fall back to the token in `~/.rudder/config.json`.
-2. Ensure your machine can reach the Control Plane.
+1. Export `RUDDERSTACK_ACCESS_TOKEN` for a disposable workspace.
+   When unset, the tests fall back to the token in `~/.rudder/config.json`,
+   which is whatever workspace you last signed into.
+2. Export `RUDDER_E2E_ALLOW_DESTRUCTIVE=1`, or run `make test-e2e`, which sets
+   it. Without it `cli/tests` refuses to run, so `go test ./...` from the repo
+   root and an IDE's run-package button cannot destroy anything.
+3. Ensure your machine can reach the Control Plane.
+
+`TestMain` asks the control plane which workspace the token belongs to and
+refuses outright when the answer is a `PRODUCTION` workspace, whatever
+`RUDDER_E2E_ALLOW_DESTRUCTIVE` is set to. It also refuses when a token is
+configured but its workspace cannot be read, because then there is no telling
+what the run would delete. The workspace name, ID and environment are printed on
+every run that passes the gate.
 
 During execution a detailed log is written to `$HOME/.rudder/cli.log` (log level **DEBUG**).
 

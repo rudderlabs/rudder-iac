@@ -64,7 +64,7 @@ func (e *APIError) Error() string {
 	if e.FeatureFlagNotEnabled() {
 		return fmt.Sprintf("feature not enabled: %s: ask RudderStack support to enable it for your account", reason)
 	}
-	if e.HTTPStatusCode == http.StatusForbidden && strings.Contains(strings.ToLower(e.Msg()), "permission") {
+	if e.PermissionDenied() {
 		return fmt.Sprintf("permission denied: %s: use an access token with the required permissions, or ask a workspace admin to grant them", reason)
 	}
 
@@ -97,6 +97,16 @@ func formatDetails(details json.RawMessage) string {
 	}
 
 	return "(details: " + trimmed + ")"
+}
+
+// PermissionDenied reports whether a 403 is the token-permission case. The
+// control plane also returns 403 for business-rule refusals and for a disabled
+// feature, which no token change fixes, so callers that act on the distinction
+// (naming a fix, picking an exit code) ask here rather than reading the status
+// alone.
+func (e *APIError) PermissionDenied() bool {
+	return e.HTTPStatusCode == http.StatusForbidden &&
+		strings.Contains(strings.ToLower(e.Msg()), "permission")
 }
 
 func (e *APIError) FeatureFlagNotEnabled() bool {

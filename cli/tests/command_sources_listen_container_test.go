@@ -28,7 +28,7 @@ func docker(t *testing.T, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// The published image runs sources listen with the gate set by env, a host
+// The published image runs sources listen, a host
 // client reaches it through the mapped port, and docker stop exits 0.
 func TestSourcesListenInADockerContainer(t *testing.T) {
 	image := os.Getenv(sourcesListenImageEnv)
@@ -38,8 +38,6 @@ func TestSourcesListenInADockerContainer(t *testing.T) {
 	t.Parallel()
 
 	id := docker(t, "run", "-d", "-p", "127.0.0.1::4321",
-		"-e", "RUDDERSTACK_CLI_EXPERIMENTAL=true",
-		"-e", "RUDDERSTACK_X_SOURCES_LISTEN=true",
 		"-e", "RUDDERSTACK_CLI_TELEMETRY_DISABLED=true",
 		image, "sources", "listen", "--store", "--bind", "0.0.0.0", "--port", "4321")
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", id).Run() })

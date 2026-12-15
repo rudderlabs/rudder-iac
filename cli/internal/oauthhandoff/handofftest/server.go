@@ -1,8 +1,7 @@
 // Package handofftest serves the OAuth account browser handoff API that
 // docs/oauth-account-handoff.md specifies, so the CLI half can be driven end to
-// end by go test. The session endpoints are not in any environment yet:
-// rudder-config-backend#6972 implements them and is still open, so the shapes
-// here are read from that PR rather than from a running service.
+// end by go test. The session endpoint shapes here are read from that
+// contract, not from a running service.
 //
 // It also answers the account endpoints the CLI and the adopt path call around
 // the handoff (the account list and get, and the external-id claim with its

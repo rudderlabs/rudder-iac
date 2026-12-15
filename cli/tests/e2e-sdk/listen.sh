@@ -1,8 +1,6 @@
 # shellcheck shell=bash
 # Sourced by driver.sh and sdk.sh. Needs rudder-cli, jq and curl on PATH.
 
-export RUDDERSTACK_CLI_EXPERIMENTAL=true
-export RUDDERSTACK_X_SOURCES_LISTEN=true
 export RUDDERSTACK_CLI_TELEMETRY_DISABLED=true
 
 # start_listener starts sources listen --store on a free port. It sets events

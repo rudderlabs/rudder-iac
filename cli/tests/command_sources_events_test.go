@@ -23,8 +23,6 @@ func devRead(t *testing.T, args ...string) (string, string, int) {
 	cmd := exec.Command(cliBinPath, append([]string{"sources", "events"}, args...)...)
 	cmd.Env = append(os.Environ(),
 		"HOME="+t.TempDir(),
-		"RUDDERSTACK_CLI_EXPERIMENTAL=true",
-		"RUDDERSTACK_X_SOURCES_LISTEN=true",
 		"RUDDERSTACK_CLI_TELEMETRY_DISABLED=true",
 		// A URL exported in the developer's shell would change the nexts.
 		"RUDDERSTACK_DEV_URL=",

@@ -1210,12 +1210,14 @@ func TestEventStreamSourceHandler(t *testing.T) {
 						Name:       "Test Source 1",
 						Type:       "javascript",
 						Enabled:    true,
+						WriteKey:   "wk-123",
 					},
 					{
-						ID:      "remote456",
-						Name:    "Test Source 2",
-						Type:    "python",
-						Enabled: false,
+						ID:       "remote456",
+						Name:     "Test Source 2",
+						Type:     "python",
+						Enabled:  false,
+						WriteKey: "wk-456",
 					},
 				}, nil
 			})
@@ -1230,12 +1232,14 @@ func TestEventStreamSourceHandler(t *testing.T) {
 					"type":       "javascript",
 					"enabled":    true,
 					"externalId": "external-123",
+					"writeKey":   "wk-123",
 				},
 				{
-					"id":      "remote456",
-					"name":    "Test Source 2",
-					"type":    "python",
-					"enabled": false,
+					"id":       "remote456",
+					"name":     "Test Source 2",
+					"type":     "python",
+					"enabled":  false,
+					"writeKey": "wk-456",
 				},
 			}, listed)
 		})

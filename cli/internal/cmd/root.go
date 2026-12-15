@@ -8,6 +8,7 @@ import (
 	"os"
 	"runtime/debug"
 
+	"github.com/MakeNowJust/heredoc/v2"
 	"github.com/kyokomi/emoji/v2"
 	"github.com/rudderlabs/rudder-iac/api/client"
 	"github.com/rudderlabs/rudder-iac/cli/internal/app"
@@ -66,7 +67,6 @@ func recovery() {
 var (
 	debugCmd        *cobra.Command
 	experimentalCmd *cobra.Command
-	devCmd          *cobra.Command
 	datagraphCmd    *cobra.Command
 )
 
@@ -103,8 +103,7 @@ func init() {
 	rootCmd.AddCommand(debugCmd)
 	rootCmd.AddCommand(experimentalCmd)
 
-	devCmd = sourcescmd.NewCmdSources()
-	rootCmd.AddCommand(devCmd)
+	rootCmd.AddCommand(sourcescmd.NewCmdSources())
 
 	rootCmd.AddCommand(typer.NewCmdTyper())
 	rootCmd.AddCommand(transformations.NewCmdTransformations())
@@ -129,10 +128,6 @@ func initConfig() {
 	// in order to avoid confusion between Experimental and ExperimentalFlags when used to toggle experimental features
 	if viper.GetBool("experimental") {
 		experimentalCmd.Hidden = false
-	}
-
-	if config.GetConfig().ExperimentalFlags.SourcesListen {
-		devCmd.Hidden = false
 	}
 
 	if config.GetConfig().ExperimentalFlags.OAuthAccounts {
@@ -189,9 +184,18 @@ var trackedCommands = []string{
 }
 
 var rootCmd = &cobra.Command{
-	Use:           "rudder-cli",
-	Short:         "Rudder CLI",
-	Long:          `Rudder is a CLI tool for managing your projects.`,
+	Use:   "rudder-cli",
+	Short: "Rudder CLI",
+	Long: heredoc.Doc(`
+		Rudder is a CLI tool for managing your projects.
+
+		Exit codes:
+		  0  success
+		  1  unclassified failure
+		  2  validation failed; correct the specs and retry
+		  3  not authenticated, or the token lacks permission
+		  4  the API rejected the request, could not serve it, or was unreachable
+	`),
 	SilenceUsage:  true,
 	SilenceErrors: true, // We will handle errors directly in Execute
 	Run: func(cmd *cobra.Command, args []string) {
@@ -200,9 +204,10 @@ var rootCmd = &cobra.Command{
 }
 
 // Execute runs the root command. If the command returns an error, it is printed
-// to stderr and the process exits with code 1. Errors wrapped in SilentError
-// skip the stderr output — the command is expected to have already communicated
-// the failure through its primary output (e.g., JSON to stdout).
+// to stderr and the process exits with a code classifying the failure. See
+// cmderrors.ExitCode. Errors wrapped in SilentError skip the stderr output; the
+// command is expected to have already communicated the failure through its
+// primary output (e.g., JSON to stdout).
 func Execute() {
 	defer recovery()
 
@@ -214,7 +219,7 @@ func Execute() {
 		if !errors.As(err, &silent) {
 			ui.PrintError(withLoginHint(err))
 		}
-		os.Exit(1)
+		os.Exit(cmderrors.ExitCode(err))
 	}
 }
 
