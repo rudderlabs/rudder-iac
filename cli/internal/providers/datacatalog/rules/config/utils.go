@@ -37,8 +37,8 @@ func isInteger(val any) bool {
 	return false
 }
 
-// toNumber converts value to float64 if it's a number
-func toNumber(val any) (float64, bool) {
+// ToNumber converts value to float64 if it's a number
+func ToNumber(val any) (float64, bool) {
 	switch v := val.(type) {
 	case int:
 		return float64(v), true
