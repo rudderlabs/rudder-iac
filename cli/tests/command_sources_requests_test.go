@@ -57,7 +57,7 @@ func TestSourcesListenHelpIsTheGuide(t *testing.T) {
 	t.Parallel()
 	p := startListen(t)
 	cmd := exec.Command(cliBinPath, "sources", "--help")
-	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "RUDDERSTACK_CLI_EXPERIMENTAL=true", "RUDDERSTACK_X_SOURCES_LISTEN=true")
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
 	help, err := cmd.Output()
 	require.NoError(t, err)
 

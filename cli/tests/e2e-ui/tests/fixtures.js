@@ -15,8 +15,6 @@ async function startListener() {
     env: {
       ...process.env,
       HOME: home,
-      RUDDERSTACK_CLI_EXPERIMENTAL: 'true',
-      RUDDERSTACK_X_SOURCES_LISTEN: 'true',
       RUDDERSTACK_CLI_TELEMETRY_DISABLED: 'true',
     },
     // The page tests read the store, so the events on stdout are not needed.

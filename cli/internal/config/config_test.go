@@ -61,15 +61,6 @@ func TestGetConfig_SyncerConcurrencyBindsEnv(t *testing.T) {
 	assert.Equal(t, 7, GetConfig().Concurrency.Syncer)
 }
 
-func TestInitConfig_SourcesListenBindsEnv(t *testing.T) {
-	t.Setenv("RUDDERSTACK_CLI_EXPERIMENTAL", "true")
-	t.Setenv("RUDDERSTACK_X_SOURCES_LISTEN", "true")
-
-	InitConfig(filepath.Join(t.TempDir(), "config.json"))
-
-	require.True(t, GetConfig().ExperimentalFlags.SourcesListen)
-}
-
 // initTelemetryConfig loads a config file with the given saved setting.
 // A file, not viper.Set, so the setting does not leak into later tests.
 func initTelemetryConfig(t *testing.T, savedDisabled bool) {

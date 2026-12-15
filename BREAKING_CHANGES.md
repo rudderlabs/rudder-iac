@@ -6,6 +6,14 @@ This document lists breaking changes between releases of `rudder-cli`. It is sep
 
 ## Upcoming (unreleased)
 
+### The `sourcesListen` experimental flag is gone
+
+**Scope:** workflow
+
+**Why:** `sources listen` and `sources events` are now generally available, so `rudder-cli experimental enable sourcesListen` fails with an unknown flag error. A script that runs it under `set -e` stops there.
+
+What to do: delete that command from scripts and CI jobs. `RUDDERSTACK_X_SOURCES_LISTEN` and the config key are ignored and can stay or go.
+
 ### Failures exit 2, 3 or 4, not 1
 
 **Scope:** workflow

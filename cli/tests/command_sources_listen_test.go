@@ -52,8 +52,6 @@ func sourcesListenCommand(t *testing.T, args ...string) *exec.Cmd {
 	cmd := exec.Command(cliBinPath, append([]string{"sources", "listen"}, args...)...)
 	cmd.Env = append(os.Environ(),
 		"HOME="+t.TempDir(),
-		"RUDDERSTACK_CLI_EXPERIMENTAL=true",
-		"RUDDERSTACK_X_SOURCES_LISTEN=true",
 		"RUDDERSTACK_CLI_TELEMETRY_DISABLED=true",
 	)
 	return cmd

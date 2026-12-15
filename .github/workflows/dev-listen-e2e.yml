@@ -7,7 +7,6 @@ on:
       - "cli/internal/devlisten/**"
       - "cli/internal/cmd/sources/**"
       - "cli/internal/cmd/root.go"
-      - "cli/internal/config/experimental.go"
       - "cli/cmd/rudder-cli/**"
       - "cli/tests/command_sources*_test.go"
       - "cli/tests/main_test.go"
@@ -75,7 +74,6 @@ jobs:
             'cli/internal/devlisten/.*'
             'cli/internal/cmd/sources/.*'
             'cli/internal/cmd/root\.go'
-            'cli/internal/config/experimental\.go'
             'cli/cmd/rudder-cli/.*'
             'cli/tests/command_sources[^/]*_test\.go'
             'cli/tests/main_test\.go'
@@ -120,8 +118,7 @@ jobs:
       - uses: actions/setup-go@7a3fe6cf4cb3a834922a1244abfce67bcef6a0c5 # v6.2.0
         with:
           go-version-file: go.mod
-      # TestMain builds the binary once. The tests set the gate variables for
-      # each listener they start.
+      # TestMain builds the binary once.
       - name: sources listen e2e
         run: go test -race -count=1 ./cli/tests -run TestSourcesListen -v
       # A merge group only replays the seed corpus. Live fuzzing uses random inputs,

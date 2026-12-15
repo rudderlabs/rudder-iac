@@ -7,31 +7,17 @@ so grep, jq, wc and a redirect to a file do the checking. You need no account, n
 workspace and no network. Nothing is delivered to destinations, and no tracking
 plan is checked.
 
-The sources commands are experimental. This guide is for people, coding agents and
-CI jobs. The same text is at `URL/_dev/v1/guide` on a listener started with
-`--store`.
+This guide is for people, coding agents and CI jobs. The same text is
+at `URL/_dev/v1/guide` on a listener started with `--store`.
 
-## Turn it on
+## Telemetry
 
-In a CI job or an agent shell, export the two gate variables. The third one stops
-command telemetry (command and flag names only, never values or captured data).
+To stop command telemetry (command and flag names only, never values or captured
+data) in a CI job or an agent shell:
 
 ```sh
-export RUDDERSTACK_CLI_EXPERIMENTAL=true RUDDERSTACK_X_SOURCES_LISTEN=true
 export RUDDERSTACK_CLI_TELEMETRY_DISABLED=true
 ```
-
-At a terminal you can save the flag once instead:
-
-```sh
-$ export RUDDERSTACK_CLI_EXPERIMENTAL=true
-$ rudder-cli experimental enable sourcesListen
-```
-
-The CLI reads saved flags only while `RUDDERSTACK_CLI_EXPERIMENTAL=true` is
-exported or `"experimental": true` is in `~/.rudder/config.json`. So every later
-shell needs that export too. With the gate off, each sources command exits 1 with
-`experimental_disabled` and names both variables.
 
 ## The loop
 
@@ -168,17 +154,15 @@ write `! grep` as a check: `set -e` ignores a command that starts with `!`.
 
 ### GitHub Actions
 
-Set the gate on the job, install a pinned CLI release, and run the CI script
+Install a pinned CLI release and run the CI script
 with `bash -euo pipefail`. This recipe is for Linux x86-64 runners. Set
-`RUDDER_CLI_VERSION` to a release that has sources listen.
+`RUDDER_CLI_VERSION` to 2.1.0 or later.
 
 ```yaml
 jobs:
   tracking:
     runs-on: ubuntu-latest
     env:
-      RUDDERSTACK_CLI_EXPERIMENTAL: "true"
-      RUDDERSTACK_X_SOURCES_LISTEN: "true"
       RUDDERSTACK_CLI_TELEMETRY_DISABLED: "true"
       RUDDER_CLI_VERSION: "<version>"
     steps:
@@ -196,19 +180,18 @@ Pin every action to a commit SHA, as the checkout step does.
 ### In a container
 
 The `rudderlabs/rudder-cli` image runs the listener when you pass the command.
-Set the gate with `-e`, bind to `0.0.0.0` inside the container, and publish the
+Bind to `0.0.0.0` inside the container, and publish the
 port on the host's loopback only:
 
 ```sh
 docker run -d --name dev-listen -p 127.0.0.1:4321:4321 \
-  -e RUDDERSTACK_CLI_EXPERIMENTAL=true -e RUDDERSTACK_X_SOURCES_LISTEN=true \
   -e RUDDERSTACK_CLI_TELEMETRY_DISABLED=true \
   rudderlabs/rudder-cli:<version> sources listen --store --bind 0.0.0.0 --port 4321
 for i in $(seq 100); do curl -fsS http://127.0.0.1:4321/_dev/v1/info >/dev/null && break; [ "$(docker inspect -f '{{.State.Running}}' dev-listen)" = true ] || { docker logs dev-listen >&2; exit 1; }; sleep 0.2; done
 ```
 
 The loop stops when the container exits, for example when the image has no sources
-listen or a gate variable is misspelled. Use a tag that has sources listen.
+listen command. Use tag 2.1.0 or later.
 
 The ready line and the events go to `docker logs dev-listen`. Without `--store`,
 read the events with `docker logs dev-listen 2>/dev/null`. The URL from the host is
