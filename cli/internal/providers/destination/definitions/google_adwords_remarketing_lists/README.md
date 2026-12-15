@@ -125,29 +125,9 @@ connection_mode:
 
 ## Connect a source
 
-A Reverse ETL source connects to this destination and syncs with `sync_behaviour: mirror`:
+A Reverse ETL source cannot be connected to this destination from a spec yet. The API needs a per-connection `audienceId` that `retl-connections` has no field for ([DEX-875](https://linear.app/rudderstack/issue/DEX-875)), so `rudder-cli validate` refuses the connection with `cannot be connected from a spec yet`. Create the connection in the dashboard.
 
-```yaml
-version: rudder/v1
-kind: retl-connections
-metadata:
-  name: retl-connections
-spec:
-  connections:
-    - id: audience-to-gads
-      source: "#retl-source-sql-model:audience-members"
-      destination: "#destination:gads-remarketing-prod"
-      config:
-        sync_behaviour: mirror
-        schedule:
-          type: basic
-          every_minutes: 60
-        identifiers:
-          - from: email
-            to: user_id
-```
-
-Google Ads Remarketing Lists declares `supportsVisualMapperV2`, so the connection runs the visual mapper v2 flow: the destination names its own field set through `user_schema`, an `object` is not allowed, because the destination config carries that field set instead, and `mirror` is the only sync behaviour either side accepts. `mappings` are optional on this flow, not forbidden: add them to fill the declared fields from source columns beyond the identifier, and omit them for the smallest valid connection.
+The destination itself, its credentials and its audience shape are managed from a spec as described above.
 
 ## Secrets
 

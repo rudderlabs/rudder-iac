@@ -148,9 +148,10 @@ match_behavior:
                 method: POST
                 format: JSON
           connections.yaml: *http-connection
-      - example_id: "retl-connection-semantic-valid-visual-mapper-v2"
-        title: "Mirror sync to a Facebook Custom Audience"
-        description: "Facebook Custom Audience declares supportsVisualMapperV2, so the connection runs the visual mapper v2 flow: the destination names its own field set through user_schema, an object is not allowed because the destination config carries that field set instead, and mirror is the only sync behaviour either side accepts. Mappings are optional on this flow, and this example omits them to show the smallest valid connection."
+    invalid:
+      - example_id: "retl-connection-semantic-visual-mapper-v2-needs-destination-config"
+        title: "Connection to a destination whose connection needs a destination config"
+        description: "Facebook Custom Audience declares supportsVisualMapperV2, so the connection runs the visual mapper v2 flow, where mirror is the only sync behaviour. The API also requires an audience id on each connection to it, and retl-connections has no field for that yet (DEX-875), so validate refuses the connection instead of letting apply fail. Google Ads Remarketing Lists and Iterable Audience are refused the same way."
         files:
           model.yaml: &audience-model |
             version: rudder/v1
@@ -209,7 +210,11 @@ match_behavior:
                     identifiers:
                       - from: email
                         to: user_id
-    invalid:
+        expected_diagnostics:
+          - file: "connections.yaml"
+            reference: "/spec/connections/0/destination"
+            severity: "error"
+            message_contains: "cannot be connected from a spec yet"
       - example_id: "retl-connection-semantic-source-not-found"
         title: "Connection whose rETL source does not exist in the project"
         files:
