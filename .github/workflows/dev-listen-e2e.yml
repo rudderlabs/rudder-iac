@@ -145,7 +145,10 @@ jobs:
   image:
     name: sources listen in the Docker image
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    # Dependabot PRs skip Docker builds; the result job allows image=skipped there.
+    if: >-
+      ${{ !cancelled() && needs.changes.outputs.code != 'false'
+      && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -271,17 +274,20 @@ jobs:
       - name: report the listener outcome
         env:
           CODE: ${{ needs.changes.outputs.code }}
-          RESULTS: >-
-            ${{ needs.cli.result }} ${{ needs.image.result }}
-            ${{ needs.page.result }} ${{ needs.sdk.result }}
+          IS_DEPENDABOT: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' }}
+          CLI_RESULT: ${{ needs.cli.result }}
+          IMAGE_RESULT: ${{ needs.image.result }}
+          PAGE_RESULT: ${{ needs.page.result }}
+          SDK_RESULT: ${{ needs.sdk.result }}
         run: |
-          # A skip passes only when the filter said no listener file changed.
+          # A skip passes only when the filter said no listener file changed, or for
+          # the Docker image job on a Dependabot PR (Dependabot PRs build no images).
           want=success
           if [[ "$CODE" == "false" ]]; then want=skipped; fi
-          echo "listener jobs (cli image page sdk): $RESULTS, expected: $want"
-          for result in $RESULTS; do
-            if [[ "$result" != "$want" ]]; then
-              echo "::error title=sources listen e2e failed::A listener job ended as '$result', expected '$want'."
-              exit 1
-            fi
-          done
+          want_image="$want"
+          if [[ "$IS_DEPENDABOT" == "true" ]]; then want_image=skipped; fi
+          echo "listener jobs (cli image page sdk): $CLI_RESULT $IMAGE_RESULT $PAGE_RESULT $SDK_RESULT, expected: $want $want_image $want $want"
+          if [[ "$CLI_RESULT" != "$want" || "$IMAGE_RESULT" != "$want_image" || "$PAGE_RESULT" != "$want" || "$SDK_RESULT" != "$want" ]]; then
+            echo "::error title=sources listen e2e failed::A listener job outcome did not match expected ($want / image=$want_image)."
+            exit 1
+          fi
