@@ -310,3 +310,8 @@
 <!-- ticket:DEX-1081 -->
 - mapstructure v2.5.0 types only scalar and map mismatches (`*mapstructure.UnconvertibleTypeError`, whose `Expected` holds the target). Slice and struct mismatches are plain text (`source data must be an array or slice, got string`, `expected a map or struct, got "string"`). So `decodeErrorMessage` (`cli/internal/providers/destination/definitions/validator.go`) finds the expected type by walking the root struct along the decode path (`typeAt`: struct fields by mapstructure tag, then map values and list items), and never parses error text.
 - Rejected alternatives: rETL's `'<field>' is not valid: <reason>` (`cli/internal/providers/retl/rules/connection/connection_spec_valid.go`) still prints Go types such as `map[string]interface {}` and `common.ConsentManagement`. Matching mapstructure's message text has no precedent in the repo and breaks silently on a library upgrade. A decode hook that raises typed errors would re-implement mapstructure's conversion rules.
+
+## INT-7760 — Zendesk OAuth V2 Config Boundary
+
+- Zendesk v2 requires local `rudder_account_id` (API `rudderAccountId`) as a literal account reference, following the account-linked destination convention. Do not carry v1 `email`, `api_token`, or `domain` into v2, and do not treat the stale db-config `apiToken` entry as a v2 secret.
+- Keep the other Zendesk settings in v2: `source_name`, `create_users_as_verified`, `send_group_calls_without_user_id`, `remove_users_from_organization`, `search_by_external_id`, shared `consent_management`, and `connection_mode`, retaining their v1 defaults. The v2 schema takes precedence over Terraform's v1-only mapping; legacy consent blocks are excluded because the backend rewrites them.

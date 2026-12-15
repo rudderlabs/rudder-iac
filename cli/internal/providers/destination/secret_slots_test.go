@@ -11,6 +11,8 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/braze"
 	httpdest "github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/http"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/webhook"
+	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/zendesk"
+	zendeskv2 "github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/zendesk_v2"
 )
 
 // secretRuleRegistry registers real definitions, so the tests follow the
@@ -24,6 +26,8 @@ func secretRuleRegistry(t *testing.T) *definitions.Registry {
 		braze.NewDefinition(),
 		httpdest.NewDefinition(),
 		webhook.NewDefinition(),
+		zendesk.NewDefinition(),
+		zendeskv2.NewDefinition(),
 	} {
 		require.NoError(t, registry.Register(definition))
 	}

@@ -27,6 +27,25 @@ func TestMarkdownRowEscapesPipes(t *testing.T) {
 	assert.Equal(t, "| `a\\|b` | c |\n", buf.String())
 }
 
+func TestDestinationListMarkdownQualifiesLatestVersionStatus(t *testing.T) {
+	t.Parallel()
+
+	var buf bytes.Buffer
+	err := RenderDestinationListMarkdown(&buf, DestinationList{
+		Destinations: []DestinationSummary{{
+			Type: "zendesk", DisplayName: "Zendesk", APIType: "ZENDESK",
+			DefinitionVersions: []int64{1, 2}, Verified: false,
+			Enable: map[string]string{
+				"RUDDERSTACK_CLI_EXPERIMENTAL":          "true",
+				"RUDDERSTACK_X_UNVERIFIED_DESTINATIONS": "true",
+			},
+		}},
+	})
+	require.NoError(t, err)
+	assert.Contains(t, buf.String(), "| `zendesk` | Zendesk | ZENDESK | 1, 2 | no (v2) |")
+	assert.Contains(t, buf.String(), "Earlier versions may have a different status")
+}
+
 func TestRequiredCellReadsEveryRule(t *testing.T) {
 	t.Parallel()
 
