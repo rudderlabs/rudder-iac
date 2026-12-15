@@ -125,6 +125,16 @@ func TestNewDestinationRegistryFlagMatrix(t *testing.T) {
 			registry, err := newDestinationRegistry(cfg)
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantTypes, registry.SupportedTypes())
+			v1, err := registry.Get("zendesk", 1)
+			require.NoError(t, err)
+			assert.Equal(t, int64(1), v1.Version)
+			v2, err := registry.Get("zendesk", 2)
+			if tc.unverifiedDestinations {
+				require.NoError(t, err)
+				assert.Equal(t, int64(2), v2.Version)
+			} else {
+				assert.Error(t, err)
+			}
 		})
 	}
 }

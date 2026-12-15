@@ -6,7 +6,7 @@ The rules in this file apply to every type. The per-type READMEs cover only what
 
 ## Supported destination types
 
-Use the `type` value in YAML. Every type below takes `definition_version: 1`.
+Use the `type` value in YAML. Every type below takes `definition_version: 1`; Zendesk also has an [unverified version 2](zendesk_v2/README.md) that uses the same type.
 
 | Destination | Type |
 | :-----| :-----|
@@ -55,7 +55,7 @@ Use the `type` value in YAML. Every type below takes `definition_version: 1`.
 | [TikTok Ads](tiktok_ads/README.md) | `tiktok_ads` |
 | [VWO](vwo/README.md) | `vwo` |
 | [Webhook](webhook/README.md) | `webhook` |
-| [Zendesk](zendesk/README.md) | `zendesk` |
+| [Zendesk v1 (API token)](zendesk/README.md) | `zendesk`, `definition_version: 1` |
 
 These are the verified definitions, which Rudder CLI always registers. The [unverified destination types](#unverified-destination-types) register only behind an experimental flag. Any other `type` fails validation.
 
@@ -63,7 +63,7 @@ To start from a destination already configured in the dashboard, run `rudder-cli
 
 ## Unverified destination types
 
-The types below have definitions in Rudder CLI that aren't verified yet. Rudder CLI registers them only when the `unverifiedDestinations` experimental flag is on; without it, a spec using one of these types fails validation.
+The definitions below aren't verified yet. Rudder CLI registers them only when the `unverifiedDestinations` experimental flag is on; without it, a spec using one of these definitions fails validation. Zendesk v1 remains available without the flag, but v2 requires it.
 
 Turn the flag on with environment variables:
 
@@ -94,6 +94,7 @@ Or persist it in `~/.rudder/config.json`:
 | [Google Ads Remarketing Lists](google_adwords_remarketing_lists/README.md) | `google_adwords_remarketing_lists` |
 | [Iterable Audience](iterable_audience/README.md) | `iterable_audience` |
 | [LinkedIn Ads](linkedin_ads/README.md) | `linkedin_ads` |
+| [Zendesk v2 (OAuth)](zendesk_v2/README.md) | `zendesk`, `definition_version: 2` |
 
 Every unverified type takes `definition_version: 1`. `customerio_audience` also takes `definition_version: 2`, which links an account; its README covers both versions. The [config key rules](#config-key-rules) apply to unverified types as they do to verified types.
 
