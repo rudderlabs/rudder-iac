@@ -6,12 +6,20 @@ on:
   pull_request:
     types: [opened, synchronize]
 
-permissions:
-  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.client_payload.tag || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
 
 jobs:
   docker:
+    # Dependabot PRs build no container images and read no registry secrets.
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read # actions/checkout
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -22,16 +30,14 @@ jobs:
         with:
           # For repository_dispatch, checkout the specific tag
           ref: ${{ github.event.client_payload.tag || github.ref }}
+          persist-credentials: false
 
       - name: Docker Setup
         uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1
 
-      # Dependabot runs see only Dependabot secrets, so login and push are skipped
-      # there. The build still runs, because this workflow has no push trigger and
-      # a Dependabot base-image or Go bump would otherwise first build in a release.
-      # Gate on the actor so a human push to a Dependabot PR still pushes.
       - name: Login to Registry
-        if: github.actor != 'dependabot[bot]'
+        # Fork PRs cannot read DOCKERHUB_TOKEN; build-only runs still check the Dockerfile.
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         uses: docker/login-action@5e57cd118135c172c3672efd75eb46360885c0ef # v3.6.0
         with:
           username: rudderlabs
@@ -48,41 +54,41 @@ jobs:
           if [[ "$EVENT_NAME" == 'repository_dispatch' ]]; then
             # For repository_dispatch from release-please, use tag_name and strip v prefix
             TAG_NAME="$CLIENT_PAYLOAD_TAG"
-            echo "VERSION=${TAG_NAME#v}" >> $GITHUB_ENV
+            echo "VERSION=${TAG_NAME#v}" >> "$GITHUB_ENV"
           elif [[ "$REF_TYPE" == 'tag' ]]; then
             # For version tags (v0.1.0), use version number (0.1.0)
-            echo "VERSION=${GITHUB_REF_NAME#v}" >> $GITHUB_ENV
+            echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
           else
             # For PR, use PR branch name
             if [[ "$EVENT_NAME" == 'pull_request' ]]; then
               TAG="pr-$PR_NUMBER"
             else
               # For main branch push
-              TAG=$GITHUB_REF_NAME
+              TAG="$GITHUB_REF_NAME"
             fi
             # Sanitize branch name for docker tag
             SAFE_TAG=$(echo "$TAG" | tr '/' '-')
-            echo "VERSION=$SAFE_TAG" >> $GITHUB_ENV
+            echo "VERSION=$SAFE_TAG" >> "$GITHUB_ENV"
           fi
 
-      - name: Build and Push
+      - name: Build
         env:
-          IS_DEPENDABOT: ${{ github.actor == 'dependabot[bot]' }}
           TELEMETRY_WRITE_KEY: ${{ vars.TELEMETRY_WRITE_KEY }}
           TELEMETRY_DATAPLANE_URL: ${{ vars.TELEMETRY_DATAPLANE_URL }}
+        run: make docker-build
+
+      - name: Push
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
           EVENT_NAME: ${{ github.event_name }}
           REF_TYPE: ${{ github.ref_type }}
         run: |
-          make docker-build
-          if [[ "$IS_DEPENDABOT" == 'true' ]]; then
-            exit 0
-          fi
           if [[ "$EVENT_NAME" == 'repository_dispatch' ]] || [[ "$REF_TYPE" == 'tag' ]]; then
             # For releases (repository_dispatch) or version tags, also push as latest
-            docker tag rudderlabs/rudder-cli:$VERSION rudderlabs/rudder-cli:latest
-            docker push rudderlabs/rudder-cli:$VERSION
+            docker tag "rudderlabs/rudder-cli:$VERSION" rudderlabs/rudder-cli:latest
+            docker push "rudderlabs/rudder-cli:$VERSION"
             docker push rudderlabs/rudder-cli:latest
           else
             # For branches and PRs just push with version tag
-            docker push rudderlabs/rudder-cli:$VERSION
+            docker push "rudderlabs/rudder-cli:$VERSION"
           fi
