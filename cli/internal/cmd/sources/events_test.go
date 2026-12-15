@@ -1,6 +1,7 @@
 package sources
 
 import (
+	"encoding/json"
 	"go/build"
 	"net"
 	"net/http"
@@ -396,4 +397,187 @@ func TestReadCommandsTakeTheURLFromTheEnvironment(t *testing.T) {
 
 	require.Equal(t, []string{"/_dev/v1/events"}, env.sent())
 	require.Equal(t, []string{"/_dev/v1/events"}, flag.sent())
+}
+
+// A window that lost requests prints what is left and fails, so a count
+// that came out short never passes. --allow-partial accepts it.
+func TestEventsFailsOnAWindowThatLostRequests(t *testing.T) {
+	t.Parallel()
+	lossy := streamHeader.Clone()
+	lossy.Set("X-Dev-Evicted-Through", "44")
+	lossy.Set("X-Dev-Diagnosis", "events_evicted")
+	evicted := streamHeader.Clone()
+	evicted.Set("X-Dev-Evicted-Through", "44")
+	const message = "requests up to seq 44 were evicted, so this window is incomplete"
+
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		header http.Header
+		stdout string
+		fails  bool
+		stderr string
+	}{
+		{
+			name: "table", args: []string{"--since", "2026-09-30T12:00:00Z"}, header: lossy,
+			stdout: "3 events since 2026-09-30T12:00:00Z\n", fails: true,
+			stderr: "Error: " + message + "; pass --allow-partial to accept it, or stop the app first: with a full store, each new request evicts another\nNext: rudder-cli sources events --url URL --since 44\n",
+		},
+		{
+			name: "JSON", args: []string{"--json"}, header: lossy,
+			stdout: streamBody, fails: true,
+			stderr: `{"error":{"status":null,"code":"events_evicted","message":"` + message + `; pass --allow-partial to accept it, or stop the app first: with a full store, each new request evicts another",` +
+				`"param":null,"details":null,"next":"rudder-cli sources events --url URL --since 44 --json"}}` + "\n",
+		},
+		{
+			name: "with --allow-partial", args: []string{"--json", "--allow-partial"}, header: lossy,
+			stdout: streamBody, stderr: "note: " + message + "\n",
+		},
+		{
+			name: "a complete window after an eviction", args: []string{"--json", "--since", "44"}, header: evicted,
+			stdout: streamBody,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rec := newRecorder(t, http.StatusOK, tc.header, streamBody)
+
+			stdout, stderr, err := execute(append([]string{"sources", "events"}, append(tc.args, "--url", rec.srv.URL)...)...)
+
+			if tc.fails {
+				var silent *cmderrors.SilentError
+				require.ErrorAs(t, err, &silent)
+			} else {
+				require.NoError(t, err, stderr)
+			}
+			require.Contains(t, stdout, tc.stdout)
+			require.Equal(t, strings.ReplaceAll(tc.stderr, "URL", rec.srv.URL), stderr)
+		})
+	}
+}
+
+func TestReadFailureNextKeepsEveryOption(t *testing.T) {
+	t.Parallel()
+	header := streamHeader.Clone()
+	header.Set("X-Dev-Diagnosis", "events_evicted")
+	header.Set("X-Dev-Evicted-Through", "44")
+	for _, tc := range []struct {
+		name, extra string
+		args        []string
+	}{
+		{
+			name:  "projection",
+			args:  []string{"--fields", "event", "--fields", "properties.total", "--limit", "2"},
+			extra: " --fields event --fields properties.total --json --limit 2",
+		},
+		{
+			name: "view", args: []string{"--view", "compact"}, extra: " --json",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rec := newRecorder(t, http.StatusOK, header, streamBody)
+			args := append([]string{"sources", "events"}, tc.args...)
+			args = append(args, "--url", rec.srv.URL, "--since", "5m", "--event", "Order Completed", "--event", "chat*",
+				"--user-id", "user's id", "--anonymous-id", "a 1", "--write-key", "web", "--write-key", "",
+				"--type", "track", "--type", "page", "--json", "--server-id", "9f3ac1d2b7e4c601", "--timeout", "40s")
+
+			_, stderr, err := execute(args...)
+
+			require.Error(t, err)
+			var got struct{ Error struct{ Next string } }
+			require.NoError(t, json.Unmarshal([]byte(stderr), &got))
+			want := "rudder-cli sources events --url " + rec.srv.URL + " --since 44" +
+				" --anonymous-id 'a 1' --event 'Order Completed' --event 'chat*'" + tc.extra +
+				" --server-id 9f3ac1d2b7e4c601 --timeout 40s --type track --type page --user-id 'user'\\''s id'"
+			if tc.name == "view" {
+				want += " --view compact"
+			}
+			want += " --write-key web --write-key ''"
+			require.Equal(t, want, got.Error.Next)
+		})
+	}
+}
+
+func TestLossyJSONStreamWithMoreHasOneJSONError(t *testing.T) {
+	t.Parallel()
+	header := streamHeader.Clone()
+	header.Set("X-Dev-Diagnosis", "events_evicted")
+	header.Set("X-Dev-Evicted-Through", "44")
+	header.Set("X-Dev-Has-More", "true")
+	rec := newRecorder(t, http.StatusOK, header, streamBody)
+
+	stdout, stderr, err := execute("sources", "events", "--url", rec.srv.URL, "--json")
+
+	require.Error(t, err)
+	require.Equal(t, streamBody, stdout)
+	var got struct{ Error struct{ Code string } }
+	require.NoError(t, json.Unmarshal([]byte(stderr), &got))
+	require.Equal(t, "events_evicted", got.Error.Code)
+}
+
+func TestEventsTableFieldsThroughAList(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		body string
+		want string
+	}{
+		{name: "multiple values", body: `{"properties":{"products":[{"sku":"a"},{"sku":"b"}]}}`, want: `["a","b"]`},
+		{name: "missing keys and non-objects keep their place", body: `{"properties":{"products":[{"sku":"a"},{},"x",null,3]}}`, want: `["a",null,"x",null,3]`},
+		{name: "no selected values", body: `{"properties":{"products":[{},"x",null,3]}}`, want: `[null,"x",null,3]`},
+		{name: "a list inside a list stays as sent", body: `{"properties":{"products":[[{"sku":"a","x":1}]]}}`, want: `[[{"sku":"a","x":1}]]`},
+		{name: "empty list", body: `{"properties":{"products":[]}}`, want: `[]`},
+		{name: "missing path", body: `{}`, want: ""},
+		{name: "scalar path", body: `{"properties":{"products":{"sku":"a"}}}`, want: "a"},
+		{name: "JSON values", body: `{"properties":{"products":[{"sku":null},{"sku":false},{"sku":42},{"sku":"a\"b"}]}}`, want: `[null,false,42,"a\"b"]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rec := newRecorder(t, http.StatusOK, streamHeader, tc.body+"\n")
+
+			stdout, stderr, err := execute("sources", "events", "--url", rec.srv.URL, "--fields", "properties.products.sku")
+
+			require.NoError(t, err)
+			require.Empty(t, stderr)
+			require.Equal(t, "1 events after cursor 0\nPROPERTIES.PRODUCTS.SKU\n"+tc.want+"\n", stdout)
+		})
+	}
+}
+
+func TestEventsTableLastDuplicateKeyWins(t *testing.T) {
+	t.Parallel()
+	const body = `{"originalTimestamp":"old","originalTimestamp":"new","type":"page","type":"track","event":"Old","event":"New","userId":"u1","userId":"u2","properties":{"old":1},"properties":{"sku":"old","sku":"new"}}` + "\n"
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{
+			name: "standard columns",
+			args: []string{"--event", "New"},
+			want: "TIME  TYPE   EVENT  USER\nnew   track  New    u2\n",
+		},
+		{
+			name: "compact properties",
+			args: []string{"--view", "compact"},
+			want: "TIME  TYPE   EVENT  USER  PROPERTIES\nnew   track  New    u2    {\"sku\":\"old\",\"sku\":\"new\"}\n",
+		},
+		{
+			name: "selected field",
+			args: []string{"--fields", "properties.sku"},
+			want: "PROPERTIES.SKU\nnew\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rec := newRecorder(t, http.StatusOK, streamHeader, body)
+
+			stdout, stderr, err := execute(append([]string{"sources", "events", "--url", rec.srv.URL}, tc.args...)...)
+
+			require.NoError(t, err)
+			require.Empty(t, stderr)
+			require.Equal(t, "1 events after cursor 0\n"+tc.want, stdout)
+		})
+	}
 }

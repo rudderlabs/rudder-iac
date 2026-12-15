@@ -253,6 +253,42 @@ func TestProject_Load_ProviderLoadSpecError(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "loading spec path/to/spec.yaml")
 	assert.True(t, errors.Is(err, expectedErr))
+	// A spec the provider refuses is a spec problem, so the caller exits 2. This
+	// is the loop the codes exist for: write a spec, validate, fix what it says.
+	assert.ErrorIs(t, err, project.ErrValidationFailed)
+}
+
+// A cycle is something the user fixes by editing spec references, so Load marks
+// it the way it marks the other spec failures and the caller exits 2. The
+// engine and manifest fail() paths stay unclassified on purpose, so this asserts
+// the mark on the cycle alone.
+func TestProject_Load_CycleIsAValidationFailure(t *testing.T) {
+	t.Parallel()
+
+	cyclic := resources.NewGraph()
+	r1 := resources.NewResource("test:r1", "test", map[string]any{}, []string{})
+	r2 := resources.NewResource("test:r2", "test", map[string]any{}, []string{})
+	cyclic.AddResource(r1)
+	cyclic.AddResource(r2)
+	cyclic.AddDependency(r1.URN(), r2.URN())
+	cyclic.AddDependency(r2.URN(), r1.URN())
+
+	mockProvider := testutils.NewMockProvider(nil, nil)
+	mockProvider.MatchPatterns = fixtureMatchPatterns
+	mockProvider.GetResourceGraphVal = cyclic
+
+	mockLoader := &MockLoader{}
+	mockLoader.LoadFunc = func(location string) (map[string]*specs.RawSpec, error) {
+		return map[string]*specs.RawSpec{
+			"path/to/spec1.yaml": {Data: []byte("kind: Source\nversion: rudder/0.1\nmetadata:\n  name: abc\nspec:\n  k: v")},
+		}, nil
+	}
+
+	err := project.New(mockProvider, project.WithLoader(mockLoader)).Load("test_dir")
+
+	require.Error(t, err)
+	assert.ErrorIs(t, err, project.ErrValidationFailed)
+	assert.ErrorContains(t, err, "cycle detected in resource graph")
 }
 
 func TestProject_GetResourceGraph_Success(t *testing.T) {
@@ -511,6 +547,10 @@ func TestProject_Load_WithSubstitutor(t *testing.T) {
 			if tc.wantErr != "" {
 				require.EqualError(t, err, tc.wantErr)
 				assert.Equal(t, tc.wantMatches, errors.Is(err, project.ErrReported))
+				// Every failure in this table is a substitution failure, so each one
+				// carries the mark that makes it exit 2. Swap either
+				// newValidationFailure call in Load for fmt.Errorf and this fails.
+				assert.ErrorIs(t, err, project.ErrValidationFailed)
 			} else {
 				require.NoError(t, err)
 			}
@@ -820,6 +860,9 @@ func TestProject_Load_JSONRendererRecordsEveryFailure(t *testing.T) {
 		graphErr  error
 		wantErr   string
 		wantRules []string
+		// Whether the failure is the user's specs, and so exits 2. A loader
+		// failure is not: nothing was read, so there is no spec to blame.
+		wantValidation bool
 	}{
 		{
 			name:      "loader failure before validation",
@@ -828,23 +871,29 @@ func TestProject_Load_JSONRendererRecordsEveryFailure(t *testing.T) {
 			wantRules: []string{"project/load-failed"},
 		},
 		{
-			name:      "failure after the syntax gate carries no diagnostics",
-			rawSpecs:  oneSource,
-			graphErr:  errors.New("event not found"),
-			wantErr:   "building resource graph: event not found",
-			wantRules: []string{"project/load-failed"},
+			// An unresolved reference fails the graph build, which is a spec error
+			// the user fixes by editing the ref, so it is marked and exits 2 even
+			// though it reaches the renderer with no diagnostics of its own.
+			name:           "failure after the syntax gate carries no diagnostics",
+			rawSpecs:       oneSource,
+			graphErr:       errors.New("event not found"),
+			wantErr:        "building resource graph: event not found",
+			wantValidation: true,
+			wantRules:      []string{"project/load-failed"},
 		},
 		{
-			name:      "syntax rule error",
-			rawSpecs:  map[string]*specs.RawSpec{"spec.yaml": fixtureSpec("syntactic_source")},
-			wantErr:   "syntax validation failed",
-			wantRules: []string{"test/syntactic-error"},
+			name:           "syntax rule error",
+			rawSpecs:       map[string]*specs.RawSpec{"spec.yaml": fixtureSpec("syntactic_source")},
+			wantErr:        "syntax validation failed",
+			wantValidation: true,
+			wantRules:      []string{"test/syntactic-error"},
 		},
 		{
-			name:      "semantic rule error",
-			rawSpecs:  map[string]*specs.RawSpec{"spec.yaml": fixtureSpec("semantic_source")},
-			wantErr:   "semantic validation failed",
-			wantRules: []string{"test/semantic-error"},
+			name:           "semantic rule error",
+			rawSpecs:       map[string]*specs.RawSpec{"spec.yaml": fixtureSpec("semantic_source")},
+			wantErr:        "semantic validation failed",
+			wantValidation: true,
+			wantRules:      []string{"test/semantic-error"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -867,6 +916,8 @@ func TestProject_Load_JSONRendererRecordsEveryFailure(t *testing.T) {
 
 			require.EqualError(t, err, tc.wantErr)
 			assert.ErrorIs(t, err, project.ErrReported)
+			assert.Equal(t, tc.wantValidation, errors.Is(err, project.ErrValidationFailed),
+				"ErrReported silences stderr; ErrValidationFailed picks the exit code. They are separate marks on the same error.")
 
 			var doc struct {
 				Diagnostics []struct {

@@ -41,7 +41,7 @@ func (n *NumberTypeConfig) ValidateField(field ResolvedField) ([]rules.Validatio
 			}}, nil
 		}
 
-		val, _ := toNumber(field.Value)
+		val, _ := ToNumber(field.Value)
 		if val <= 0 {
 			return []rules.ValidationResult{{
 				Reference: field.RawKey,
@@ -71,8 +71,8 @@ func (n *NumberTypeConfig) ValidateCrossFields(config map[ConfigKeyword]Resolved
 	maxField, hasMax := config[KeywordMaximum]
 
 	if hasMin && hasMax {
-		minVal, minOk := toNumber(minField.Value)
-		maxVal, maxOk := toNumber(maxField.Value)
+		minVal, minOk := ToNumber(minField.Value)
+		maxVal, maxOk := ToNumber(maxField.Value)
 
 		if minOk && maxOk && minVal > maxVal {
 			results = append(results, rules.ValidationResult{
@@ -86,8 +86,8 @@ func (n *NumberTypeConfig) ValidateCrossFields(config map[ConfigKeyword]Resolved
 	exMaxField, hasExMax := config[KeywordExclusiveMaximum]
 
 	if hasExMin && hasExMax {
-		exMinVal, exMinOk := toNumber(exMinField.Value)
-		exMaxVal, exMaxOk := toNumber(exMaxField.Value)
+		exMinVal, exMinOk := ToNumber(exMinField.Value)
+		exMaxVal, exMaxOk := ToNumber(exMaxField.Value)
 
 		if exMinOk && exMaxOk && exMinVal >= exMaxVal {
 			results = append(results, rules.ValidationResult{

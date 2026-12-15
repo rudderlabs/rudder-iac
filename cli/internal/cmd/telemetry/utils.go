@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -154,12 +155,22 @@ func TrackInvalidInput(root *cobra.Command, args []string, err error, tracked []
 func trackCommand(command string, err error, extras ...KV) {
 	reported.Store(true)
 
+	// Building the properties writes the session file, so stop before it when
+	// nothing will be sent: an opt-out, or a run that never initialised
+	// telemetry at all.
+	if !telemetryReady() {
+		return
+	}
+
 	if err := telemetry.TrackEvent(CommandExecutedEvent, eventProps(command, err, extras...)); err != nil {
 		log.Error("failed to track command", "error", err)
 	}
 }
 
-// eventProps builds the properties of a command event.
+// eventProps builds the properties of a command event. The one thing it drops
+// is the location flags a command passes, since those are paths; project_id
+// below is what stands in for them. Everything else a caller puts in extras is
+// sent as it is, so a caller decides what not to pass.
 func eventProps(command string, err error, extras ...KV) map[string]interface{} {
 	props := map[string]interface{}{
 		"command": command,
@@ -168,6 +179,17 @@ func eventProps(command string, err error, extras ...KV) map[string]interface{} 
 
 	for _, extra := range extras {
 		props[extra.K] = extra.V
+	}
+
+	// The location flags are paths. The callers no longer pass them; these two
+	// stay so that a caller adding one back does not start sending paths.
+	delete(props, "location")
+	delete(props, "sqlLocation")
+
+	sessionID, projectID := correlationIDs(stateFile(), processStart, time.Now())
+	props["session_id"] = sessionID
+	if projectID != "" {
+		props["project_id"] = projectID
 	}
 
 	// Automatically add experimental flags

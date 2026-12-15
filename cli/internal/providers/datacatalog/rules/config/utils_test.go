@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// TestNumericTypeChecks combines testing for isNumber, isInteger, toNumber, and toInteger
+// TestNumericTypeChecks combines testing for isNumber, isInteger, ToNumber, and toInteger
 // to reduce redundancy while maintaining full coverage of numeric type handling
 func TestNumericTypeChecks(t *testing.T) {
 	t.Parallel()
@@ -16,8 +16,8 @@ func TestNumericTypeChecks(t *testing.T) {
 		value    any
 		isNum    bool    // isNumber result
 		isInt    bool    // isInteger result
-		toNumVal float64 // toNumber value
-		toNumOk  bool    // toNumber ok flag
+		toNumVal float64 // ToNumber value
+		toNumOk  bool    // ToNumber ok flag
 		toIntVal int64   // toInteger value
 		toIntOk  bool    // toInteger ok flag
 	}{
@@ -41,7 +41,7 @@ func TestNumericTypeChecks(t *testing.T) {
 		{"negative whole float", float64(-10.0), true, true, -10.0, true, -10, true},
 		{"zero float", float64(0.0), true, true, 0.0, true, 0, true},
 
-		// Fractional floats - isNum=true, isInt=false, only toNumber succeeds
+		// Fractional floats - isNum=true, isInt=false, only ToNumber succeeds
 		{"fractional float", float64(3.14), true, false, 3.14, true, 0, false},
 		{"small fraction", float64(1.001), true, false, 1.001, true, 0, false},
 		{"float32 fraction", float32(2.5), true, false, float64(float32(2.5)), true, 0, false},
@@ -62,11 +62,11 @@ func TestNumericTypeChecks(t *testing.T) {
 			// Test isInteger
 			assert.Equal(t, tt.isInt, isInteger(tt.value), "isInteger mismatch for %v", tt.value)
 
-			// Test toNumber
-			numVal, numOk := toNumber(tt.value)
-			assert.Equal(t, tt.toNumOk, numOk, "toNumber ok flag mismatch for %v", tt.value)
+			// Test ToNumber
+			numVal, numOk := ToNumber(tt.value)
+			assert.Equal(t, tt.toNumOk, numOk, "ToNumber ok flag mismatch for %v", tt.value)
 			if numOk {
-				assert.Equal(t, tt.toNumVal, numVal, "toNumber value mismatch for %v", tt.value)
+				assert.Equal(t, tt.toNumVal, numVal, "ToNumber value mismatch for %v", tt.value)
 			}
 
 			// Test toInteger
