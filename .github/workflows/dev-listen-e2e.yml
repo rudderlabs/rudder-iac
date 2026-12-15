@@ -7,7 +7,6 @@ on:
       - "cli/internal/devlisten/**"
       - "cli/internal/cmd/sources/**"
       - "cli/internal/cmd/root.go"
-      - "cli/internal/config/experimental.go"
       - "cli/cmd/rudder-cli/**"
       - "cli/tests/command_sources*_test.go"
       - "cli/tests/main_test.go"
@@ -75,7 +74,6 @@ jobs:
             'cli/internal/devlisten/.*'
             'cli/internal/cmd/sources/.*'
             'cli/internal/cmd/root\.go'
-            'cli/internal/config/experimental\.go'
             'cli/cmd/rudder-cli/.*'
             'cli/tests/command_sources[^/]*_test\.go'
             'cli/tests/main_test\.go'

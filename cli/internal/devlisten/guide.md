@@ -7,8 +7,8 @@ so grep, jq, wc and a redirect to a file do the checking. You need no account, n
 workspace and no network. Nothing is delivered to destinations, and no tracking
 plan is checked.
 
-This guide is for people, coding agents and CI jobs. The same text is at `URL/_dev/v1/guide` on a listener started with
-`--store`.
+This guide is for people, coding agents and CI jobs. The same text is
+at `URL/_dev/v1/guide` on a listener started with `--store`.
 
 ## Telemetry
 
@@ -156,7 +156,7 @@ write `! grep` as a check: `set -e` ignores a command that starts with `!`.
 
 Install a pinned CLI release and run the CI script
 with `bash -euo pipefail`. This recipe is for Linux x86-64 runners. Set
-`RUDDER_CLI_VERSION` to a release where sources listen needs no experimental flag.
+`RUDDER_CLI_VERSION` to 2.1.0 or later.
 
 ```yaml
 jobs:
@@ -191,8 +191,7 @@ for i in $(seq 100); do curl -fsS http://127.0.0.1:4321/_dev/v1/info >/dev/null 
 ```
 
 The loop stops when the container exits, for example when the image has no sources
-listen Use a tag where sources listen needs no
-experimental flag.
+listen command. Use tag 2.1.0 or later.
 
 The ready line and the events go to `docker logs dev-listen`. Without `--store`,
 read the events with `docker logs dev-listen 2>/dev/null`. The URL from the host is

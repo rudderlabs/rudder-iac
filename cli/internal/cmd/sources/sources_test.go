@@ -42,6 +42,12 @@ func execute(args ...string) (stdout, stderr string, err error) {
 	return out.String(), errOut.String(), err
 }
 
+func TestSourcesIsListedInHelp(t *testing.T) {
+	t.Parallel()
+
+	require.False(t, NewCmdSources().Hidden)
+}
+
 func TestDevPrintsHelp(t *testing.T) {
 	t.Parallel()
 
