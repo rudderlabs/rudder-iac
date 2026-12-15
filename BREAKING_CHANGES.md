@@ -32,15 +32,27 @@ What to do: test for a non-zero code, or branch on the specific codes. `rudder-c
 
 What to do: add `--with-token` to scripts and CI jobs, for example `echo "$TOKEN" | rudder-cli auth login --with-token`. `RUDDERSTACK_ACCESS_TOKEN` is unaffected.
 
+### A variant property cannot conflict with a base property
+
+**Scope:** spec
+
+**Why:** A case adds its properties to the base properties of the event rule or object custom type. A case or default that lists a different property with the same name as a base property makes one payload key follow two definitions, so events that hit it violate the Tracking Plan. `validate` and `apply` now report an error.
+
+What to do: remove the property from the case or default, or rename one of the two properties. Listing the base property itself again, to make it required in one case, is still valid.
+
+### A closed custom type cannot declare a property only in a variant
+
+**Scope:** spec
+
+**Why:** An object custom type with `additionalProperties: false` rejects every value that carries a property declared only by a case or default. `validate` and `apply` now report an error.
+
+What to do: add the property to the custom type's `properties`, remove it from the variant, or allow additional properties.
+
 ### A variant discriminator must be required
 
 **Scope:** spec
 
-**Why:** A variant applies only when the event carries the discriminator. Each case and the default case include `required: [discriminator]` in their condition, so an event without the discriminator matches no branch and the variant checks nothing. The project load runs this check, so `validate` and `apply` both report an error when the discriminator is listed in `properties` without `required: true`. A CI job that only runs `apply` fails the same way.
-
-What to do: set `required: true` on the discriminator property in the event rule or custom type that defines the variant. Applying the change makes the discriminator mandatory in events (or in the object, for a custom type), so confirm that every producer sends it first.
-
-Imported specs: `import` writes the discriminator with the flag it has in the workspace and does not validate what it writes. Importing a workspace that has a variant with an optional discriminator succeeds, and the next `validate` or `apply` fails on the imported specs. Set `required: true` on the discriminator before you apply.
+This was an error in 2.0.0. It is now a warning: `validate` and `apply` succeed, and no case or default applies to an event without the discriminator.
 
 ### Secret references in imported specs are single-quoted
 
