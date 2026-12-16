@@ -10,6 +10,6 @@
   "dependencies": {
     "@rudderstack/analytics-js": "3.34.3",
     "@rudderstack/rudder-sdk-node": "3.1.2",
-    "playwright": "1.63.0"
+    "playwright": "1.65.2"
   }
 }
