@@ -312,6 +312,14 @@ func validateDestinationCompatibility(registry *definitions.Registry, entry conn
 	entry.registered, entry.flow = registered, flow
 
 	results := validateDestinationConfig(entry, destinationData.Config)
+	// config-backend needs a destinationConfig this spec cannot carry, so the
+	// create would be refused at apply; say so here instead.
+	if flow == retlConnection.FlowVisualMapperV2 && retlConnection.RequiresDestinationConfig(registered.APIType) {
+		results = append(results, result(destinationRef(entry.index), fmt.Sprintf(
+			"destination '%s' (type '%s') cannot be connected from a spec yet: the API requires a per-connection destination config that retl-connections cannot set (DEX-875); create this connection in the dashboard",
+			entry.endpoints.destinationID, destinationData.Type,
+		)))
+	}
 	// The two non-JSON flows declare the destination's field set up front, so
 	// constants and an event belong to the JSON mapper alone whichever of them
 	// a connection runs. What they do with identifiers differs, so the rest is

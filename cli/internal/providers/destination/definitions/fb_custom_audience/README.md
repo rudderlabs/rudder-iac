@@ -117,47 +117,9 @@ Consent provider configuration per source type. The entry shape, accepted provid
 
 ## Connect a source
 
-A Reverse ETL source connects to this destination and syncs with `sync_behaviour: mirror`:
+A Reverse ETL source cannot be connected to this destination from a spec yet. The API needs a per-connection `audienceId` that `retl-connections` has no field for ([DEX-875](https://linear.app/rudderstack/issue/DEX-875)), so `rudder-cli validate` refuses the connection with `cannot be connected from a spec yet`. Create the connection in the dashboard.
 
-```yaml
-version: rudder/v1
-kind: retl-connections
-metadata:
-  name: retl-connections
-spec:
-  connections:
-    - id: audience-to-fb
-      source: "#retl-source-sql-model:audience-members"
-      destination: "#destination:fb-custom-audience-prod"
-      config:
-        sync_behaviour: mirror
-        schedule:
-          type: basic
-          every_minutes: 60
-        identifiers:
-          - from: email
-            to: user_id
-```
-
-Facebook Custom Audience declares `supportsVisualMapperV2`, so the connection runs the visual mapper v2 flow: the destination names its own field set through `user_schema`, an `object` is not allowed, because the destination config carries that field set instead, and `mirror` is the only sync behaviour either side accepts. `mappings` are optional on this flow, not forbidden: add them to fill the declared fields from source columns beyond the identifier, and omit them for the smallest valid connection. Naming an `object` fails with `'object' is not allowed`, and `upsert` or `full` fails with `'sync_behaviour' must be one of [mirror] \u2026 on the visual_mapper_v2 flow`.
-
-To send more than the identifier, add `mappings` naming a source column for each field `user_schema` declares. Meta ORs across identifiers, so each mapping raises the match rate:
-
-```yaml
-        mappings:
-          - from: phone
-            to: PHONE
-          - from: first_name
-            to: FN
-          - from: last_name
-            to: LN
-```
-
-The connection also needs `ad_account_id` on the destination, the key the `warehouse` source type requires to connect:
-
-```text
-destination 'fb-custom-audience-prod' config is missing fields required to connect a 'warehouse' source: ad_account_id
-```
+The destination itself, its credentials and its audience shape are managed from a spec as described above.
 
 ## Secrets
 

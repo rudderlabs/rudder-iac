@@ -89,6 +89,17 @@ func newTestRegistry(t *testing.T) *definitions.Registry {
 		SupportsVisualMapperV2: true,
 	}))
 	require.NoError(t, registry.Register(&definitions.DestinationDefinition{
+		Type:                   "audienceneedsconfig",
+		DisplayName:            "Test",
+		APIType:                "ITERABLE_AUDIENCE",
+		Version:                1,
+		NewConfig:              func() any { return &endpointOnlyTestConfig{} },
+		SourceTypes:            []string{common.SourceTypeWarehouse},
+		ConnectionModes:        map[string][]string{common.SourceTypeWarehouse: {"cloud"}},
+		SyncBehaviours:         []string{"mirror"},
+		SupportsVisualMapperV2: true,
+	}))
+	require.NoError(t, registry.Register(&definitions.DestinationDefinition{
 		Type:                 "hyphen-mapper",
 		DisplayName:          "Test",
 		APIType:              "HYPHEN-MAPPER",
@@ -640,6 +651,19 @@ func TestConnectionSemanticValid_DestinationCompatibility(t *testing.T) {
 			name:        "a visual mapper v2 destination on mirror",
 			destination: audienceDestination(),
 			mutate:      func(c *retlConnection.ConnectionSpec) { c.Config.SyncBehaviour = "mirror" },
+		},
+		{
+			// config-backend requires destinationConfig.audienceId for this
+			// api type and the spec cannot set it, so apply would fail.
+			name: "a visual mapper v2 destination whose connection needs a destination config",
+			destination: destinationFixture{
+				id: "my-iterable-destination", typ: "audienceneedsconfig", enabled: true, config: map[string]any{},
+			},
+			mutate: func(c *retlConnection.ConnectionSpec) { c.Config.SyncBehaviour = "mirror" },
+			expected: []rules.ValidationResult{{
+				Reference: "/connections/0/destination",
+				Message:   "destination 'my-iterable-destination' (type 'audienceneedsconfig') cannot be connected from a spec yet: the API requires a per-connection destination config that retl-connections cannot set (DEX-875); create this connection in the dashboard",
+			}},
 		},
 		{
 			name:        "a visual mapper v2 destination on upsert, which it does not accept",

@@ -50,6 +50,26 @@ func UsesDestinationSpecificFlow(apiType string) bool {
 	return slices.Contains([]string{"CUSTOMERIO", "CUSTOMERIO_AUDIENCE"}, apiType)
 }
 
+// RequiresDestinationConfig reports whether config-backend refuses to create a
+// connection to the destination without a per-connection destinationConfig,
+// which the spec has no field for (DEX-875). The list is the entries of
+// VDM_V2_DESTINATIONS with requiredDestinationConfigKeys in
+// src/modules/retl/api-gateway/connection-config/constants.ts. Until the spec
+// can carry the config, validate refuses these destinations rather than let an
+// apply fail on the API's 400.
+func RequiresDestinationConfig(apiType string) bool {
+	return slices.Contains([]string{
+		"BRAZE_AUDIENCE",
+		"FB_CUSTOM_AUDIENCE",
+		"GOOGLE_ADWORDS_REMARKETING_LISTS",
+		"ITERABLE_AUDIENCE",
+		"LINKEDIN_AUDIENCE",
+		"REDDIT_AUDIENCE",
+		"TIKTOK_AUDIENCE",
+		"ZOHO",
+	}, apiType)
+}
+
 // ClassifyFlow decides which flow a connection to the given destination runs,
 // from the destination's API type and visual mapper support and the config's
 // object. It errors instead of guessing whenever the combination has no flow:
