@@ -16,7 +16,7 @@
     "@rudderstack/analytics-js": "3.31.0"
   },
   "devDependencies": {
-    "@types/node": "20.19.39",
+    "@types/node": "26.6.11",
     "happy-dom": "20.9.0",
     "msw": "2.13.6",
     "typescript": "5.9.3",
