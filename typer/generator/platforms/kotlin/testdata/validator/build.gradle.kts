@@ -7,7 +7,7 @@ group = "com.example"
 version = "1.0.0"
 
 val sdkVersion = "[1.1.0,2.0.0)"
-val junitVersion = "5.9.3"
+val junitVersion = "6.1.3"
 
 repositories {
     mavenCentral()
