@@ -229,5 +229,7 @@ func syncSettings(logsEnabled bool, retentionDays, snapshots int, retryFailedKey
 			SnapshotsToRetain:  lo.ToPtr(snapshots),
 		},
 		FailedKeysConfig: &retlClient.FailedKeysConfig{EnableFailedKeysRetry: lo.ToPtr(retryFailedKeys)},
+		// The backend fills error details with its default, whatever the client sent.
+		ErrorDetailsConfig: &retlClient.ErrorDetailsConfig{Enabled: lo.ToPtr(false), RetentionInDays: lo.ToPtr(30)},
 	}
 }

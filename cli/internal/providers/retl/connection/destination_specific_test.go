@@ -92,10 +92,9 @@ func TestToCreateRequestDestinationSpecific(t *testing.T) {
 				Identifiers:   []retlClient.Mapping{{From: "id", To: "id"}, {From: "email", To: "email"}},
 				Mappings:      []retlClient.Mapping{},
 				SyncSettings: &retlClient.SyncSettings{
-					SyncLogsConfig:          &retlClient.SyncLogsConfig{Enabled: ptr(true), LogRetentionInDays: ptr(30), SnapshotsToRetain: ptr(5)},
-					FailedKeysConfig:        &retlClient.FailedKeysConfig{EnableFailedKeysRetry: ptr(false)},
-					ErrorDetailsConfig:      &retlClient.ErrorDetailsConfig{Enabled: ptr(false), RetentionInDays: ptr(30)},
-					MembershipHistoryConfig: &retlClient.MembershipHistoryConfig{Enabled: ptr(false)},
+					SyncLogsConfig:     &retlClient.SyncLogsConfig{Enabled: ptr(true), LogRetentionInDays: ptr(30), SnapshotsToRetain: ptr(5)},
+					FailedKeysConfig:   &retlClient.FailedKeysConfig{EnableFailedKeysRetry: ptr(false)},
+					ErrorDetailsConfig: &retlClient.ErrorDetailsConfig{Enabled: ptr(false), RetentionInDays: ptr(30)},
 				},
 				DestinationConfig: json.RawMessage(`{"object":"person"}`),
 			},

@@ -222,10 +222,9 @@ func TestToCreateRequest(t *testing.T) {
 		Event:         &retlClient.Event{Type: retlClient.EventTypeTrack, Name: "signup"},
 		CursorColumn:  "updated_at",
 		SyncSettings: &retlClient.SyncSettings{
-			SyncLogsConfig:          &retlClient.SyncLogsConfig{Enabled: lo.ToPtr(false), LogRetentionInDays: lo.ToPtr(30), SnapshotsToRetain: lo.ToPtr(5)},
-			FailedKeysConfig:        &retlClient.FailedKeysConfig{EnableFailedKeysRetry: lo.ToPtr(true)},
-			ErrorDetailsConfig:      &retlClient.ErrorDetailsConfig{Enabled: lo.ToPtr(false), RetentionInDays: lo.ToPtr(30)},
-			MembershipHistoryConfig: &retlClient.MembershipHistoryConfig{Enabled: lo.ToPtr(false)},
+			SyncLogsConfig:     &retlClient.SyncLogsConfig{Enabled: lo.ToPtr(false), LogRetentionInDays: lo.ToPtr(30), SnapshotsToRetain: lo.ToPtr(5)},
+			FailedKeysConfig:   &retlClient.FailedKeysConfig{EnableFailedKeysRetry: lo.ToPtr(true)},
+			ErrorDetailsConfig: &retlClient.ErrorDetailsConfig{Enabled: lo.ToPtr(false), RetentionInDays: lo.ToPtr(30)},
 		},
 	}, request)
 
@@ -246,8 +245,7 @@ func TestToCreateRequest(t *testing.T) {
 		"syncSettings": {
 			"syncLogsConfig": {"enabled": false, "logRetentionInDays": 30, "snapshotsToRetain": 5},
 			"failedKeysConfig": {"enableFailedKeysRetry": true},
-			"errorDetailsConfig": {"enabled": false, "retentionInDays": 30},
-			"membershipHistoryConfig": {"enabled": false, "retentionInDays": null}
+			"errorDetailsConfig": {"enabled": false, "retentionInDays": 30}
 		}
 	}`, string(body))
 }
@@ -354,10 +352,9 @@ func TestToUpdateRequest(t *testing.T) {
 		Mappings:    lo.ToPtr([]retlClient.Mapping{{From: "email", To: "traits.email"}}),
 		Constants:   lo.ToPtr([]retlClient.Constant{{Key: "source", Value: "warehouse"}}),
 		SyncSettings: &retlClient.SyncSettings{
-			SyncLogsConfig:          &retlClient.SyncLogsConfig{Enabled: lo.ToPtr(true), LogRetentionInDays: lo.ToPtr(90), SnapshotsToRetain: lo.ToPtr(5)},
-			FailedKeysConfig:        &retlClient.FailedKeysConfig{EnableFailedKeysRetry: lo.ToPtr(true)},
-			ErrorDetailsConfig:      &retlClient.ErrorDetailsConfig{Enabled: lo.ToPtr(false), RetentionInDays: lo.ToPtr(30)},
-			MembershipHistoryConfig: &retlClient.MembershipHistoryConfig{Enabled: lo.ToPtr(false)},
+			SyncLogsConfig:     &retlClient.SyncLogsConfig{Enabled: lo.ToPtr(true), LogRetentionInDays: lo.ToPtr(90), SnapshotsToRetain: lo.ToPtr(5)},
+			FailedKeysConfig:   &retlClient.FailedKeysConfig{EnableFailedKeysRetry: lo.ToPtr(true)},
+			ErrorDetailsConfig: &retlClient.ErrorDetailsConfig{Enabled: lo.ToPtr(false), RetentionInDays: lo.ToPtr(30)},
 		},
 	}, request)
 
@@ -374,8 +371,7 @@ func TestToUpdateRequest(t *testing.T) {
 		"syncSettings": {
 			"syncLogsConfig": {"enabled": true, "logRetentionInDays": 90, "snapshotsToRetain": 5},
 			"failedKeysConfig": {"enableFailedKeysRetry": true},
-			"errorDetailsConfig": {"enabled": false, "retentionInDays": 30},
-			"membershipHistoryConfig": {"enabled": false, "retentionInDays": null}
+			"errorDetailsConfig": {"enabled": false, "retentionInDays": 30}
 		}
 	}`, string(body))
 }
@@ -516,10 +512,9 @@ func TestToUpdateRequestSyncSettings(t *testing.T) {
 			config: nondefault,
 			stored: jsonMapperConfig(),
 			want: wantRequest(&retlClient.SyncSettings{
-				SyncLogsConfig:          &retlClient.SyncLogsConfig{Enabled: lo.ToPtr(true), LogRetentionInDays: lo.ToPtr(30), SnapshotsToRetain: lo.ToPtr(5)},
-				FailedKeysConfig:        &retlClient.FailedKeysConfig{EnableFailedKeysRetry: lo.ToPtr(false)},
-				ErrorDetailsConfig:      &retlClient.ErrorDetailsConfig{Enabled: lo.ToPtr(false), RetentionInDays: lo.ToPtr(30)},
-				MembershipHistoryConfig: &retlClient.MembershipHistoryConfig{Enabled: lo.ToPtr(false)},
+				SyncLogsConfig:     &retlClient.SyncLogsConfig{Enabled: lo.ToPtr(true), LogRetentionInDays: lo.ToPtr(30), SnapshotsToRetain: lo.ToPtr(5)},
+				FailedKeysConfig:   &retlClient.FailedKeysConfig{EnableFailedKeysRetry: lo.ToPtr(false)},
+				ErrorDetailsConfig: &retlClient.ErrorDetailsConfig{Enabled: lo.ToPtr(false), RetentionInDays: lo.ToPtr(30)},
 			}),
 		},
 		{
@@ -527,10 +522,9 @@ func TestToUpdateRequestSyncSettings(t *testing.T) {
 			config: jsonMapperConfig(),
 			stored: nondefault,
 			want: wantRequest(&retlClient.SyncSettings{
-				SyncLogsConfig:          &retlClient.SyncLogsConfig{Enabled: lo.ToPtr(true), LogRetentionInDays: lo.ToPtr(30), SnapshotsToRetain: lo.ToPtr(5)},
-				FailedKeysConfig:        &retlClient.FailedKeysConfig{EnableFailedKeysRetry: lo.ToPtr(true)},
-				ErrorDetailsConfig:      &retlClient.ErrorDetailsConfig{Enabled: lo.ToPtr(false), RetentionInDays: lo.ToPtr(30)},
-				MembershipHistoryConfig: &retlClient.MembershipHistoryConfig{Enabled: lo.ToPtr(false)},
+				SyncLogsConfig:     &retlClient.SyncLogsConfig{Enabled: lo.ToPtr(true), LogRetentionInDays: lo.ToPtr(30), SnapshotsToRetain: lo.ToPtr(5)},
+				FailedKeysConfig:   &retlClient.FailedKeysConfig{EnableFailedKeysRetry: lo.ToPtr(true)},
+				ErrorDetailsConfig: &retlClient.ErrorDetailsConfig{Enabled: lo.ToPtr(false), RetentionInDays: lo.ToPtr(30)},
 			}),
 		},
 	}

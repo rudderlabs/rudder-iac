@@ -286,7 +286,7 @@ func TestErrorDetailsAndMembershipHistoryRoundTrip(t *testing.T) {
 		MembershipHistory: &MembershipHistorySpec{RetentionDays: ptr(90)},
 	}
 
-	wire := toAPISyncSettings(spec)
+	wire := toAPISyncSettings(spec, nil)
 	assert.Equal(t, &retlClient.ErrorDetailsConfig{Enabled: ptr(true), RetentionInDays: ptr(7)}, wire.ErrorDetailsConfig)
 	assert.Equal(t, &retlClient.MembershipHistoryConfig{Enabled: ptr(false), RetentionInDays: ptr(90)}, wire.MembershipHistoryConfig)
 
@@ -305,7 +305,7 @@ func TestMembershipHistoryForeverIsAnExplicitNull(t *testing.T) {
 
 	encoded, err := json.Marshal(toAPISyncSettings(&SyncSettingsSpec{
 		FailedKeys: &FailedKeysSpec{Retry: ptr(false)},
-	}).MembershipHistoryConfig)
+	}, &SyncSettingsSpec{MembershipHistory: &MembershipHistorySpec{RetentionDays: ptr(90)}}).MembershipHistoryConfig)
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"enabled": false, "retentionInDays": null}`, string(encoded))
 }

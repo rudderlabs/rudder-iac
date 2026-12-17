@@ -339,7 +339,7 @@ func TestUpdateLegacyCustomerIO(t *testing.T) {
 			Schedule:     retlClient.Schedule{Type: retlClient.ScheduleTypeManual},
 			Identifiers:  []retlClient.Mapping{{From: "id", To: UserIDTarget}, {From: "anon", To: AnonymousIDTarget}},
 			Mappings:     &[]retlClient.Mapping{{From: "plan", To: "traits.plan"}},
-			SyncSettings: toAPISyncSettings(&SyncSettingsSpec{FailedKeys: &FailedKeysSpec{Retry: ptr(false)}}),
+			SyncSettings: toAPISyncSettings(&SyncSettingsSpec{FailedKeys: &FailedKeysSpec{Retry: ptr(false)}}, nil),
 		}, sent)
 	})
 

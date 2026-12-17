@@ -172,7 +172,7 @@ func toCreateRequest(data resources.ResourceData) (*retlClient.CreateRETLConnect
 	// The config map is canonical, so sync settings are present only when they
 	// differ from what the server fills in by itself.
 	if config.SyncSettings != nil {
-		request.SyncSettings = toAPISyncSettings(config.SyncSettings)
+		request.SyncSettings = toAPISyncSettings(config.SyncSettings, nil)
 	}
 	return request, nil
 }
@@ -244,7 +244,7 @@ func toUpdateRequest(data, state resources.ResourceData, constantsMutable bool) 
 	// nondefault settings has to be spelled out as the defaults a fresh create
 	// would have filled in.
 	if config.SyncSettings != nil || stored.SyncSettings != nil {
-		request.SyncSettings = toAPISyncSettings(config.SyncSettings)
+		request.SyncSettings = toAPISyncSettings(config.SyncSettings, stored.SyncSettings)
 	}
 	return request, nil
 }
@@ -547,9 +547,9 @@ func fromAPIEvent(event *retlClient.Event) *EventSpec {
 // spec is the fully defaulted object — normalizeConfig collapses exactly that
 // to nil — so an update that has to state the settings explicitly can pass nil
 // to reset them.
-func toAPISyncSettings(settings *SyncSettingsSpec) *retlClient.SyncSettings {
+func toAPISyncSettings(settings, previous *SyncSettingsSpec) *retlClient.SyncSettings {
 	filled := syncSettingsWithDefaults(settings)
-	return &retlClient.SyncSettings{
+	converted := &retlClient.SyncSettings{
 		SyncLogsConfig: &retlClient.SyncLogsConfig{
 			Enabled:            filled.SyncLogs.Enabled,
 			LogRetentionInDays: filled.SyncLogs.RetentionDays,
@@ -562,11 +562,25 @@ func toAPISyncSettings(settings *SyncSettingsSpec) *retlClient.SyncSettings {
 			Enabled:         filled.ErrorDetails.Enabled,
 			RetentionInDays: filled.ErrorDetails.RetentionDays,
 		},
-		MembershipHistoryConfig: &retlClient.MembershipHistoryConfig{
-			Enabled:         filled.MembershipHistory.Enabled,
-			RetentionInDays: filled.MembershipHistory.RetentionDays,
-		},
 	}
+
+	// A default membership history is left out unless the stored one is not
+	// default: the backend fills a missing field with that default on create,
+	// and a backend released before this field existed rejects the key, which
+	// would break every other connection. An update keeps stored values for
+	// fields it omits, so resetting a non-default one has to be sent.
+	membership := filled.MembershipHistory
+	if !isDefaultMembership(membership) || !isDefaultMembership(syncSettingsWithDefaults(previous).MembershipHistory) {
+		converted.MembershipHistoryConfig = &retlClient.MembershipHistoryConfig{
+			Enabled:         membership.Enabled,
+			RetentionInDays: membership.RetentionDays,
+		}
+	}
+	return converted
+}
+
+func isDefaultMembership(membership *MembershipHistorySpec) bool {
+	return *membership.Enabled == defaultMembershipHistoryEnabled && membership.RetentionDays == nil
 }
 
 func fromAPISyncSettings(settings *retlClient.SyncSettings) *SyncSettingsSpec {
