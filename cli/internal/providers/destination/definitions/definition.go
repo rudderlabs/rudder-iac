@@ -133,7 +133,7 @@ func (d *RegisteredDefinition) LocalToAPI(local map[string]any) (map[string]any,
 }
 
 func (d *RegisteredDefinition) APIToLocal(api map[string]any) (map[string]any, error) {
-	return converter.APIToLocal(d.Properties, api)
+	return converter.APIToLocal(d.Properties, d.withLegacyConnectionModes(api))
 }
 
 // SelectedKeyRoots returns the top-level config keys holding the discriminator-

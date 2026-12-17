@@ -9,6 +9,7 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/am"
+	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/firebase"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/redis"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/webhook"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
@@ -325,24 +326,88 @@ func TestProvider_PreviewImports_ReadErrors(t *testing.T) {
 	assert.Contains(t, err.Error(), "previewing import of destination:hook: getting destination transformation")
 }
 
-// TestProvider_PreviewImports_ListsUnderivableNativeSDK pins that a
-// backend-derived key is skipped only where the backend can rederive it: a
-// legacy useNativeSDK with no connectionMode for its source type is removed
-// by the adopt, and the preview says so.
-func TestProvider_PreviewImports_ListsUnderivableNativeSDK(t *testing.T) {
+// TestProvider_PreviewImports_LegacyNativeSDK pins what the preview says about
+// a legacy useNativeSDK on a destination that stores no connectionMode for its
+// source type. The public API's update replaces the stored config, so the adopt
+// drops every entry the payload sends no connectionMode for. A mode the
+// definition supports is derived into the spec's connection_mode and shows as a
+// local line; an entry whose loss changes the SDK config, and that no
+// connection_mode keeps, is listed as removed with what it changes; one whose
+// loss changes nothing is not listed. am offers web {cloud, device}; firebase
+// offers android device only.
+func TestProvider_PreviewImports_LegacyNativeSDK(t *testing.T) {
 	t.Parallel()
 
 	registry := definitions.NewRegistry()
 	require.NoError(t, registry.Register(am.NewDefinition()))
+	require.NoError(t, registry.Register(firebase.NewDefinition()))
 
-	diffs := previewOne(t, registry, `{"destination":{"id":"dst-1","name":"Amp","type":"AM","version":1,"enabled":true,"config":{
-		"residencyServer":"standard","useNativeSDK":{"web":true}}}}`, "",
-		&destination.DestinationResource{ID: "amp", DisplayName: "Amp", Type: "am", Enabled: true, DefinitionVersion: 1,
-			Config: map[string]any{"residency_server": "standard"}})
+	amp := func(config map[string]any) *destination.DestinationResource {
+		return &destination.DestinationResource{ID: "amp", DisplayName: "Amp", Type: "am", Enabled: true, DefinitionVersion: 1, Config: config}
+	}
+	removedLine := func(path string, value any) (string, differ.PropertyDiff) {
+		name := "Config (API keys the import removes)." + path
+		return name, differ.PropertyDiff{Property: name, SourceValue: value}
+	}
 
-	assert.Equal(t, map[string]differ.ResourceDiff{"destination:amp": {URN: "destination:amp", Diffs: map[string]differ.PropertyDiff{
-		"Config (API keys the import removes).useNativeSDK.web": {
-			Property: "Config (API keys the import removes).useNativeSDK.web", SourceValue: "(value)",
+	tests := []struct {
+		name   string
+		remote string
+		data   *destination.DestinationResource
+		want   map[string]differ.ResourceDiff
+	}{
+		{
+			name:   "the exported spec carries the derived mode and adopts unchanged",
+			remote: `{"destination":{"id":"dst-1","name":"Amp","type":"AM","version":1,"enabled":true,"config":{"residencyServer":"standard","useNativeSDK":{"web":true}}}}`,
+			data:   amp(map[string]any{"residency_server": "standard", "connection_mode": map[string]any{"web": "device"}}),
+			want:   map[string]differ.ResourceDiff{},
 		},
-	}}}, diffs)
+		{
+			name:   "a spec without the derived mode shows it removed as a local line",
+			remote: `{"destination":{"id":"dst-1","name":"Amp","type":"AM","version":1,"enabled":true,"config":{"residencyServer":"standard","useNativeSDK":{"web":true}}}}`,
+			data:   amp(map[string]any{"residency_server": "standard"}),
+			want: map[string]differ.ResourceDiff{"destination:amp": {URN: "destination:amp", Diffs: map[string]differ.PropertyDiff{
+				"Config": {
+					Property:    "Config",
+					SourceValue: map[string]any{"residency_server": "standard", "connection_mode": map[string]any{"web": "device"}},
+					TargetValue: map[string]any{"residency_server": "standard"},
+				},
+			}}},
+		},
+		{
+			name:   "false where cloud is supported is dropped without a line",
+			remote: `{"destination":{"id":"dst-1","name":"Amp","type":"AM","version":1,"enabled":true,"config":{"residencyServer":"standard","useNativeSDK":{"web":false},"useNativeSDKToSend":{"web":false}}}}`,
+			data:   amp(map[string]any{"residency_server": "standard"}),
+			want:   map[string]differ.ResourceDiff{},
+		},
+		{
+			name: "a hybrid mode the definition does not support is listed as removed",
+			remote: `{"destination":{"id":"dst-1","name":"Amp","type":"AM","version":1,"enabled":true,"config":{
+				"residencyServer":"standard","useNativeSDK":{"web":true},"useNativeSDKToSend":{"web":false}}}}`,
+			data: amp(map[string]any{"residency_server": "standard"}),
+			want: func() map[string]differ.ResourceDiff {
+				native, nativeLine := removedLine("useNativeSDK.web", "true (hybrid mode, which this destination does not support for web)")
+				toSend, toSendLine := removedLine("useNativeSDKToSend.web", "(value)")
+				return map[string]differ.ResourceDiff{"destination:amp": {URN: "destination:amp", Diffs: map[string]differ.PropertyDiff{
+					native: nativeLine, toSend: toSendLine,
+				}}}
+			}(),
+		},
+		{
+			name:   "false on a device-only source type is listed as removed",
+			remote: `{"destination":{"id":"dst-1","name":"Firebase","type":"FIREBASE","version":1,"enabled":true,"config":{"useNativeSDK":{"android":false}}}}`,
+			data:   &destination.DestinationResource{ID: "fb", DisplayName: "Firebase", Type: "firebase", Enabled: true, DefinitionVersion: 1, Config: map[string]any{}},
+			want: func() map[string]differ.ResourceDiff {
+				name, line := removedLine("useNativeSDK.android", "false (without it the SDK config includes this destination: android supports device mode only)")
+				return map[string]differ.ResourceDiff{"destination:fb": {URN: "destination:fb", Diffs: map[string]differ.PropertyDiff{name: line}}}
+			}(),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, previewOne(t, registry, tt.remote, "", tt.data))
+		})
+	}
 }
