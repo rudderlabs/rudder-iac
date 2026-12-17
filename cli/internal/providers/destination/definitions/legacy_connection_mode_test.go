@@ -98,6 +98,24 @@ func TestAPIToLocal_LegacyNativeSDK(t *testing.T) {
 			want: map[string]any{"connection_mode": map[string]any{"web": "cloud"}},
 		},
 		{
+			name: "a stored null connectionMode entry derives like none",
+			def:  cio,
+			api: map[string]any{
+				"connectionMode": map[string]any{"web": nil},
+				"useNativeSDK":   map[string]any{"web": true},
+			},
+			want: map[string]any{"connection_mode": map[string]any{"web": "device"}},
+		},
+		{
+			name: "a stored empty connectionMode entry derives like none",
+			def:  cio,
+			api: map[string]any{
+				"connectionMode": map[string]any{"web": ""},
+				"useNativeSDK":   map[string]any{"web": true},
+			},
+			want: map[string]any{"connection_mode": map[string]any{"web": "device"}},
+		},
+		{
 			name: "each source type is derived on its own",
 			def:  cio,
 			api: map[string]any{
@@ -187,6 +205,10 @@ func TestDroppedNativeSDKEffect(t *testing.T) {
 		{
 			name: "true whose hybrid mode is unsupported", sourceType: "web", native: true, toSend: false,
 			want: "true (hybrid mode, which this destination does not support for web)",
+		},
+		{
+			name: "true whose mode the definition supports is not called unsupported", sourceType: "ios", native: true,
+			want: "true (device mode, which this write does not carry over for ios)",
 		},
 		{name: "a non-boolean value", sourceType: "web", native: "yes", want: "(value)"},
 	}

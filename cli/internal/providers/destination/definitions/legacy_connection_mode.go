@@ -45,7 +45,9 @@ func (d *RegisteredDefinition) withLegacyConnectionModes(api map[string]any) map
 		if !ok {
 			continue
 		}
-		if _, explicit := stored[apiSourceType]; explicit {
+		// A stored null or "" is no mode: reading it as explicit would skip the
+		// derivation and the next write would drop device mode.
+		if explicitMode, _ := stored[apiSourceType].(string); explicitMode != "" {
 			continue
 		}
 		mode := legacyDeviceMode(native[apiSourceType], toSend[apiSourceType])
@@ -105,8 +107,11 @@ func (d *RegisteredDefinition) DroppedNativeSDKEffect(apiSourceType string, useN
 		}
 	}
 	if on {
-		return fmt.Sprintf("true (%s mode, which this destination does not support for %s)",
-			legacyDeviceMode(on, useNativeSDKToSend), localSourceType)
+		mode := legacyDeviceMode(on, useNativeSDKToSend)
+		if slices.Contains(d.DestinationDefinition.ConnectionModes[localSourceType], mode) {
+			return fmt.Sprintf("true (%s mode, which this write does not carry over for %s)", mode, localSourceType)
+		}
+		return fmt.Sprintf("true (%s mode, which this destination does not support for %s)", mode, localSourceType)
 	}
 	if slices.Equal(d.DestinationDefinition.ConnectionModes[localSourceType], []string{"device"}) {
 		return fmt.Sprintf("false (without it the SDK config includes this destination: %s supports device mode only)", localSourceType)
