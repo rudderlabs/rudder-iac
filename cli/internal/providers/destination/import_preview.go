@@ -107,25 +107,42 @@ var backendDerivedKeys = map[string]bool{
 	"useNativeSDKToSend": true,
 }
 
-// collectUnderivable records the entries of a backend-derived key the backend
-// cannot rederive after the adopt: those whose source type the payload sends
-// no connectionMode for, such as a legacy useNativeSDK on a destination that
-// never stored a mode.
-func collectUnderivable(key string, value any, payload, removed map[string]any) {
-	if _, sent := payload[key]; sent {
+// collectUnderivable records the legacy useNativeSDK entries the adopt drops
+// with an effect. The public API's update replaces the stored config, so the
+// adopt keeps an entry only when the payload sends a connectionMode for its
+// source type, which the backend rederives the pair from. An entry the round
+// trip holds a mode for, explicit or derived by APIToLocal, is shown by the
+// local connection_mode line instead. Of the rest, only entries whose loss
+// changes what the SDK receives are listed (see DroppedNativeSDKEffect); a
+// useNativeSDKToSend entry only qualifies the useNativeSDK one beside it.
+func collectUnderivable(registered *definitions.RegisteredDefinition, remote, payload, roundTrip, removed map[string]any) {
+	value, present := remote["useNativeSDK"]
+	if !present {
 		return
 	}
-	modes, _ := payload["connectionMode"].(map[string]any)
+	sent, _ := payload["connectionMode"].(map[string]any)
+	held, _ := roundTrip["connectionMode"].(map[string]any)
 	entries, ok := value.(map[string]any)
 	if !ok {
-		if len(modes) == 0 {
-			removed[key] = summarise(value)
+		if len(sent) == 0 && len(held) == 0 {
+			removed["useNativeSDK"] = summarise(value)
 		}
 		return
 	}
+	toSend, _ := remote["useNativeSDKToSend"].(map[string]any)
 	for sourceType, entry := range entries {
-		if _, derived := modes[sourceType]; !derived {
-			removed[key+"."+sourceType] = summarise(entry)
+		_, inSent := sent[sourceType]
+		_, inHeld := held[sourceType]
+		if inSent || inHeld {
+			continue
+		}
+		effect := registered.DroppedNativeSDKEffect(sourceType, entry, toSend[sourceType])
+		if effect == "" {
+			continue
+		}
+		removed["useNativeSDK."+sourceType] = effect
+		if flag, has := toSend[sourceType]; has && entry == true {
+			removed["useNativeSDKToSend."+sourceType] = summarise(flag)
 		}
 	}
 }
@@ -174,12 +191,11 @@ func (h *HandlerImpl) removedAPIKeys(registered *definitions.RegisteredDefinitio
 	}
 
 	removed := map[string]any{}
+	if _, sent := payload["useNativeSDK"]; !sent {
+		collectUnderivable(registered, remote, payload, roundTrip, removed)
+	}
 	for key, value := range remote {
-		if neutral[key] {
-			continue
-		}
-		if backendDerivedKeys[key] {
-			collectUnderivable(key, value, payload, removed)
+		if neutral[key] || backendDerivedKeys[key] {
 			continue
 		}
 		collectRemoved(key, value, payload, roundTrip, key, removed)

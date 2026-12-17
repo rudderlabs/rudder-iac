@@ -957,6 +957,79 @@ func TestHandlerImpl_MapRemoteToState(t *testing.T) {
 	})
 }
 
+// TestHandlerImpl_MapRemoteToState_LegacyNativeSDK pins that state reads a
+// legacy useNativeSDK as the connection_mode it means, so a managed spec
+// without it plans the removal the next apply makes, and that once an apply
+// has stored that mode, with the backend rewriting the pair to match, state
+// reads the same connection_mode back and plans nothing.
+func TestHandlerImpl_MapRemoteToState_LegacyNativeSDK(t *testing.T) {
+	t.Parallel()
+
+	registry := definitions.NewRegistry()
+	require.NoError(t, registry.Register(customerio.NewDefinition()))
+	h := destination.NewHandler(nil, registry)
+
+	tests := []struct {
+		name   string
+		config string
+		want   map[string]any
+	}{
+		{
+			name:   "legacy pair only",
+			config: `{"useNativeSDK":{"web":true,"android":false}}`,
+			want:   map[string]any{"connection_mode": map[string]any{"web": "device"}},
+		},
+		{
+			name:   "after an apply that sent the derived mode",
+			config: `{"connectionMode":{"web":"device"},"useNativeSDK":{"web":true},"useNativeSDKToSend":{"web":true}}`,
+			want:   map[string]any{"connection_mode": map[string]any{"web": "device"}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			remote := &destination.RemoteDestination{Destination: &client.Destination{
+				ID: "dst-1", ExternalID: "cio", Name: "Customer.io", Type: "CUSTOMERIO", Version: 1, Config: []byte(tt.config),
+			}}
+
+			resource, _, err := h.Impl.MapRemoteToState(remote, urnResolver{})
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, resource.Config)
+		})
+	}
+}
+
+// TestProvider_FormatForExport_LegacyNativeSDK pins that an exported spec
+// carries the connection_mode a legacy useNativeSDK means, so the import keeps
+// device mode rather than dropping it unseen.
+func TestProvider_FormatForExport_LegacyNativeSDK(t *testing.T) {
+	t.Parallel()
+
+	registry := definitions.NewRegistry()
+	require.NoError(t, registry.Register(customerio.NewDefinition()))
+
+	collection := resources.NewRemoteResources()
+	collection.Set(destination.DestinationResourceType, map[string]*resources.RemoteResource{
+		"dst-1": {ID: "dst-1", ExternalID: "cio", Data: &destination.RemoteDestination{Destination: &client.Destination{
+			ID: "dst-1", Name: "Customer.io", Type: "CUSTOMERIO", Version: 1, IsEnabled: true,
+			Config: []byte(`{"datacenter":"US","useNativeSDK":{"web":true,"ios":true,"android":false}}`),
+		}}},
+	})
+
+	entities, _, err := destination.NewProvider(nil, registry).FormatForExport(collection, nil, stubResolver{})
+	require.NoError(t, err)
+	require.Len(t, entities, 1)
+	spec, ok := entities[0].Content.(*specs.Spec)
+	require.True(t, ok)
+	assert.Equal(t, map[string]any{
+		"api_key":         "{{ .CIO_API_KEY }}",
+		"site_id":         "{{ .CIO_SITE_ID }}",
+		"datacenter":      "US",
+		"connection_mode": map[string]any{"web": "device", "ios": "device"},
+	}, spec.Spec["config"])
+}
+
 func TestHandlerImpl_LoadRemoteResources(t *testing.T) {
 	t.Parallel()
 
