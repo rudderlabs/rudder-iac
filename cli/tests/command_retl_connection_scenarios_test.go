@@ -114,16 +114,17 @@ func TestRETLConnectionScenarios(t *testing.T) {
 
 		id, track := managedRETLConnectionByExternalID(t, scenarioTrackConnectionExternalID)
 		assert.Equal(t, trackID, id, "a schedule, enabled, constants and sync settings change must update the connection in place")
-		// A partial sync_settings block names retention_days only: the CLI fills
-		// every field it leaves out with the backend default before sending, so
-		// the stored false/0/0/false are replaced rather than merged into.
+		// The sync_settings block names sync_logs with retention_days only: the
+		// CLI fills the rest of that section with the backend defaults, so the
+		// stored false/0/0 are replaced. failed_keys is not named, so the stored
+		// retry: false stays.
 		assert.Equal(t, retlClient.RETLConnection{
 			SourceID:      managedRETLSource(t, retlClient.ModelSourceType, scenarioModelExternalID).ID,
 			DestinationID: managedDestinationID(t, scenarioTrackDestinationExternalID),
 			Enabled:       false,
 			ExternalID:    scenarioTrackConnectionExternalID,
 			Schedule:      retlClient.Schedule{Type: retlClient.ScheduleTypeManual},
-			SyncSettings:  syncSettings(true, 7, 5, true),
+			SyncSettings:  syncSettings(true, 7, 5, false),
 			SyncBehaviour: retlClient.SyncBehaviourUpsert,
 			Identifiers:   []retlClient.Mapping{{From: "id", To: "user_id"}},
 			Mappings:      []retlClient.Mapping{{From: "email", To: "properties.email"}, {From: "plan", To: "properties.plan"}},
@@ -137,10 +138,10 @@ func TestRETLConnectionScenarios(t *testing.T) {
 
 		id, column := managedRETLConnectionByExternalID(t, scenarioColumnConnectionExternalID)
 		assert.Equal(t, columnID, id, "a schedule and sync settings change must update the connection in place")
-		// Omitting sync_settings drops the non-default block create stored: the
-		// CLI has to send the defaults a fresh create would have filled in, so
-		// anything but true/30/5/true means the drop was sent as an omission
-		// and the backend kept the old values.
+		// The spec restates the defaults for both sections it names, so the
+		// non-default block create stored has to be replaced: anything but
+		// true/30/5/true means the reset was sent as an omission and the
+		// backend kept the old values.
 		assert.Equal(t, retlClient.RETLConnection{
 			SourceID:      managedRETLSource(t, retlClient.TableSourceType, scenarioTableExternalID).ID,
 			DestinationID: managedDestinationID(t, scenarioColumnDestinationExternalID),

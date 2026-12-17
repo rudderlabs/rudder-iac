@@ -755,7 +755,14 @@ func (h *Handler) MapRemoteToState(collection *resources.RemoteResources) (*stat
 			return nil, fmt.Errorf("resolving destination urn for connection %q: %w", conn.ExternalID, err)
 		}
 
-		config, err := configToMap(managed.Config)
+		remoteConfig := managed.Config
+		if local, ok := h.resources[conn.ExternalID]; ok {
+			remoteConfig, err = h.withManagedSyncSettings(remoteConfig, local.Config, conn.SyncSettings)
+			if err != nil {
+				return nil, fmt.Errorf("reading remote connection %q: %w", conn.ExternalID, err)
+			}
+		}
+		config, err := configToMap(remoteConfig)
 		if err != nil {
 			return nil, fmt.Errorf("reading remote connection %q: %w", conn.ExternalID, err)
 		}
@@ -773,6 +780,19 @@ func (h *Handler) MapRemoteToState(collection *resources.RemoteResources) (*stat
 		})
 	}
 	return s, nil
+}
+
+// withManagedSyncSettings swaps the remote config's sync settings for the
+// sections the local spec names, taken from the uncollapsed API response. Both
+// state and import compare against the result, so a section the spec does not
+// mention never shows as a change and is never sent.
+func (h *Handler) withManagedSyncSettings(remote ConfigSpec, local any, api *retlClient.SyncSettings) (ConfigSpec, error) {
+	localConfig, err := configFromMap(local)
+	if err != nil {
+		return ConfigSpec{}, fmt.Errorf("reading local connection config: %w", err)
+	}
+	remote.SyncSettings = managedSyncSettings(localConfig.SyncSettings, fromAPISyncSettings(api))
+	return remote, nil
 }
 
 // resolveSourceURN looks the source up under every rETL source kind: the
@@ -993,7 +1013,11 @@ func (h *Handler) Import(ctx context.Context, id string, data resources.Resource
 		return nil, fmt.Errorf("importing rETL connection: %w", err)
 	}
 
-	config, err := configToMap(eligible.Config)
+	remoteConfig, err := h.withManagedSyncSettings(eligible.Config, data[ConfigKey], remote.SyncSettings)
+	if err != nil {
+		return nil, fmt.Errorf("importing rETL connection %q: %w", remoteID, err)
+	}
+	config, err := configToMap(remoteConfig)
 	if err != nil {
 		return nil, fmt.Errorf("importing rETL connection %q: %w", remoteID, err)
 	}

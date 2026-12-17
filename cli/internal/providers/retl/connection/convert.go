@@ -232,10 +232,9 @@ func toUpdateRequest(data, state resources.ResourceData) (*retlClient.UpdateRETL
 	if len(config.Constants) > 0 || len(stored.Constants) > 0 {
 		request.Constants = lo.ToPtr(toAPIConstants(config.Constants))
 	}
-	// Omitting syncSettings keeps whatever the server stored, so dropping
-	// nondefault settings has to be spelled out as the defaults a fresh create
-	// would have filled in.
-	if config.SyncSettings != nil || stored.SyncSettings != nil {
+	// A section the spec leaves out keeps whatever the server stored, so only
+	// the sections it names are sent.
+	if config.SyncSettings != nil {
 		request.SyncSettings = toAPISyncSettings(config.SyncSettings, stored.SyncSettings)
 	}
 	return request, nil
@@ -347,6 +346,8 @@ func configFromRemote(conn *retlClient.RETLConnection, apiType string) (ConfigSp
 	// and on the same rule the create path uses — a spec this rejects on the
 	// way out must not be emitted on the way in.
 	normalized := normalizeConfig(config)
+	// An unchanged remote reads as omission, so an export leaves out settings nobody touched.
+	normalized.SyncSettings = collapseDefaultSyncSettings(normalized.SyncSettings)
 	if err := checkFlowFields(normalized); err != nil {
 		return ConfigSpec{}, fmt.Errorf("connection %q: %w: %w", conn.ID, err, ErrUnrepresentableConfig)
 	}
@@ -535,25 +536,33 @@ func fromAPIEvent(event *retlClient.Event) *EventSpec {
 	}
 }
 
-// toAPISyncSettings renders the complete settings object the API stores. A nil
-// spec is the fully defaulted object — normalizeConfig collapses exactly that
-// to nil — so an update that has to state the settings explicitly can pass nil
-// to reset them.
+// toAPISyncSettings renders the sections the spec names. The backend merges an
+// update section by section against what it stores, so a section left out keeps
+// its stored value; that is what makes an omitted section unmanaged. Inside a
+// named section every field is spelled out with its default.
 func toAPISyncSettings(settings, previous *SyncSettingsSpec) *retlClient.SyncSettings {
+	if settings == nil {
+		return nil
+	}
 	filled := syncSettingsWithDefaults(settings)
-	converted := &retlClient.SyncSettings{
-		SyncLogsConfig: &retlClient.SyncLogsConfig{
+	converted := &retlClient.SyncSettings{}
+	if settings.SyncLogs != nil {
+		converted.SyncLogsConfig = &retlClient.SyncLogsConfig{
 			Enabled:            filled.SyncLogs.Enabled,
 			LogRetentionInDays: filled.SyncLogs.RetentionDays,
 			SnapshotsToRetain:  filled.SyncLogs.SnapshotsToRetain,
-		},
-		FailedKeysConfig: &retlClient.FailedKeysConfig{
+		}
+	}
+	if settings.FailedKeys != nil {
+		converted.FailedKeysConfig = &retlClient.FailedKeysConfig{
 			EnableFailedKeysRetry: filled.FailedKeys.Retry,
-		},
-		ErrorDetailsConfig: &retlClient.ErrorDetailsConfig{
+		}
+	}
+	if settings.ErrorDetails != nil {
+		converted.ErrorDetailsConfig = &retlClient.ErrorDetailsConfig{
 			Enabled:         filled.ErrorDetails.Enabled,
 			RetentionInDays: filled.ErrorDetails.RetentionDays,
-		},
+		}
 	}
 
 	// A default membership history is left out unless the stored one is not
@@ -561,11 +570,13 @@ func toAPISyncSettings(settings, previous *SyncSettingsSpec) *retlClient.SyncSet
 	// and a backend released before this field existed rejects the key, which
 	// would break every other connection. An update keeps stored values for
 	// fields it omits, so resetting a non-default one has to be sent.
-	membership := filled.MembershipHistory
-	if !isDefaultMembership(membership) || !isDefaultMembership(syncSettingsWithDefaults(previous).MembershipHistory) {
-		converted.MembershipHistoryConfig = &retlClient.MembershipHistoryConfig{
-			Enabled:         membership.Enabled,
-			RetentionInDays: membership.RetentionDays,
+	if settings.MembershipHistory != nil {
+		membership := filled.MembershipHistory
+		if !isDefaultMembership(membership) || !isDefaultMembership(syncSettingsWithDefaults(previous).MembershipHistory) {
+			converted.MembershipHistoryConfig = &retlClient.MembershipHistoryConfig{
+				Enabled:         membership.Enabled,
+				RetentionInDays: membership.RetentionDays,
+			}
 		}
 	}
 	return converted

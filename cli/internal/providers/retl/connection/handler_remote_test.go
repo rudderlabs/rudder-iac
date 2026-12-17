@@ -438,6 +438,45 @@ func TestMapRemoteToState(t *testing.T) {
 		assert.Equal(t, local.Source, s.Resources["retl-connection:users-to-webhook"].Input[SourceKey])
 	})
 
+	// A section the spec leaves out is not managed: enabled in the web app, it
+	// must not show as a change, and a section the spec names must.
+	t.Run("state carries only the sync settings sections the spec names", func(t *testing.T) {
+		t.Parallel()
+
+		conn := remoteRow("conn-1", "users-to-webhook", "src-1", "dst-1")
+		conn.SyncSettings = &retlClient.SyncSettings{
+			SyncLogsConfig:     &retlClient.SyncLogsConfig{Enabled: ptr(true), LogRetentionInDays: ptr(30), SnapshotsToRetain: ptr(5)},
+			FailedKeysConfig:   &retlClient.FailedKeysConfig{EnableFailedKeysRetry: ptr(true)},
+			ErrorDetailsConfig: &retlClient.ErrorDetailsConfig{Enabled: ptr(true), RetentionInDays: ptr(7)},
+		}
+
+		syncSettingsOf := func(t *testing.T, config map[string]any) any {
+			t.Helper()
+			handler := remoteHandler(remoteClient(), t)
+			require.NoError(t, handler.LoadSpec("", connectionsSpec(specBody(specEntry(map[string]any{"config": config})))))
+			s, err := handler.MapRemoteToState(managedCollection(t, conn))
+			require.NoError(t, err)
+			return s.Resources["retl-connection:users-to-webhook"].Input[ConfigKey].(map[string]any)["sync_settings"]
+		}
+		base := func(settings any) map[string]any {
+			config := map[string]any{
+				"sync_behaviour": "upsert",
+				"schedule":       map[string]any{"type": "basic", "every_minutes": 30},
+				"identifiers":    []any{map[string]any{"from": "id", "to": "user_id"}},
+				"mappings":       []any{map[string]any{"from": "email", "to": "traits.email"}},
+			}
+			if settings != nil {
+				config["sync_settings"] = settings
+			}
+			return config
+		}
+
+		assert.Nil(t, syncSettingsOf(t, base(nil)))
+		assert.Equal(t, map[string]any{
+			"error_details": map[string]any{"enabled": true, "retention_days": float64(7)},
+		}, syncSettingsOf(t, base(map[string]any{"error_details": map[string]any{"enabled": false}})))
+	})
+
 	// resolveSourceURN walks every source kind; this is the table row's arm.
 	t.Run("resolves a table-backed row to its table source", func(t *testing.T) {
 		t.Parallel()

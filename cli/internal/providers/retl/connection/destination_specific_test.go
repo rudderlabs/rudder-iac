@@ -92,9 +92,7 @@ func TestToCreateRequestDestinationSpecific(t *testing.T) {
 				Identifiers:   []retlClient.Mapping{{From: "id", To: "id"}, {From: "email", To: "email"}},
 				Mappings:      []retlClient.Mapping{},
 				SyncSettings: &retlClient.SyncSettings{
-					SyncLogsConfig:     &retlClient.SyncLogsConfig{Enabled: ptr(true), LogRetentionInDays: ptr(30), SnapshotsToRetain: ptr(5)},
-					FailedKeysConfig:   &retlClient.FailedKeysConfig{EnableFailedKeysRetry: ptr(false)},
-					ErrorDetailsConfig: &retlClient.ErrorDetailsConfig{Enabled: ptr(false), RetentionInDays: ptr(30)},
+					FailedKeysConfig: &retlClient.FailedKeysConfig{EnableFailedKeysRetry: ptr(false)},
 				},
 				DestinationConfig: json.RawMessage(`{"object":"person"}`),
 			},
@@ -495,13 +493,13 @@ func TestDestinationSpecificRoundTrip(t *testing.T) {
 			created := backendResponse(request)
 			remote, err := configFromRemote(created, tc.apiType)
 			require.NoError(t, err)
-			assert.Equal(t, normalizeConfig(tc.config), remote)
+			assert.Equal(t, readBack(tc.config), remote)
 
 			update, err := toUpdateRequest(graphData(t, tc.updated), stateData(t, remote))
 			require.NoError(t, err)
 			remote, err = configFromRemote(backendUpdate(created, update), tc.apiType)
 			require.NoError(t, err)
-			assert.Equal(t, normalizeConfig(tc.updated), remote)
+			assert.Equal(t, readBack(tc.updated), remote)
 		})
 	}
 }

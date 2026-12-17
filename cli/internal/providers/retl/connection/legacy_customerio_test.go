@@ -136,7 +136,7 @@ func TestLegacyCustomerIORoundTrip(t *testing.T) {
 
 	reread, err := configFromRemote(backendUpdate(&row, request), CustomerIOAPIType)
 	require.NoError(t, err)
-	assert.Equal(t, normalizeConfig(updated), reread)
+	assert.Equal(t, readBack(updated), reread)
 }
 
 func TestRemoteLegacyCustomerIO(t *testing.T) {

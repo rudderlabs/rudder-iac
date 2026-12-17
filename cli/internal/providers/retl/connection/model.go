@@ -187,7 +187,10 @@ type ConstantSpec struct {
 }
 
 // SyncSettingsSpec bundles the operational settings of a connection. Every
-// field is optional: what the spec omits keeps the backend default.
+// section is optional, and a section the spec omits is not managed: the CLI
+// neither compares nor sends it, so a value set in the web app survives. Inside
+// a section the spec names, an omitted field takes the backend default. To
+// reset a section, name it with the default values.
 type SyncSettingsSpec struct {
 	SyncLogs          *SyncLogsSpec          `json:"sync_logs,omitempty"          mapstructure:"sync_logs"`
 	FailedKeys        *FailedKeysSpec        `json:"failed_keys,omitempty"        mapstructure:"failed_keys"`
