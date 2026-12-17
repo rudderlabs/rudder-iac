@@ -21,9 +21,108 @@ func useTempState(t *testing.T) string {
 	path := filepath.Join(t.TempDir(), "telemetry.json")
 	original := stateFile
 	stateFile = func() string { return path }
-	t.Cleanup(func() { stateFile = original })
+	// A session pinned by an earlier test would otherwise carry over, since
+	// the run's session lasts for the whole process.
+	run.sessionID = ""
+	t.Cleanup(func() {
+		stateFile = original
+		run.sessionID = ""
+	})
 
 	return path
+}
+
+// useReady stands in for telemetry that Initialise turned on, or off.
+func useReady(t *testing.T, ready bool) {
+	t.Helper()
+
+	original := telemetryReady
+	telemetryReady = func() bool { return ready }
+	t.Cleanup(func() { telemetryReady = original })
+}
+
+// TestRunSession covers the session the API client sends as a header: it has
+// to be the one the command's event reports, or the warehouse cannot join them.
+func TestRunSession(t *testing.T) {
+	t.Run("the header and the event carry the same session", func(t *testing.T) {
+		useTempState(t)
+		useReady(t, true)
+
+		header := SessionID()
+		props := eventProps("apply", nil)
+
+		require.NotEmpty(t, header)
+		assert.Equal(t, header, props["session_id"])
+	})
+
+	t.Run("the run keeps its session when another command moves the state on", func(t *testing.T) {
+		path := useTempState(t)
+		useReady(t, true)
+
+		header := SessionID()
+		// Another terminal signs in while this command runs.
+		require.NoError(t, writeState(path, localState{Salt: "s", SessionID: "other", LastSeen: time.Now()}))
+
+		assert.Equal(t, header, eventProps("apply", nil)["session_id"])
+	})
+
+	t.Run("a later command in the same login reuses the session", func(t *testing.T) {
+		useTempState(t)
+		useReady(t, true)
+
+		first := SessionID()
+		run.sessionID = "" // the next process starts with nothing pinned
+
+		assert.Equal(t, first, SessionID())
+	})
+
+	t.Run("telemetry off sends no header and writes no state", func(t *testing.T) {
+		path := useTempState(t)
+		useReady(t, false)
+
+		assert.Empty(t, SessionID())
+
+		_, err := os.Stat(path)
+		assert.True(t, os.IsNotExist(err), "a disabled run wrote %s", path)
+	})
+
+	t.Run("a login starts a new session", func(t *testing.T) {
+		useTempState(t)
+		useReady(t, true)
+
+		before := SessionID()
+		ResetSession()
+		after := SessionID()
+
+		require.NotEmpty(t, after)
+		assert.NotEqual(t, before, after)
+
+		run.sessionID = "" // the next command after the login keeps it
+		assert.Equal(t, after, SessionID())
+	})
+
+	t.Run("a logout ends the session for the next command", func(t *testing.T) {
+		path := useTempState(t)
+		useReady(t, true)
+
+		before := SessionID()
+		ResetSession()
+
+		assert.Empty(t, readState(path).SessionID)
+		assert.NotEmpty(t, readState(path).Salt, "a reset keeps the project key")
+		run.sessionID = ""
+		assert.NotEqual(t, before, SessionID())
+	})
+
+	t.Run("a reset with telemetry off changes nothing", func(t *testing.T) {
+		path := useTempState(t)
+		require.NoError(t, writeState(path, localState{Salt: "s", SessionID: "kept", LastSeen: time.Now()}))
+		useReady(t, false)
+
+		ResetSession()
+
+		assert.Equal(t, "kept", readState(path).SessionID)
+	})
 }
 
 func TestSessionID(t *testing.T) {
@@ -43,8 +142,8 @@ func TestSessionID(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "telemetry.json")
 
-			first, _ := correlationIDs(path, start, start)
-			second, _ := correlationIDs(path, start.Add(tt.gap), start.Add(tt.gap))
+			first, _ := correlationIDs(path, start, start, "")
+			second, _ := correlationIDs(path, start.Add(tt.gap), start.Add(tt.gap), "")
 
 			require.NotEmpty(t, first)
 			assert.Equal(t, tt.wantSame, first == second)
@@ -54,9 +153,9 @@ func TestSessionID(t *testing.T) {
 	t.Run("every command extends the session", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "telemetry.json")
 
-		first, _ := correlationIDs(path, start, start)
-		correlationIDs(path, start.Add(20*time.Minute), start.Add(20*time.Minute))
-		third, _ := correlationIDs(path, start.Add(40*time.Minute), start.Add(40*time.Minute))
+		first, _ := correlationIDs(path, start, start, "")
+		correlationIDs(path, start.Add(20*time.Minute), start.Add(20*time.Minute), "")
+		third, _ := correlationIDs(path, start.Add(40*time.Minute), start.Add(40*time.Minute), "")
 
 		assert.Equal(t, first, third)
 	})
@@ -66,8 +165,8 @@ func TestSessionID(t *testing.T) {
 	t.Run("a command that runs longer than the idle limit keeps its session", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "telemetry.json")
 
-		validate, _ := correlationIDs(path, start, start)
-		apply, _ := correlationIDs(path, start.Add(time.Minute), start.Add(time.Minute+time.Hour))
+		validate, _ := correlationIDs(path, start, start, "")
+		apply, _ := correlationIDs(path, start.Add(time.Minute), start.Add(time.Minute+time.Hour), "")
 
 		assert.Equal(t, validate, apply)
 	})
@@ -75,9 +174,9 @@ func TestSessionID(t *testing.T) {
 	t.Run("a damaged state file starts a new session", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "telemetry.json")
 
-		first, _ := correlationIDs(path, start, start)
+		first, _ := correlationIDs(path, start, start, "")
 		require.NoError(t, os.WriteFile(path, []byte("{"), 0o600))
-		second, _ := correlationIDs(path, start.Add(time.Second), start.Add(time.Second))
+		second, _ := correlationIDs(path, start.Add(time.Second), start.Add(time.Second), "")
 
 		assert.NotEmpty(t, second)
 		assert.NotEqual(t, first, second)
@@ -101,7 +200,7 @@ func TestProjectID(t *testing.T) {
 
 		t.Chdir(cwd)
 		now := time.Now()
-		_, projectID := correlationIDs(path, now, now)
+		_, projectID := correlationIDs(path, now, now, "")
 		require.Len(t, projectID, 64)
 
 		return projectID
@@ -149,7 +248,7 @@ func TestProjectID(t *testing.T) {
 		dir := readOnlyDir(t)
 		now := time.Now()
 
-		sessionID, projectID := correlationIDs(filepath.Join(dir, "telemetry.json"), now, now)
+		sessionID, projectID := correlationIDs(filepath.Join(dir, "telemetry.json"), now, now, "")
 
 		assert.NotEmpty(t, sessionID)
 		assert.Empty(t, projectID)
@@ -163,7 +262,7 @@ func TestProjectID(t *testing.T) {
 		require.NoError(t, os.Chmod(dir, 0o500))
 
 		now := time.Now()
-		_, projectID := correlationIDs(path, now, now)
+		_, projectID := correlationIDs(path, now, now, "")
 
 		assert.Len(t, projectID, 64)
 	})
