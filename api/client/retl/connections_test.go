@@ -703,9 +703,12 @@ func TestGetDestinations(t *testing.T) {
 					Config:      []byte(`{"webhookUrl":"https://example.com"}`),
 				},
 				{
-					ID:          "dest-2",
-					Name:        "GA4 Staging",
-					Type:        "GA4",
+					ID:   "dest-2",
+					Name: "GA4 Staging",
+					Type: "GA4",
+					// No stored version reads as major 1, as the control
+					// plane resolves it.
+					Version:     1,
 					WorkspaceID: "ws-1",
 					Config:      []byte(`{}`),
 				},

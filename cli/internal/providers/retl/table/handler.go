@@ -360,6 +360,13 @@ func (h *Handler) LoadResourcesFromRemote(ctx context.Context) (*resources.Remot
 
 	resourceMap := make(map[string]*resources.RemoteResource, len(sources.Data))
 	for _, source := range sources.Data {
+		// The server's hasExternalId filter is "not NULL", so a source stored
+		// with externalId "" comes back here. No spec can own an empty id: kept,
+		// every such source would share one state URN and apply would plan to
+		// delete it. LoadImportable offers it for import instead.
+		if source.ExternalID == "" {
+			continue
+		}
 		resourceMap[source.ID] = &resources.RemoteResource{
 			ID:         source.ID,
 			ExternalID: source.ExternalID,
@@ -409,14 +416,19 @@ func (h *Handler) FetchImportData(_ context.Context, _ specs.ImportIds) (writer.
 }
 
 func (h *Handler) LoadImportable(ctx context.Context, idNamer namer.Namer) (*resources.RemoteResources, error) {
-	hasExternalID := false
-	sources, err := h.client.ListRetlSources(ctx, retlClient.WithSourceType(tableSourceTypeFilter), retlClient.WithHasExternalId(&hasExternalID))
+	// Listed unfiltered: hasExternalId=false matches only NULL, and a source
+	// stored with externalId "" is just as unmanaged (see
+	// LoadResourcesFromRemote).
+	sources, err := h.client.ListRetlSources(ctx, retlClient.WithSourceType(tableSourceTypeFilter))
 	if err != nil {
 		return nil, fmt.Errorf("listing RETL sources: %w", err)
 	}
 
 	resourceMap := make(map[string]*resources.RemoteResource, len(sources.Data))
 	for _, source := range sources.Data {
+		if source.ExternalID != "" {
+			continue
+		}
 		externalID, err := idNamer.Name(namer.ScopeName{
 			Name:  source.Name,
 			Scope: ResourceType,

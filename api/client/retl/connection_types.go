@@ -73,11 +73,32 @@ type FailedKeysConfig struct {
 	EnableFailedKeysRetry *bool `json:"enableFailedKeysRetry,omitempty"`
 }
 
+// ErrorDetailsConfig controls whether the error text of failed records is kept
+// in the customer's warehouse. The backend defaults it off because that text
+// can carry PII.
+type ErrorDetailsConfig struct {
+	Enabled         *bool `json:"enabled,omitempty"`
+	RetentionInDays *int  `json:"retentionInDays,omitempty"`
+}
+
+// MembershipHistoryConfig controls durable audience membership history, which
+// the backend accepts only on a Lookout audience source. The response also
+// carries the server-managed enabledAt and audienceId; they are left out here
+// because a request must not send them.
+type MembershipHistoryConfig struct {
+	Enabled *bool `json:"enabled,omitempty"`
+	// RetentionInDays has no omitempty: null means "keep forever", and an
+	// update that omits the field keeps the stored value instead.
+	RetentionInDays *int `json:"retentionInDays"`
+}
+
 // SyncSettings bundles operational settings for a connection. When omitted on
 // create, the backend applies defaults.
 type SyncSettings struct {
-	SyncLogsConfig   *SyncLogsConfig   `json:"syncLogsConfig,omitempty"`
-	FailedKeysConfig *FailedKeysConfig `json:"failedKeysConfig,omitempty"`
+	SyncLogsConfig          *SyncLogsConfig          `json:"syncLogsConfig,omitempty"`
+	FailedKeysConfig        *FailedKeysConfig        `json:"failedKeysConfig,omitempty"`
+	ErrorDetailsConfig      *ErrorDetailsConfig      `json:"errorDetailsConfig,omitempty"`
+	MembershipHistoryConfig *MembershipHistoryConfig `json:"membershipHistoryConfig,omitempty"`
 }
 
 // RETLConnection is the full connection resource returned by the API.

@@ -468,24 +468,32 @@ func (h *HandlerImpl) MapRemoteToState(remote *RemoteAccount, _ handler.URNResol
 	return resource, &AccountState{ID: remote.ID}, nil
 }
 
-// LoadRemoteResources returns managed accounts (ExternalID set) of a supported
-// definition.
+// LoadRemoteResources returns managed accounts (non-empty ExternalID) of a
+// supported definition.
+//
+// The server's hasExternalId filter is "not NULL", so an account stored with
+// externalId "" lists as managed. No spec can own an empty id, so the CLI
+// decides on the value instead: such an account is unmanaged, and
+// LoadImportableResources offers it for import.
 func (h *HandlerImpl) LoadRemoteResources(ctx context.Context) ([]*RemoteAccount, error) {
 	all, err := h.store.ListAll(ctx, client.WithHasExternalID(true))
 	if err != nil {
 		return nil, fmt.Errorf("listing managed accounts: %w", err)
 	}
-	return supportedRemoteAccounts(all), nil
+	managed := slices.DeleteFunc(all, func(a client.Account) bool { return a.ExternalID == "" })
+	return supportedRemoteAccounts(managed), nil
 }
 
-// LoadImportableResources returns unmanaged accounts (no ExternalID) of a
-// supported definition.
+// LoadImportableResources returns unmanaged accounts (empty ExternalID) of a
+// supported definition. The list is unfiltered because hasExternalId=false
+// matches NULL only (see LoadRemoteResources).
 func (h *HandlerImpl) LoadImportableResources(ctx context.Context) ([]*RemoteAccount, error) {
-	all, err := h.store.ListAll(ctx, client.WithHasExternalID(false))
+	all, err := h.store.ListAll(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("listing importable accounts: %w", err)
 	}
-	return supportedRemoteAccounts(all), nil
+	unmanaged := slices.DeleteFunc(all, func(a client.Account) bool { return a.ExternalID != "" })
+	return supportedRemoteAccounts(unmanaged), nil
 }
 
 // Import adopts an existing remote account: it pushes the spec via Update (same

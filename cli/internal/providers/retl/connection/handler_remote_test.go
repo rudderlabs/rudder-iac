@@ -11,6 +11,7 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions"
 	bingads "github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/bingads_offline_conversions"
+	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/customerio"
 	customerioaudience "github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/customerio_audience"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/googleads"
 	httpdest "github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/http"
@@ -29,8 +30,9 @@ const importDir = "retl"
 
 // testRegistry holds the destination definitions the remote fixtures name:
 // http accepts warehouse sources through the JSON mapper, bingads also supports
-// the visual mapper (object mapping), customerio_audience drives its own
-// destination-specific rETL flow, and googleads takes no warehouse source at all.
+// the visual mapper (object mapping), customerio and customerio_audience drive
+// their own destination-specific rETL flow, and googleads takes no warehouse
+// source at all.
 func testRegistry(t *testing.T) *definitions.Registry {
 	t.Helper()
 
@@ -38,6 +40,7 @@ func testRegistry(t *testing.T) *definitions.Registry {
 	require.NoError(t, registry.Register(httpdest.NewDefinition()))
 	require.NoError(t, registry.Register(bingads.NewDefinition()))
 	require.NoError(t, registry.Register(customerioaudience.NewDefinition()))
+	require.NoError(t, registry.Register(customerio.NewDefinition()))
 	require.NoError(t, registry.Register(googleads.NewDefinition()))
 	return registry
 }
@@ -59,6 +62,7 @@ func remoteDestinations() []apiClient.Destination {
 		{ID: "dst-2", Name: "Webhook Two", Type: "HTTP", Version: 1, ExternalID: "webhook-two"},
 		{ID: "dst-object", Name: "Bing Ads", Type: "BINGADS_OFFLINE_CONVERSIONS", Version: 1},
 		{ID: "dst-specific", Name: "Customer IO", Type: "CUSTOMERIO_AUDIENCE", Version: 1},
+		{ID: "dst-customerio", Name: "Customer IO People", Type: "CUSTOMERIO", Version: 1, ExternalID: "customerio"},
 		{ID: "dst-eventstream", Name: "Google Ads", Type: "GOOGLEADS", Version: 1},
 		{ID: "dst-old", Name: "Legacy Webhook", Type: "HTTP", Version: 9},
 	}
@@ -87,7 +91,7 @@ func eligibleRemote(t *testing.T, conn retlClient.RETLConnection) *RemoteConnect
 	require.True(t, ok, "source %q is not one of the shared fixtures", conn.SourceID)
 	dst, ok := lo.Find(remoteDestinations(), func(d apiClient.Destination) bool { return d.ID == conn.DestinationID })
 	require.True(t, ok, "destination %q is not one of the shared fixtures", conn.DestinationID)
-	config, err := configFromRemote(&conn)
+	config, err := configFromRemote(&conn, dst.Type)
 	require.NoError(t, err)
 	// Resolved from the source's type rather than pinned to SourceKinds[0]:
 	// with more than one kind registered, the index silently produced the
@@ -376,7 +380,7 @@ func managedCollection(t *testing.T, conns ...retlClient.RETLConnection) *resour
 		// Only the row and its rebuilt config matter here: MapRemoteToState
 		// resolves the endpoints out of the collection, not the catalogs, which
 		// is what lets these fixtures name endpoints the catalogs do not hold.
-		config, err := configFromRemote(&conn)
+		config, err := configFromRemote(&conn, "HTTP")
 		require.NoError(t, err)
 		connectionMap[conn.ID] = &resources.RemoteResource{
 			ID:         conn.ID,
@@ -434,6 +438,45 @@ func TestMapRemoteToState(t *testing.T) {
 		assert.Equal(t, local.Source, s.Resources["retl-connection:users-to-webhook"].Input[SourceKey])
 	})
 
+	// A section the spec leaves out is not managed: enabled in the web app, it
+	// must not show as a change, and a section the spec names must.
+	t.Run("state carries only the sync settings sections the spec names", func(t *testing.T) {
+		t.Parallel()
+
+		conn := remoteRow("conn-1", "users-to-webhook", "src-1", "dst-1")
+		conn.SyncSettings = &retlClient.SyncSettings{
+			SyncLogsConfig:     &retlClient.SyncLogsConfig{Enabled: ptr(true), LogRetentionInDays: ptr(30), SnapshotsToRetain: ptr(5)},
+			FailedKeysConfig:   &retlClient.FailedKeysConfig{EnableFailedKeysRetry: ptr(true)},
+			ErrorDetailsConfig: &retlClient.ErrorDetailsConfig{Enabled: ptr(true), RetentionInDays: ptr(7)},
+		}
+
+		syncSettingsOf := func(t *testing.T, config map[string]any) any {
+			t.Helper()
+			handler := remoteHandler(remoteClient(), t)
+			require.NoError(t, handler.LoadSpec("", connectionsSpec(specBody(specEntry(map[string]any{"config": config})))))
+			s, err := handler.MapRemoteToState(managedCollection(t, conn))
+			require.NoError(t, err)
+			return s.Resources["retl-connection:users-to-webhook"].Input[ConfigKey].(map[string]any)["sync_settings"]
+		}
+		base := func(settings any) map[string]any {
+			config := map[string]any{
+				"sync_behaviour": "upsert",
+				"schedule":       map[string]any{"type": "basic", "every_minutes": 30},
+				"identifiers":    []any{map[string]any{"from": "id", "to": "user_id"}},
+				"mappings":       []any{map[string]any{"from": "email", "to": "traits.email"}},
+			}
+			if settings != nil {
+				config["sync_settings"] = settings
+			}
+			return config
+		}
+
+		assert.Nil(t, syncSettingsOf(t, base(nil)))
+		assert.Equal(t, map[string]any{
+			"error_details": map[string]any{"enabled": true, "retention_days": float64(7)},
+		}, syncSettingsOf(t, base(map[string]any{"error_details": map[string]any{"enabled": false}})))
+	})
+
 	// resolveSourceURN walks every source kind; this is the table row's arm.
 	t.Run("resolves a table-backed row to its table source", func(t *testing.T) {
 		t.Parallel()
@@ -474,4 +517,38 @@ func TestMapRemoteToState(t *testing.T) {
 
 		assert.ErrorContains(t, err, "unable to cast resource to rETL connection")
 	})
+}
+
+// The server's hasExternalId filter is "not NULL", so a connection stored with
+// externalId "" comes back from the managed listing. No spec can own an empty
+// id: it must stay out of state, where every such row would collide on one URN
+// and plan a delete, and be offered for import like a NULL one.
+func TestBlankExternalIDIsUnmanaged(t *testing.T) {
+	t.Parallel()
+
+	var (
+		managed = remoteRow("conn-managed", "users-to-webhook", "src-1", "dst-1")
+		blank   = remoteRow("conn-blank", "", "src-1", "dst-1")
+	)
+	// The stub ignores the filter, as the server does for a '' row: both rows
+	// come back from either listing.
+	mock := remoteClient([]retlClient.RETLConnection{managed, blank})
+	h := remoteHandler(mock, t)
+
+	remote, err := h.LoadResourcesFromRemote(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, map[string]*resources.RemoteResource{
+		"conn-managed": {ID: "conn-managed", ExternalID: "users-to-webhook", Data: eligibleRemote(t, managed)},
+	}, remote.GetAll(ResourceType))
+
+	importable, err := h.LoadImportable(t.Context(), &mockNamer{})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]*resources.RemoteResource{
+		"conn-blank": {
+			ID:         "conn-blank",
+			ExternalID: "users-to-webhook",
+			Reference:  "#retl-connections:users-to-webhook",
+			Data:       eligibleRemote(t, blank),
+		},
+	}, importable.GetAll(ResourceType))
 }

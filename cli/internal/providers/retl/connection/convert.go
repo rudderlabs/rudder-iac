@@ -1,10 +1,12 @@
 package connection
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
+	"regexp"
 
 	retlClient "github.com/rudderlabs/rudder-iac/api/client/retl"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
@@ -43,6 +45,9 @@ var ErrUnrepresentableConfig = errors.New("connection config cannot be represent
 // check stands because a remote row reaches export and import without ever
 // passing through the spec rules.
 func checkObjectMappingFlow(config ConfigSpec) error {
+	if config.DestinationConfig != nil {
+		return nil
+	}
 	if config.Object == nil {
 		return nil
 	}
@@ -53,6 +58,37 @@ func checkObjectMappingFlow(config ConfigSpec) error {
 		return errors.New("event is not supported with object mapping")
 	}
 	return nil
+}
+
+// checkDestinationSpecificFlow is checkObjectMappingFlow's counterpart for the
+// destination-specific flow, which destination_config marks. The API refuses
+// a top-level object, an event or constants on that flow, and the CLI refuses
+// a cursor column because the flow does not support one yet; the connection
+// semantic rule rejects the same fields at spec load.
+func checkDestinationSpecificFlow(config ConfigSpec) error {
+	if config.DestinationConfig == nil {
+		return nil
+	}
+	switch {
+	case config.Object != nil:
+		return errors.New("object is not supported with a destination-specific flow; set destination_config instead")
+	case len(config.Constants) > 0:
+		return errors.New("constants are not supported with a destination-specific flow")
+	case config.Event != nil:
+		return errors.New("event is not supported with a destination-specific flow")
+	case config.CursorColumn != "":
+		return errors.New("cursor_column is not supported with a destination-specific flow")
+	}
+	return nil
+}
+
+// checkFlowFields reports user input the flow the config describes cannot
+// carry.
+func checkFlowFields(config ConfigSpec) error {
+	if err := checkDestinationSpecificFlow(config); err != nil {
+		return err
+	}
+	return checkObjectMappingFlow(config)
 }
 
 // endpointIDFromData reads one of the two endpoint ids out of a graph entry. The
@@ -100,7 +136,7 @@ func toCreateRequest(data resources.ResourceData) (*retlClient.CreateRETLConnect
 		return nil, err
 	}
 
-	if err := checkObjectMappingFlow(config); err != nil {
+	if err := checkFlowFields(config); err != nil {
 		return nil, fmt.Errorf("connection create: %w", err)
 	}
 	// CreateConnection refuses a body with no schedule type. Catching it here
@@ -122,23 +158,30 @@ func toCreateRequest(data resources.ResourceData) (*retlClient.CreateRETLConnect
 		CursorColumn:  config.CursorColumn,
 		Object:        lo.FromPtr(config.Object),
 	}
+	if config.DestinationConfig != nil {
+		request.DestinationConfig, err = toAPIDestinationConfig(config.DestinationConfig)
+		if err != nil {
+			return nil, fmt.Errorf("connection create: %w", err)
+		}
+	}
 	// Constants belong to the JSON mapper flow only; the per-flow allow-list
-	// rejects them on an object mapping create just as it does on update.
-	if config.Object == nil {
+	// rejects them on any other create just as it does on update.
+	if usesJSONMapper(config) {
 		request.Constants = toAPIConstants(config.Constants)
 	}
 	// The config map is canonical, so sync settings are present only when they
 	// differ from what the server fills in by itself.
 	if config.SyncSettings != nil {
-		request.SyncSettings = toAPISyncSettings(config.SyncSettings)
+		request.SyncSettings = toAPISyncSettings(config.SyncSettings, nil)
 	}
 	return request, nil
 }
 
 // toUpdateRequest builds the PUT body from the desired graph entry and the
 // stored state. Only the mutable fields exist on the request type, so the
-// immutable ones — endpoints, syncBehaviour, object, event, cursorColumn —
-// cannot leak into it; the API rejects a body carrying them even unchanged.
+// immutable ones — endpoints, syncBehaviour, object, event, cursorColumn and
+// destinationConfig — cannot leak into it; the API rejects a body carrying them
+// even unchanged.
 // Mappings and constants travel as pointers so that clearing them serializes
 // as an empty array instead of vanishing through omitempty, which the server
 // reads as "keep what is stored".
@@ -158,7 +201,7 @@ func toUpdateRequest(data, state resources.ResourceData) (*retlClient.UpdateRETL
 		return nil, fmt.Errorf("reading stored connection config: %w", err)
 	}
 
-	if err := checkObjectMappingFlow(config); err != nil {
+	if err := checkFlowFields(config); err != nil {
 		return nil, fmt.Errorf("connection update: %w", err)
 	}
 	if err := checkImmutableUnchanged(config, stored); err != nil {
@@ -189,13 +232,20 @@ func toUpdateRequest(data, state resources.ResourceData) (*retlClient.UpdateRETL
 	if len(config.Constants) > 0 || len(stored.Constants) > 0 {
 		request.Constants = lo.ToPtr(toAPIConstants(config.Constants))
 	}
-	// Omitting syncSettings keeps whatever the server stored, so dropping
-	// nondefault settings has to be spelled out as the defaults a fresh create
-	// would have filled in.
-	if config.SyncSettings != nil || stored.SyncSettings != nil {
-		request.SyncSettings = toAPISyncSettings(config.SyncSettings)
+	// A section the spec leaves out keeps whatever the server stored, so only
+	// the sections it names are sent.
+	if config.SyncSettings != nil {
+		request.SyncSettings = toAPISyncSettings(config.SyncSettings, stored.SyncSettings)
 	}
 	return request, nil
+}
+
+// usesJSONMapper rules out the two flows the config itself marks: an object
+// for object mapping, destination_config for a destination-specific flow. The
+// visual mapper v2 flow carries no marker, so a true result does not prove the
+// JSON mapper; the connection semantic rule refuses constants on that flow.
+func usesJSONMapper(config ConfigSpec) bool {
+	return config.Object == nil && config.DestinationConfig == nil
 }
 
 // toResourceData is the lifecycle's state output: the remote identifiers only. The
@@ -223,6 +273,8 @@ func checkImmutableUnchanged(config, stored ConfigSpec) error {
 		return fmt.Errorf("connection update: object is immutable (%q -> %q); delete and recreate the connection to apply it", lo.FromPtr(stored.Object), lo.FromPtr(config.Object))
 	case !reflect.DeepEqual(config.Event, stored.Event):
 		return errors.New("connection update: event is immutable; delete and recreate the connection to apply it")
+	case !reflect.DeepEqual(config.DestinationConfig, stored.DestinationConfig):
+		return errors.New("connection update: destination_config is immutable; delete and recreate the connection to apply it")
 	}
 	return nil
 }
@@ -240,17 +292,27 @@ func checkImmutableUnchanged(config, stored ConfigSpec) error {
 // rule validates it — and nothing here moves or drops entries to paper over
 // one. Destination and source eligibility is checked before this runs.
 //
+// The destination's API type and the row's shape decide how destinationConfig
+// reads, as RunsDestinationSpecificFlow decides: a destination-specific flow
+// decodes it into destination_config, and any other connection must not carry
+// one. A Customer.io row with neither destinationConfig nor object is a legacy
+// JSON mapper connection and converts like one on any other destination.
+//
 // What it refuses, all wrapping ErrUnrepresentableConfig so a caller can skip
 // the row with errors.Is, are shapes the spec has no way to express: a
-// destination-specific config, no identifiers at all, the object mapping flow
-// carrying constants or an event, and — checked on the rebuilt spec — the
-// mapping shapes a re-apply would not reproduce. The connection semantic rule
+// destinationConfig on a destination without its own flow, or one that does
+// not decode for the destination that has one, no identifiers at all, the
+// object mapping flow carrying constants or an event, the destination-specific
+// flow carrying an object, constants, an event or a cursor column, and —
+// checked on the rebuilt spec — the mapping shapes a re-apply would not
+// reproduce. The connection semantic rule
 // rejects the same mapping shapes at spec load; they are caught here too
 // because a remote row reaches export and import without ever passing through
 // the spec rules.
-func configFromRemote(conn *retlClient.RETLConnection) (ConfigSpec, error) {
-	if hasDestinationConfig(conn.DestinationConfig) {
-		return ConfigSpec{}, fmt.Errorf("connection %q: destination-specific configuration has no spec equivalent: %w", conn.ID, ErrUnrepresentableConfig)
+func configFromRemote(conn *retlClient.RETLConnection, apiType string) (ConfigSpec, error) {
+	destinationSpecific := RunsDestinationSpecificFlow(apiType, lo.EmptyableToPtr(conn.Object), hasDestinationConfig(conn.DestinationConfig))
+	if !destinationSpecific && hasDestinationConfig(conn.DestinationConfig) {
+		return ConfigSpec{}, fmt.Errorf("connection %q: destination api type %q has no destination-specific flow, so its destinationConfig has no spec equivalent: %w", conn.ID, apiType, ErrUnrepresentableConfig)
 	}
 	if len(conn.Identifiers) == 0 {
 		return ConfigSpec{}, fmt.Errorf("connection %q: no identifiers: %w", conn.ID, ErrUnrepresentableConfig)
@@ -272,15 +334,106 @@ func configFromRemote(conn *retlClient.RETLConnection) (ConfigSpec, error) {
 	if conn.Object != "" {
 		config.Object = lo.ToPtr(conn.Object)
 	}
+	if destinationSpecific {
+		destinationConfig, err := fromAPIDestinationConfig(apiType, conn.DestinationConfig)
+		if err != nil {
+			return ConfigSpec{}, fmt.Errorf("connection %q: %w: %w", conn.ID, err, ErrUnrepresentableConfig)
+		}
+		config.DestinationConfig = destinationConfig
+	}
 
 	// Checked after normalization so an empty constants list reads as absent,
 	// and on the same rule the create path uses — a spec this rejects on the
 	// way out must not be emitted on the way in.
 	normalized := normalizeConfig(config)
-	if err := checkObjectMappingFlow(normalized); err != nil {
+	// An unchanged remote reads as omission, so an export leaves out settings nobody touched.
+	normalized.SyncSettings = collapseDefaultSyncSettings(normalized.SyncSettings)
+	if err := checkFlowFields(normalized); err != nil {
 		return ConfigSpec{}, fmt.Errorf("connection %q: %w: %w", conn.ID, err, ErrUnrepresentableConfig)
 	}
 	return normalized, nil
+}
+
+// apiDestinationConfig is the wire shape of destinationConfig on both
+// destination-specific flows. Each destination's schema allows only its own
+// field (additionalProperties false), so the decode in
+// fromAPIDestinationConfig reads one per API type rather than this union.
+type apiDestinationConfig struct {
+	AudienceID *int    `json:"audienceId,omitempty"`
+	Object     *string `json:"object,omitempty"`
+}
+
+// toAPIDestinationConfig renders destination_config as the API's
+// destinationConfig. It sends whatever the spec set: which field fits which
+// destination is checked against the destination's API type by
+// checkDestinationConfigFits, which reads this output back.
+func toAPIDestinationConfig(config *DestinationConfigSpec) (json.RawMessage, error) {
+	encoded, err := json.Marshal(apiDestinationConfig{AudienceID: config.AudienceID, Object: config.Object})
+	if err != nil {
+		return nil, fmt.Errorf("encoding destination config: %w", err)
+	}
+	return encoded, nil
+}
+
+var objectNameRegexp = regexp.MustCompile(objectNamePattern)
+
+// fromAPIDestinationConfig decodes destinationConfig for a destination-specific
+// API type into the spec's destination_config. It refuses anything the spec
+// could not reproduce: a missing or null payload, a field the destination's
+// schema does not allow, a missing or out-of-range value.
+func fromAPIDestinationConfig(apiType string, raw json.RawMessage) (*DestinationConfigSpec, error) {
+	if len(raw) == 0 {
+		return nil, errors.New("destinationConfig is missing")
+	}
+
+	switch apiType {
+	case CustomerIOAudienceAPIType:
+		var payload struct {
+			AudienceID *int `json:"audienceId"`
+		}
+		if err := decodeStrict(raw, &payload); err != nil {
+			return nil, fmt.Errorf("decoding destinationConfig: %w", err)
+		}
+		if payload.AudienceID == nil || *payload.AudienceID < 1 {
+			return nil, errors.New("destinationConfig.audienceId must be a positive integer")
+		}
+		return &DestinationConfigSpec{AudienceID: payload.AudienceID}, nil
+	case CustomerIOAPIType:
+		var payload struct {
+			Object *string `json:"object"`
+		}
+		if err := decodeStrict(raw, &payload); err != nil {
+			return nil, fmt.Errorf("decoding destinationConfig: %w", err)
+		}
+		if payload.Object == nil || !objectNameRegexp.MatchString(*payload.Object) {
+			return nil, errors.New("destinationConfig.object must be a nonempty name without leading or trailing whitespace")
+		}
+		return &DestinationConfigSpec{Object: payload.Object}, nil
+	}
+	return nil, fmt.Errorf("destination api type %q has no destination-specific flow", apiType)
+}
+
+func decodeStrict(raw json.RawMessage, target any) error {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(target)
+}
+
+// checkDestinationConfigFits refuses a create whose destinationConfig does not
+// suit the destination: missing or of the wrong shape on a destination-specific
+// flow, present on any other. It runs the same decode the read path does, so
+// the CLI cannot create a row it would then refuse to read back.
+func checkDestinationConfigFits(apiType string, raw json.RawMessage) error {
+	if UsesDestinationSpecificFlow(apiType) {
+		if _, err := fromAPIDestinationConfig(apiType, raw); err != nil {
+			return fmt.Errorf("destination api type %q runs a destination-specific flow: destination_config: %w", apiType, err)
+		}
+		return nil
+	}
+	if hasDestinationConfig(raw) {
+		return fmt.Errorf("destination_config is not allowed: destination api type %q has no destination-specific flow", apiType)
+	}
+	return nil
 }
 
 // hasDestinationConfig reports whether a response carries integration-owned
@@ -383,22 +536,54 @@ func fromAPIEvent(event *retlClient.Event) *EventSpec {
 	}
 }
 
-// toAPISyncSettings renders the complete settings object the API stores. A nil
-// spec is the fully defaulted object — normalizeConfig collapses exactly that
-// to nil — so an update that has to state the settings explicitly can pass nil
-// to reset them.
-func toAPISyncSettings(settings *SyncSettingsSpec) *retlClient.SyncSettings {
+// toAPISyncSettings renders the sections the spec names. The backend merges an
+// update section by section against what it stores, so a section left out keeps
+// its stored value; that is what makes an omitted section unmanaged. Inside a
+// named section every field is spelled out with its default.
+func toAPISyncSettings(settings, previous *SyncSettingsSpec) *retlClient.SyncSettings {
+	if settings == nil {
+		return nil
+	}
 	filled := syncSettingsWithDefaults(settings)
-	return &retlClient.SyncSettings{
-		SyncLogsConfig: &retlClient.SyncLogsConfig{
+	converted := &retlClient.SyncSettings{}
+	if settings.SyncLogs != nil {
+		converted.SyncLogsConfig = &retlClient.SyncLogsConfig{
 			Enabled:            filled.SyncLogs.Enabled,
 			LogRetentionInDays: filled.SyncLogs.RetentionDays,
 			SnapshotsToRetain:  filled.SyncLogs.SnapshotsToRetain,
-		},
-		FailedKeysConfig: &retlClient.FailedKeysConfig{
-			EnableFailedKeysRetry: filled.FailedKeys.Retry,
-		},
+		}
 	}
+	if settings.FailedKeys != nil {
+		converted.FailedKeysConfig = &retlClient.FailedKeysConfig{
+			EnableFailedKeysRetry: filled.FailedKeys.Retry,
+		}
+	}
+	if settings.ErrorDetails != nil {
+		converted.ErrorDetailsConfig = &retlClient.ErrorDetailsConfig{
+			Enabled:         filled.ErrorDetails.Enabled,
+			RetentionInDays: filled.ErrorDetails.RetentionDays,
+		}
+	}
+
+	// A default membership history is left out unless the stored one is not
+	// default: the backend fills a missing field with that default on create,
+	// and a backend released before this field existed rejects the key, which
+	// would break every other connection. An update keeps stored values for
+	// fields it omits, so resetting a non-default one has to be sent.
+	if settings.MembershipHistory != nil {
+		membership := filled.MembershipHistory
+		if !isDefaultMembership(membership) || !isDefaultMembership(syncSettingsWithDefaults(previous).MembershipHistory) {
+			converted.MembershipHistoryConfig = &retlClient.MembershipHistoryConfig{
+				Enabled:         membership.Enabled,
+				RetentionInDays: membership.RetentionDays,
+			}
+		}
+	}
+	return converted
+}
+
+func isDefaultMembership(membership *MembershipHistorySpec) bool {
+	return *membership.Enabled == defaultMembershipHistoryEnabled && membership.RetentionDays == nil
 }
 
 func fromAPISyncSettings(settings *retlClient.SyncSettings) *SyncSettingsSpec {
@@ -416,6 +601,18 @@ func fromAPISyncSettings(settings *retlClient.SyncSettings) *SyncSettingsSpec {
 	}
 	if failed := settings.FailedKeysConfig; failed != nil {
 		converted.FailedKeys = &FailedKeysSpec{Retry: failed.EnableFailedKeysRetry}
+	}
+	if details := settings.ErrorDetailsConfig; details != nil {
+		converted.ErrorDetails = &ErrorDetailsSpec{
+			Enabled:       details.Enabled,
+			RetentionDays: details.RetentionInDays,
+		}
+	}
+	if membership := settings.MembershipHistoryConfig; membership != nil {
+		converted.MembershipHistory = &MembershipHistorySpec{
+			Enabled:       membership.Enabled,
+			RetentionDays: membership.RetentionInDays,
+		}
 	}
 	return converted
 }

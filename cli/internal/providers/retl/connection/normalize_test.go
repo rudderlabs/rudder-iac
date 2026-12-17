@@ -1,10 +1,13 @@
 package connection
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	retlClient "github.com/rudderlabs/rudder-iac/api/client/retl"
 )
 
 // jsonMapperConfig is the smallest config the JSON mapper flow accepts; tests
@@ -46,8 +49,10 @@ func objectMappingConfig() ConfigSpec {
 // changes one setting: the rest are filled in with their defaults.
 func completeSettings(enabled bool, retention, snapshots int, retry bool) *SyncSettingsSpec {
 	return &SyncSettingsSpec{
-		SyncLogs:   &SyncLogsSpec{Enabled: ptr(enabled), RetentionDays: ptr(retention), SnapshotsToRetain: ptr(snapshots)},
-		FailedKeys: &FailedKeysSpec{Retry: ptr(retry)},
+		SyncLogs:          &SyncLogsSpec{Enabled: ptr(enabled), RetentionDays: ptr(retention), SnapshotsToRetain: ptr(snapshots)},
+		FailedKeys:        &FailedKeysSpec{Retry: ptr(retry)},
+		ErrorDetails:      &ErrorDetailsSpec{Enabled: ptr(false), RetentionDays: ptr(30)},
+		MembershipHistory: &MembershipHistorySpec{Enabled: ptr(false)},
 	}
 }
 
@@ -65,7 +70,7 @@ func TestCanonicalConfig(t *testing.T) {
 	partialSettings.SyncSettings = &SyncSettingsSpec{SyncLogs: &SyncLogsSpec{RetentionDays: ptr(90)}}
 
 	filledSettings := jsonMapperConfig()
-	filledSettings.SyncSettings = completeSettings(true, 90, 5, true)
+	filledSettings.SyncSettings = &SyncSettingsSpec{SyncLogs: &SyncLogsSpec{Enabled: ptr(true), RetentionDays: ptr(90), SnapshotsToRetain: ptr(5)}}
 
 	explicitZeroes := jsonMapperConfig()
 	explicitZeroes.SyncSettings = &SyncSettingsSpec{
@@ -74,13 +79,19 @@ func TestCanonicalConfig(t *testing.T) {
 	}
 
 	filledZeroes := jsonMapperConfig()
-	filledZeroes.SyncSettings = completeSettings(false, 30, 0, false)
+	filledZeroes.SyncSettings = &SyncSettingsSpec{
+		SyncLogs:   &SyncLogsSpec{Enabled: ptr(false), RetentionDays: ptr(30), SnapshotsToRetain: ptr(0)},
+		FailedKeys: &FailedKeysSpec{Retry: ptr(false)},
+	}
 
 	defaultSettings := jsonMapperConfig()
 	defaultSettings.SyncSettings = completeSettings(true, 30, 5, true)
 
 	restatedDefault := jsonMapperConfig()
 	restatedDefault.SyncSettings = &SyncSettingsSpec{SyncLogs: &SyncLogsSpec{Enabled: ptr(true)}}
+
+	restatedDefaultFilled := jsonMapperConfig()
+	restatedDefaultFilled.SyncSettings = &SyncSettingsSpec{SyncLogs: &SyncLogsSpec{Enabled: ptr(true), RetentionDays: ptr(30), SnapshotsToRetain: ptr(5)}}
 
 	emptySettings := jsonMapperConfig()
 	emptySettings.SyncSettings = &SyncSettingsSpec{}
@@ -97,11 +108,11 @@ func TestCanonicalConfig(t *testing.T) {
 		want   ConfigSpec
 	}{
 		{name: "empty mappings and constants collapse to omission", config: emptyLists, want: omittedLists},
-		{name: "a partial settings block is filled out field by field", config: partialSettings, want: filledSettings},
+		{name: "a partial section is filled out field by field, and a section the spec omits stays unmanaged", config: partialSettings, want: filledSettings},
 		{name: "an explicit false or zero is a setting, not an omission", config: explicitZeroes, want: filledZeroes},
-		{name: "the complete default object collapses to omission", config: defaultSettings, want: jsonMapperConfig()},
-		{name: "a partial block that only restates defaults collapses too", config: restatedDefault, want: jsonMapperConfig()},
-		{name: "an empty settings block is the defaults, so it collapses", config: emptySettings, want: jsonMapperConfig()},
+		{name: "explicit defaults stay a managed value, not an omission", config: defaultSettings, want: defaultSettings},
+		{name: "a section that only restates defaults stays managed", config: restatedDefault, want: restatedDefaultFilled},
+		{name: "an empty settings block manages nothing", config: emptySettings, want: emptySettings},
 		{name: "an explicitly empty object is left for validation to reject", config: emptyObject, want: emptyObject},
 		{name: "an omitted event stays omitted", config: jsonMapperConfig(), want: jsonMapperConfig()},
 		{name: "a supplied event is preserved as written", config: withEvent, want: withEvent},
@@ -157,8 +168,7 @@ func TestConfigToData(t *testing.T) {
 		"event":          map[string]any{"type": "track", "name": "signup"},
 		"cursor_column":  "updated_at",
 		"sync_settings": map[string]any{
-			"sync_logs":   map[string]any{"enabled": false, "retention_days": float64(30), "snapshots_to_retain": float64(0)},
-			"failed_keys": map[string]any{"retry": true},
+			"sync_logs": map[string]any{"enabled": false, "retention_days": float64(30), "snapshots_to_retain": float64(0)},
 		},
 	}, data)
 }
@@ -228,4 +238,85 @@ func TestConfigFromDataErrors(t *testing.T) {
 		_, err := configFromMap(map[string]any{"cursor_column": make(chan int)})
 		assert.ErrorContains(t, err, "encoding connection config data")
 	})
+}
+
+// The backend fills errorDetailsConfig and membershipHistoryConfig into every
+// stored settings object, and stamps server-managed fields on the latter. A
+// spec that omits them has to read the same as that response, or every apply
+// would plan an update.
+func TestServerDefaultedSyncSettingsCollapse(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		response string
+	}{
+		{
+			name: "current backend, every section defaulted",
+			response: `{
+				"syncLogsConfig": {"enabled": true, "logRetentionInDays": 30, "snapshotsToRetain": 5},
+				"failedKeysConfig": {"enableFailedKeysRetry": true},
+				"errorDetailsConfig": {"enabled": false, "retentionInDays": 30},
+				"membershipHistoryConfig": {"enabled": false, "retentionInDays": null, "enabledAt": "2026-01-01T00:00:00Z"}
+			}`,
+		},
+		{
+			name: "connection stored before the two sections existed",
+			response: `{
+				"syncLogsConfig": {"enabled": true, "logRetentionInDays": 30, "snapshotsToRetain": 5},
+				"failedKeysConfig": {"enableFailedKeysRetry": true}
+			}`,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var settings retlClient.SyncSettings
+			require.NoError(t, json.Unmarshal([]byte(tc.response), &settings))
+			assert.Nil(t, collapseDefaultSyncSettings(fromAPISyncSettings(&settings)))
+		})
+	}
+}
+
+// What the spec sets for the two sections survives the trip to the API and
+// back unchanged, so a non-default setting does not re-diff either.
+func TestErrorDetailsAndMembershipHistoryRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	spec := &SyncSettingsSpec{
+		ErrorDetails:      &ErrorDetailsSpec{Enabled: ptr(true), RetentionDays: ptr(7)},
+		MembershipHistory: &MembershipHistorySpec{RetentionDays: ptr(90)},
+	}
+
+	wire := toAPISyncSettings(spec, nil)
+	assert.Equal(t, &retlClient.ErrorDetailsConfig{Enabled: ptr(true), RetentionInDays: ptr(7)}, wire.ErrorDetailsConfig)
+	assert.Equal(t, &retlClient.MembershipHistoryConfig{Enabled: ptr(false), RetentionInDays: ptr(90)}, wire.MembershipHistoryConfig)
+
+	encoded, err := json.Marshal(wire)
+	require.NoError(t, err)
+	var echoed retlClient.SyncSettings
+	require.NoError(t, json.Unmarshal(encoded, &echoed))
+	assert.Equal(t, normalizeSyncSettings(spec), normalizeSyncSettings(fromAPISyncSettings(&echoed)))
+}
+
+// An update that leaves membershipHistoryConfig.retentionInDays out keeps the
+// stored value, so dropping retention_days from a membership_history section
+// the spec still names has to send an explicit null to get "forever" back.
+func TestMembershipHistoryForeverIsAnExplicitNull(t *testing.T) {
+	t.Parallel()
+
+	encoded, err := json.Marshal(toAPISyncSettings(&SyncSettingsSpec{
+		MembershipHistory: &MembershipHistorySpec{},
+	}, &SyncSettingsSpec{MembershipHistory: &MembershipHistorySpec{RetentionDays: ptr(90)}}).MembershipHistoryConfig)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"enabled": false, "retentionInDays": null}`, string(encoded))
+}
+
+// readBack is what configFromRemote makes of a connection that stores the
+// config as written: normalized, with settings nobody changed read as omitted.
+func readBack(config ConfigSpec) ConfigSpec {
+	normalized := normalizeConfig(config)
+	normalized.SyncSettings = collapseDefaultSyncSettings(normalized.SyncSettings)
+	return normalized
 }

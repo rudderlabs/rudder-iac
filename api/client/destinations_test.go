@@ -79,12 +79,14 @@ func TestClientDestinationsList(t *testing.T) {
 		Config:         []byte(`{"key":"val-1"}`),
 		Transformation: &client.DestinationTransformationLink{ID: "trans-1"},
 		ExternalID:     "external-1",
+		Version:        1,
 	}, page.Destinations[0])
 	assert.Equal(t, client.Destination{
-		ID:     "id-2",
-		Type:   "type-2",
-		Name:   "name-2",
-		Config: []byte(`{"key":"val-2"}`),
+		ID:      "id-2",
+		Type:    "type-2",
+		Name:    "name-2",
+		Config:  []byte(`{"key":"val-2"}`),
+		Version: 1,
 	}, page.Destinations[1])
 	assert.Nil(t, page.Destinations[1].Transformation)
 	assert.Equal(t, 3, page.Paging.Total)
@@ -94,7 +96,7 @@ func TestClientDestinationsList(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, page)
 	assert.Len(t, page.Destinations, 1)
-	assert.Equal(t, client.Destination{ID: "id-3", Type: "type-3", Name: "name-3", Config: []byte(`{"key":"val-3"}`)}, page.Destinations[0])
+	assert.Equal(t, client.Destination{ID: "id-3", Type: "type-3", Name: "name-3", Config: []byte(`{"key":"val-3"}`), Version: 1}, page.Destinations[0])
 	assert.Equal(t, 3, page.Paging.Total)
 	assert.Equal(t, "", page.Paging.Next)
 
@@ -224,10 +226,11 @@ func TestClientDestinationsGetWithoutVersionInfo(t *testing.T) {
 	destination, err := c.Destinations.Get(ctx, "some-id")
 	require.NoError(t, err)
 	assert.Equal(t, &client.Destination{
-		ID:     "some-id",
-		Name:   "some-name",
-		Type:   "some-type",
-		Config: []byte(`{"key1": "val1"}`),
+		ID:      "some-id",
+		Name:    "some-name",
+		Type:    "some-type",
+		Config:  []byte(`{"key1": "val1"}`),
+		Version: 1,
 	}, destination)
 
 	httpClient.AssertNumberOfCalls()
@@ -341,6 +344,7 @@ func TestClientDestinationsCreate(t *testing.T) {
 		Name:       "some-name",
 		Type:       "some-type",
 		ExternalID: "some-external-id",
+		Version:    1,
 		Config: []byte(`{
 						"key1": "val1"
 					}`),
@@ -749,9 +753,9 @@ func TestClientDestinations_GetAll(t *testing.T) {
 				},
 			},
 			want: []client.Destination{
-				{ID: "id-1", Type: "type-1", Name: "name-1", Config: []byte(`{"key":"val-1"}`)},
-				{ID: "id-2", Type: "type-2", Name: "name-2", Config: []byte(`{"key":"val-2"}`)},
-				{ID: "id-3", Type: "type-3", Name: "name-3", Config: []byte(`{"key":"val-3"}`)},
+				{ID: "id-1", Type: "type-1", Name: "name-1", Config: []byte(`{"key":"val-1"}`), Version: 1},
+				{ID: "id-2", Type: "type-2", Name: "name-2", Config: []byte(`{"key":"val-2"}`), Version: 1},
+				{ID: "id-3", Type: "type-3", Name: "name-3", Config: []byte(`{"key":"val-3"}`), Version: 1},
 			},
 		},
 		{
@@ -776,7 +780,7 @@ func TestClientDestinations_GetAll(t *testing.T) {
 				},
 			},
 			want: []client.Destination{
-				{ID: "id-1", Type: "type-1", Name: "name-1", Config: []byte(`{"key":"val-1"}`)},
+				{ID: "id-1", Type: "type-1", Name: "name-1", Config: []byte(`{"key":"val-1"}`), Version: 1},
 			},
 		},
 		{
@@ -883,6 +887,7 @@ func TestClientDestinationsGetExternalID(t *testing.T) {
 		ExternalID: "ga4-production",
 		Name:       "Production GA4",
 		Type:       "GA4",
+		Version:    1,
 		IsEnabled:  true,
 		Config:     []byte(`{"apiSecret":"secret-value"}`),
 	}, destination)
@@ -953,4 +958,29 @@ func TestClientDestinationsSetExternalID(t *testing.T) {
 
 		httpClient.AssertNumberOfCalls()
 	})
+}
+
+// A destination created before definitions were versioned stores no version;
+// the control plane runs it on major 1, so the client reads it that way.
+func TestDestinationVersionDefaultsToOne(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		body string
+		want int64
+	}{
+		{name: "null", body: `{"id":"d","type":"CUSTOMERIO","version":null}`, want: 1},
+		{name: "absent", body: `{"id":"d","type":"CUSTOMERIO"}`, want: 1},
+		{name: "stored major", body: `{"id":"d","type":"CUSTOMERIO","version":2}`, want: 2},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var got client.Destination
+			require.NoError(t, json.Unmarshal([]byte(tc.body), &got))
+			assert.Equal(t, client.Destination{ID: "d", Type: "CUSTOMERIO", Version: tc.want}, got)
+		})
+	}
 }

@@ -142,6 +142,32 @@ func TestConnectionSpecSyntaxValid(t *testing.T) {
 			expected: []rules.ValidationResult{},
 		},
 		{
+			name: "a destination_config",
+			mutate: func(c *retlConnection.ConnectionSpec) {
+				c.Config.SyncBehaviour = "mirror"
+				c.Config.DestinationConfig = &retlConnection.DestinationConfigSpec{AudienceID: lo.ToPtr(12345)}
+			},
+			expected: []rules.ValidationResult{},
+		},
+		{
+			name: "a non-positive audience_id",
+			mutate: func(c *retlConnection.ConnectionSpec) {
+				c.Config.DestinationConfig = &retlConnection.DestinationConfigSpec{AudienceID: lo.ToPtr(0)}
+			},
+			expected: []rules.ValidationResult{
+				{Reference: "/connections/0/config/destination_config/audience_id", Message: "'audience_id' must be greater than or equal to 1"},
+			},
+		},
+		{
+			name: "a whitespace-padded destination_config object",
+			mutate: func(c *retlConnection.ConnectionSpec) {
+				c.Config.DestinationConfig = &retlConnection.DestinationConfigSpec{Object: lo.ToPtr(" person")}
+			},
+			expected: []rules.ValidationResult{
+				{Reference: "/connections/0/config/destination_config/object", Message: "'object' is not valid: must not be empty or have leading or trailing whitespace"},
+			},
+		},
+		{
 			name:   "no identifiers",
 			mutate: func(c *retlConnection.ConnectionSpec) { c.Config.Identifiers = nil },
 			expected: []rules.ValidationResult{
@@ -202,6 +228,49 @@ func TestConnectionSpecSyntaxValid(t *testing.T) {
 			},
 			expected: []rules.ValidationResult{
 				{Reference: "/connections/0/config/schedule/every_minutes", Message: "'every_minutes' is required when 'type' is basic"},
+			},
+		},
+		{
+			name: "valid error details and membership history settings",
+			mutate: func(c *retlConnection.ConnectionSpec) {
+				c.Config.SyncSettings = &retlConnection.SyncSettingsSpec{
+					ErrorDetails:      &retlConnection.ErrorDetailsSpec{Enabled: lo.ToPtr(true), RetentionDays: lo.ToPtr(7)},
+					MembershipHistory: &retlConnection.MembershipHistorySpec{Enabled: lo.ToPtr(false), RetentionDays: lo.ToPtr(30)},
+				}
+			},
+			expected: []rules.ValidationResult{},
+		},
+		{
+			name: "error details retention below one day",
+			mutate: func(c *retlConnection.ConnectionSpec) {
+				c.Config.SyncSettings = &retlConnection.SyncSettingsSpec{
+					ErrorDetails: &retlConnection.ErrorDetailsSpec{RetentionDays: lo.ToPtr(0)},
+				}
+			},
+			expected: []rules.ValidationResult{
+				{Reference: "/connections/0/config/sync_settings/error_details/retention_days", Message: "'retention_days' must be greater than or equal to 1"},
+			},
+		},
+		{
+			name: "membership history retention outside the backend bounds",
+			mutate: func(c *retlConnection.ConnectionSpec) {
+				c.Config.SyncSettings = &retlConnection.SyncSettingsSpec{
+					MembershipHistory: &retlConnection.MembershipHistorySpec{RetentionDays: lo.ToPtr(29)},
+				}
+			},
+			expected: []rules.ValidationResult{
+				{Reference: "/connections/0/config/sync_settings/membership_history/retention_days", Message: "'retention_days' must be greater than or equal to 30"},
+			},
+		},
+		{
+			name: "membership history retention above the backend ceiling",
+			mutate: func(c *retlConnection.ConnectionSpec) {
+				c.Config.SyncSettings = &retlConnection.SyncSettingsSpec{
+					MembershipHistory: &retlConnection.MembershipHistorySpec{RetentionDays: lo.ToPtr(36501)},
+				}
+			},
+			expected: []rules.ValidationResult{
+				{Reference: "/connections/0/config/sync_settings/membership_history/retention_days", Message: "'retention_days' must be less than or equal to 36500"},
 			},
 		},
 		{
@@ -474,6 +543,25 @@ func TestConnectionSpecSyntaxValid_StrictShape(t *testing.T) {
 				{Reference: "/connections/0/config/sync_behaivour", Message: `unknown field "sync_behaivour"`},
 				{Reference: "/connections/0/config/sync_behaviour", Message: "'sync_behaviour' is required"},
 			},
+		},
+		{
+			name: "an unknown field under destination_config",
+			mutate: func(raw map[string]any) {
+				rawConfig(raw)["destination_config"] = map[string]any{"audience_id": 12, "list_id": "42"}
+			},
+			expected: []rules.ValidationResult{
+				{Reference: "/connections/0/config/destination_config/list_id", Message: `unknown field "list_id"`},
+			},
+		},
+		{
+			name: "a fractional audience_id",
+			mutate: func(raw map[string]any) {
+				rawConfig(raw)["destination_config"] = map[string]any{"audience_id": 1.5}
+			},
+			expected: []rules.ValidationResult{{
+				Reference: "/connections/0/config/destination_config/audience_id",
+				Message:   "'audience_id' is not valid: expected an integer, got 1.5",
+			}},
 		},
 		{
 			name: "a nested field of the wrong type",

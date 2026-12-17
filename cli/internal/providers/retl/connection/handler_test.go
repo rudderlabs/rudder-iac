@@ -118,8 +118,8 @@ func TestLoadSpec(t *testing.T) {
 	assert.Equal(t, "id", destinationRef.Property)
 }
 
-// TestLoadSpecStrictDecoding pins that an unknown key is refused at any depth:
-// destination_config in particular is a real API field the spec cannot express.
+// TestLoadSpecStrictDecoding pins that an unknown key is refused at any depth,
+// down to inside destination_config, whose keys are per destination.
 func TestLoadSpecStrictDecoding(t *testing.T) {
 	t.Parallel()
 
@@ -133,7 +133,7 @@ func TestLoadSpecStrictDecoding(t *testing.T) {
 	}{
 		{"unknown top level key", map[string]any{ConnectionsKey: []any{}, "links": []any{}}, "invalid keys: links"},
 		{"unknown entry key", specBody(specEntry(map[string]any{"enbaled": true})), "invalid keys: enbaled"},
-		{"unknown nested config key", specBody(withDestinationConfig), "invalid keys: destination_config"},
+		{"unknown destination config key", specBody(withDestinationConfig), "'connections[0].config.destination_config' has invalid keys: listId"},
 	}
 
 	for _, test := range tests {

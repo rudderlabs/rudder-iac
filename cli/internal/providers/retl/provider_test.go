@@ -848,14 +848,13 @@ func TestProviderLoadImportable(t *testing.T) {
 
 		// Mock list to return sources that do NOT have ExternalID yet
 		mockClient.listRetlSourcesFunc = func(ctx context.Context, opts ...retlClient.ListRetlSourcesOption) (*retlClient.RETLSources, error) {
-			// Expect false for hasExternalID
+			// Unfiltered: hasExternalId=false matches NULL only, and a source
+			// stored with externalId "" is just as importable.
 			resolved := retlClient.ListRetlSourcesOptions{}
 			for _, opt := range opts {
 				opt(&resolved)
 			}
-			hasExternalID := resolved.HasExternalId
-			require.NotNil(t, hasExternalID)
-			require.False(t, *hasExternalID)
+			require.Nil(t, resolved.HasExternalId)
 			return &retlClient.RETLSources{
 				Data: []retlClient.RETLSource{
 					{

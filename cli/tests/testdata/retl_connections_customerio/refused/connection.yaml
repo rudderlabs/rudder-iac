@@ -1,0 +1,25 @@
+version: rudder/v1
+kind: retl-connections
+metadata:
+  name: customers-to-customerio-audience
+spec:
+  connections:
+    - id: customers-to-customerio-audience
+      source: "#retl-source-table:customers-table"
+      destination: "#destination:e2e-retl-customerio-audience"
+      enabled: false
+      config:
+        sync_behaviour: mirror
+        schedule:
+          type: basic
+          every_minutes: 60
+        identifiers:
+          - from: id
+            to: id
+        mappings:
+          - from: email
+            to: email
+          - from: first_name
+            to: first_name
+        destination_config:
+          audience_id: 54321

@@ -319,8 +319,10 @@ func (h *HandlerImpl) LoadRemoteResources(ctx context.Context) ([]*RemoteDestina
 	result := make([]*RemoteDestination, 0, len(all))
 	for i := range all {
 		d := &all[i]
-		// Server-side hasExternalId is authoritative; this only stops an older
-		// control plane that ignores the param from failing every apply below.
+		// The server's hasExternalId filter is "not NULL", so a destination
+		// stored with externalId "" lists here, and an older control plane may
+		// ignore the param altogether. No spec can own an empty id, so either
+		// is unmanaged: LoadImportableResources offers it for import.
 		if d.ExternalID == "" {
 			continue
 		}
@@ -332,11 +334,13 @@ func (h *HandlerImpl) LoadRemoteResources(ctx context.Context) ([]*RemoteDestina
 	return result, nil
 }
 
-// LoadImportableResources returns unmanaged destinations (no ExternalID) and
+// LoadImportableResources returns unmanaged destinations (empty ExternalID) and
 // silently skips destinations whose (Type, Version) pair isn't registered —
-// import can only target definitions the CLI knows how to convert.
+// import can only target definitions the CLI knows how to convert. The list is
+// unfiltered because hasExternalId=false matches NULL only, and a destination
+// stored with externalId "" is just as unmanaged.
 func (h *HandlerImpl) LoadImportableResources(ctx context.Context) ([]*RemoteDestination, error) {
-	all, err := h.client.Destinations.GetAll(ctx, client.WithDestinationsHasExternalID(false))
+	all, err := h.client.Destinations.GetAll(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("listing destinations: %w", err)
 	}
@@ -344,6 +348,9 @@ func (h *HandlerImpl) LoadImportableResources(ctx context.Context) ([]*RemoteDes
 	result := make([]*RemoteDestination, 0, len(all))
 	for i := range all {
 		d := &all[i]
+		if d.ExternalID != "" {
+			continue
+		}
 		if _, err := h.registry.GetByAPIType(d.Type, d.Version); err != nil {
 			// Only destinations whose exact (apiType, version) is registered
 			// in the CLI are considered importable.
