@@ -329,7 +329,7 @@ func TestObjectMappingRejectsJSONMapperFields(t *testing.T) {
 			_, err := toCreateRequest(data)
 			assert.ErrorContains(t, err, tc.wantErr)
 
-			_, err = toUpdateRequest(data, graphData(t, objectMappingConfig()), true)
+			_, err = toUpdateRequest(data, graphData(t, objectMappingConfig()))
 			assert.ErrorContains(t, err, tc.wantErr)
 		})
 	}
@@ -342,7 +342,7 @@ func TestToUpdateRequest(t *testing.T) {
 	config.Constants = []ConstantSpec{{Key: "source", Value: "warehouse"}}
 	config.SyncSettings = &SyncSettingsSpec{SyncLogs: &SyncLogsSpec{RetentionDays: ptr(90)}}
 
-	request, err := toUpdateRequest(graphData(t, config), graphData(t, jsonMapperConfig()), true)
+	request, err := toUpdateRequest(graphData(t, config), graphData(t, jsonMapperConfig()))
 	require.NoError(t, err)
 
 	assert.Equal(t, &retlClient.UpdateRETLConnectionRequest{
@@ -387,7 +387,7 @@ func TestToUpdateRequestClearsListsExplicitly(t *testing.T) {
 	config := jsonMapperConfig()
 	config.Constants = nil
 
-	request, err := toUpdateRequest(graphData(t, config), graphData(t, stored), true)
+	request, err := toUpdateRequest(graphData(t, config), graphData(t, stored))
 	require.NoError(t, err)
 
 	body, err := json.Marshal(request)
@@ -409,7 +409,7 @@ func TestToUpdateRequestObjectMapping(t *testing.T) {
 	stored := objectMappingConfig()
 	stored.Mappings = []MappingSpec{{From: "email", To: "Email"}}
 
-	request, err := toUpdateRequest(graphData(t, objectMappingConfig()), graphData(t, stored), true)
+	request, err := toUpdateRequest(graphData(t, objectMappingConfig()), graphData(t, stored))
 	require.NoError(t, err)
 
 	body, err := json.Marshal(request)
@@ -436,7 +436,7 @@ func TestToUpdateRequestVisualMapperV2OmitsConstants(t *testing.T) {
 	config := visualMapperV2Config()
 	config.Schedule = ScheduleSpec{Type: "basic", EveryMinutes: ptr(720)}
 
-	request, err := toUpdateRequest(graphData(t, config), graphData(t, visualMapperV2Config()), true)
+	request, err := toUpdateRequest(graphData(t, config), graphData(t, visualMapperV2Config()))
 	require.NoError(t, err)
 	assert.Nil(t, request.Constants, "a v2 PUT must not name constants at all")
 
@@ -459,7 +459,7 @@ func TestToUpdateRequestJSONMapperStillClearsConstants(t *testing.T) {
 	stored := jsonMapperConfig()
 	stored.Constants = []ConstantSpec{{Key: "source", Value: "warehouse"}}
 
-	request, err := toUpdateRequest(graphData(t, jsonMapperConfig()), graphData(t, stored), true)
+	request, err := toUpdateRequest(graphData(t, jsonMapperConfig()), graphData(t, stored))
 	require.NoError(t, err)
 	require.NotNil(t, request.Constants)
 	assert.Empty(t, *request.Constants)
@@ -471,7 +471,7 @@ func TestToUpdateRequestJSONMapperStillClearsConstants(t *testing.T) {
 func TestToUpdateRequestJSONMapperWithoutConstantsOmitsThem(t *testing.T) {
 	t.Parallel()
 
-	request, err := toUpdateRequest(graphData(t, jsonMapperConfig()), graphData(t, jsonMapperConfig()), true)
+	request, err := toUpdateRequest(graphData(t, jsonMapperConfig()), graphData(t, jsonMapperConfig()))
 	require.NoError(t, err)
 	assert.Nil(t, request.Constants)
 }
@@ -533,7 +533,7 @@ func TestToUpdateRequestSyncSettings(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			request, err := toUpdateRequest(graphData(t, tc.config), graphData(t, tc.stored), true)
+			request, err := toUpdateRequest(graphData(t, tc.config), graphData(t, tc.stored))
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, request)
 		})
@@ -545,11 +545,11 @@ func TestToUpdateRequestErrors(t *testing.T) {
 
 	data := graphData(t, jsonMapperConfig())
 
-	_, err := toUpdateRequest(data, resources.ResourceData{}, true)
+	_, err := toUpdateRequest(data, resources.ResourceData{})
 	assert.ErrorContains(t, err, "reading stored connection config")
 
 	delete(data, EnabledKey)
-	_, err = toUpdateRequest(data, graphData(t, jsonMapperConfig()), true)
+	_, err = toUpdateRequest(data, graphData(t, jsonMapperConfig()))
 	assert.ErrorContains(t, err, `"enabled" is not a bool`)
 }
 
@@ -817,7 +817,7 @@ func TestToUpdateRequestRejectsImmutableChanges(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := toUpdateRequest(graphData(t, tc.config), graphData(t, jsonMapperConfig()), true)
+			_, err := toUpdateRequest(graphData(t, tc.config), graphData(t, jsonMapperConfig()))
 			assert.ErrorContains(t, err, tc.wantErr)
 		})
 	}
@@ -905,7 +905,7 @@ func TestUpdateRoundTrip(t *testing.T) {
 			require.NoError(t, err)
 			stored := backendResponse(created)
 
-			request, err := toUpdateRequest(graphData(t, tc.want), graphData(t, tc.stored), true)
+			request, err := toUpdateRequest(graphData(t, tc.want), graphData(t, tc.stored))
 			require.NoError(t, err)
 
 			remote, err := configFromRemote(backendUpdate(stored, request), "WEBHOOK")

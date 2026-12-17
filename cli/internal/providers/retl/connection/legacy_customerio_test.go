@@ -131,7 +131,7 @@ func TestLegacyCustomerIORoundTrip(t *testing.T) {
 		c.Mappings = append(c.Mappings, MappingSpec{From: "plan", To: "traits.plan"})
 		c.SyncSettings = &SyncSettingsSpec{SyncLogs: &SyncLogsSpec{RetentionDays: ptr(7)}}
 	})
-	request, err := toUpdateRequest(graphData(t, updated), stateData(t, remote), false)
+	request, err := toUpdateRequest(graphData(t, updated), stateData(t, remote))
 	require.NoError(t, err)
 
 	reread, err := configFromRemote(backendUpdate(&row, request), CustomerIOAPIType)
@@ -247,7 +247,7 @@ func TestRemoteLegacyCustomerIO(t *testing.T) {
 		assert.Equal(t, &resources.ResourceData{IDKey: "conn-legacy", SourceIDKey: "src-1", DestinationIDKey: "dst-customerio"}, result)
 	})
 
-	t.Run("imports with a schedule change as one put without constants", func(t *testing.T) {
+	t.Run("imports with a schedule change as one put", func(t *testing.T) {
 		t.Parallel()
 
 		var sent *retlClient.UpdateRETLConnectionRequest
@@ -266,6 +266,7 @@ func TestRemoteLegacyCustomerIO(t *testing.T) {
 			Schedule:    retlClient.Schedule{Type: retlClient.ScheduleTypeManual},
 			Identifiers: []retlClient.Mapping{{From: "id", To: UserIDTarget}},
 			Mappings:    &[]retlClient.Mapping{{From: "email", To: "traits.email"}},
+			Constants:   lo.ToPtr(toAPIConstants(legacyCustomerIOConfig().Constants)),
 		}, sent)
 		assert.Equal(t, []retlClient.SetRETLConnectionExternalIDRequest{{ID: "conn-legacy", ExternalID: localID}}, mock.SetExternalIDCalls)
 	})
@@ -312,7 +313,7 @@ func TestCreateLegacyCustomerIO(t *testing.T) {
 func TestUpdateLegacyCustomerIO(t *testing.T) {
 	t.Parallel()
 
-	t.Run("sends the mutable fields and never constants", func(t *testing.T) {
+	t.Run("sends the mutable fields and the stored constants", func(t *testing.T) {
 		t.Parallel()
 
 		desired := withChange(legacyCustomerIOConfig(), func(c *ConfigSpec) {
@@ -339,6 +340,7 @@ func TestUpdateLegacyCustomerIO(t *testing.T) {
 			Schedule:     retlClient.Schedule{Type: retlClient.ScheduleTypeManual},
 			Identifiers:  []retlClient.Mapping{{From: "id", To: UserIDTarget}, {From: "anon", To: AnonymousIDTarget}},
 			Mappings:     &[]retlClient.Mapping{{From: "plan", To: "traits.plan"}},
+			Constants:    lo.ToPtr(toAPIConstants(desired.Constants)),
 			SyncSettings: toAPISyncSettings(&SyncSettingsSpec{FailedKeys: &FailedKeysSpec{Retry: ptr(false)}}, nil),
 		}, sent)
 	})
@@ -351,11 +353,6 @@ func TestUpdateLegacyCustomerIO(t *testing.T) {
 			change  func(*ConfigSpec)
 			wantErr string
 		}{
-			{
-				name:    "constants",
-				change:  func(c *ConfigSpec) { c.Constants = nil },
-				wantErr: `connection "users-to-webhook": connection update: constants are immutable on a JSON mapper connection to a Customer.io destination, and the backend creates no new connection of that kind; revert the change, or replace the connection with one that sets destination_config.object`,
-			},
 			{
 				name:    "event",
 				change:  func(c *ConfigSpec) { c.Event = &EventSpec{Type: "track", Name: "Signed Up"} },
@@ -387,16 +384,22 @@ func TestUpdateLegacyCustomerIO(t *testing.T) {
 		}
 	})
 
-	// Adding constants to a legacy connection that has none is a change too.
-	t.Run("refuses constants added to a connection without any", func(t *testing.T) {
+	// The backend picks the flow from the stored row, and a legacy row is a JSON mapper one, so
+	// constants are editable there.
+	t.Run("sends constants to a legacy connection", func(t *testing.T) {
 		t.Parallel()
 
-		stored := withChange(legacyCustomerIOConfig(), func(c *ConfigSpec) { c.Constants = nil })
+		var sent *retlClient.UpdateRETLConnectionRequest
 		mock := lifecycleClient()
+		mock.UpdateFunc = func(id string, req *retlClient.UpdateRETLConnectionRequest) (*retlClient.RETLConnection, error) {
+			sent = req
+			return &retlClient.RETLConnection{ID: id, SourceID: "src-1", DestinationID: "dst-1"}, nil
+		}
+		stored := withChange(legacyCustomerIOConfig(), func(c *ConfigSpec) { c.Constants = nil })
 		_, err := lifecycleHandler(t, mock).Update(t.Context(), localID, legacyData(t, legacyCustomerIOConfig()), legacyState(t, stored))
+		require.NoError(t, err)
 
-		assert.ErrorContains(t, err, "constants are immutable on a JSON mapper connection to a Customer.io destination")
-		assert.Empty(t, mock.UpdateCalls)
+		assert.Equal(t, toAPIConstants(legacyCustomerIOConfig().Constants), *sent.Constants)
 	})
 
 	// Constants stay mutable on the JSON mapper everywhere else (#1029).

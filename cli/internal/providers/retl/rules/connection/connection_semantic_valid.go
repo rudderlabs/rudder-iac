@@ -453,6 +453,12 @@ func validateDestinationSpecific(index int, apiType string, config retlConnectio
 			"'%s' is not allowed for destination api type %q, which takes '%s'", excluded, apiType, required,
 		)))
 	}
+	// The destination config lists mirror as a Customer.io behaviour, but the backend accepts only
+	// upsert for events, and a replacement deletes the old connection before the create is refused.
+	if apiType == retlConnection.CustomerIOAPIType && destinationConfig.Object != nil && *destinationConfig.Object == "event" && config.SyncBehaviour == string(retlClient.SyncBehaviourMirror) {
+		results = append(results, result(configRef(index)+"/sync_behaviour",
+			"'sync_behaviour' must be upsert when destination_config 'object' is event: Customer.io events cannot be mirrored"))
+	}
 	return results
 }
 

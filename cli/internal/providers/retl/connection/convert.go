@@ -185,12 +185,7 @@ func toCreateRequest(data resources.ResourceData) (*retlClient.CreateRETLConnect
 // Mappings and constants travel as pointers so that clearing them serializes
 // as an empty array instead of vanishing through omitempty, which the server
 // reads as "keep what is stored".
-//
-// constantsMutable is false for a legacy JSON mapper connection to a
-// Customer.io destination: the backend refuses constants in any update of a
-// connection to that destination, so they are never sent and a change to them
-// is refused here.
-func toUpdateRequest(data, state resources.ResourceData, constantsMutable bool) (*retlClient.UpdateRETLConnectionRequest, error) {
+func toUpdateRequest(data, state resources.ResourceData) (*retlClient.UpdateRETLConnectionRequest, error) {
 	enabled, err := enabledFromData(data)
 	if err != nil {
 		return nil, err
@@ -234,11 +229,8 @@ func toUpdateRequest(data, state resources.ResourceData, constantsMutable bool) 
 	// that have no business with it. `*[]Constant` is a pointer so that
 	// clearing serializes as `[]` rather than vanishing through omitempty, and
 	// omitempty does not drop a non-nil pointer to an empty slice.
-	switch {
-	case constantsMutable && (len(config.Constants) > 0 || len(stored.Constants) > 0):
+	if len(config.Constants) > 0 || len(stored.Constants) > 0 {
 		request.Constants = lo.ToPtr(toAPIConstants(config.Constants))
-	case !constantsMutable && !reflect.DeepEqual(config.Constants, stored.Constants):
-		return nil, errors.New("connection update: constants are immutable on a JSON mapper connection to a Customer.io destination, and the backend creates no new connection of that kind; revert the change, or replace the connection with one that sets destination_config.object")
 	}
 	// Omitting syncSettings keeps whatever the server stored, so dropping
 	// nondefault settings has to be spelled out as the defaults a fresh create

@@ -97,6 +97,18 @@ func TestConnectionSemanticValid_DestinationSpecific(t *testing.T) {
 			mutate:      then(customerIOEntry, func(c *retlConnection.ConnectionSpec) { c.Config.SyncBehaviour = "mirror" }),
 		},
 		{
+			name:        "a customer.io event on mirror",
+			destination: customerIODestination(),
+			mutate: then(customerIOEntry, func(c *retlConnection.ConnectionSpec) {
+				c.Config.DestinationConfig = &retlConnection.DestinationConfigSpec{Object: lo.ToPtr("event")}
+				c.Config.SyncBehaviour = "mirror"
+			}),
+			expected: []rules.ValidationResult{{
+				Reference: "/connections/0/config/sync_behaviour",
+				Message:   "'sync_behaviour' must be upsert when destination_config 'object' is event: Customer.io events cannot be mirrored",
+			}},
+		},
+		{
 			// The backend loads the objects from Customer.io, so no list is kept here.
 			name:        "a customer.io object this CLI has no list for",
 			destination: customerIODestination(),

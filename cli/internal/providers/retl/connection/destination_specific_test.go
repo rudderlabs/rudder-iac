@@ -171,7 +171,7 @@ func TestToUpdateRequestDestinationSpecific(t *testing.T) {
 			c.Identifiers = []MappingSpec{{From: "user_email", To: "email"}}
 		})
 
-		request, err := toUpdateRequest(graphData(t, desired), stateData(t, audienceConfig()), true)
+		request, err := toUpdateRequest(graphData(t, desired), stateData(t, audienceConfig()))
 		require.NoError(t, err)
 
 		assert.Equal(t, &retlClient.UpdateRETLConnectionRequest{
@@ -189,7 +189,7 @@ func TestToUpdateRequestDestinationSpecific(t *testing.T) {
 
 		desired := withChange(customerIOConfig(), func(c *ConfigSpec) { c.Mappings = nil })
 
-		request, err := toUpdateRequest(graphData(t, desired), stateData(t, customerIOConfig()), true)
+		request, err := toUpdateRequest(graphData(t, desired), stateData(t, customerIOConfig()))
 		require.NoError(t, err)
 
 		assert.Equal(t, &retlClient.UpdateRETLConnectionRequest{
@@ -229,7 +229,7 @@ func TestToUpdateRequestDestinationSpecific(t *testing.T) {
 		t.Run("refuses "+tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := toUpdateRequest(graphData(t, tc.desired), stateData(t, tc.stored), true)
+			_, err := toUpdateRequest(graphData(t, tc.desired), stateData(t, tc.stored))
 			assert.EqualError(t, err, tc.wantErr)
 		})
 	}
@@ -497,7 +497,7 @@ func TestDestinationSpecificRoundTrip(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, normalizeConfig(tc.config), remote)
 
-			update, err := toUpdateRequest(graphData(t, tc.updated), stateData(t, remote), true)
+			update, err := toUpdateRequest(graphData(t, tc.updated), stateData(t, remote))
 			require.NoError(t, err)
 			remote, err = configFromRemote(backendUpdate(created, update), tc.apiType)
 			require.NoError(t, err)

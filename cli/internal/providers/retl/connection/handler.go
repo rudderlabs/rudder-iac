@@ -341,11 +341,7 @@ func (h *Handler) Update(ctx context.Context, id string, data resources.Resource
 		}), nil
 	}
 
-	constantsMutable, err := h.constantsMutable(ctx, destinationID, desired, stored)
-	if err != nil {
-		return nil, fmt.Errorf("connection %q: %w", id, err)
-	}
-	request, err := toUpdateRequest(data, state, constantsMutable)
+	request, err := toUpdateRequest(data, state)
 	if err != nil {
 		return nil, fmt.Errorf("connection %q: %w", id, err)
 	}
@@ -354,22 +350,6 @@ func (h *Handler) Update(ctx context.Context, id string, data resources.Resource
 		return nil, fmt.Errorf("updating rETL connection %q: %w", id, err)
 	}
 	return toResourceData(updated), nil
-}
-
-// constantsMutable reports whether an update may send constants. The backend
-// refuses them on every update of a connection to a destination-specific
-// destination, a legacy JSON mapper one included, while the JSON mapper takes
-// them everywhere else. Only that destination type decides it, so the
-// destination is looked up only when there are constants to send or clear.
-func (h *Handler) constantsMutable(ctx context.Context, destinationID string, desired, stored ConfigSpec) (bool, error) {
-	if len(desired.Constants) == 0 && len(stored.Constants) == 0 {
-		return true, nil
-	}
-	dst, err := h.destination(ctx, destinationID)
-	if err != nil {
-		return false, err
-	}
-	return !UsesDestinationSpecificFlow(dst.Type), nil
 }
 
 // replacementNeeded reports whether the desired entry moves the connection to a
