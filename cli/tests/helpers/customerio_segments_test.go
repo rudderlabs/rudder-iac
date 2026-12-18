@@ -114,3 +114,12 @@ func TestCustomerioAppAPIBaseURL(t *testing.T) {
 	_, err = CustomerioAppAPIBaseURL("APAC")
 	assert.Error(t, err)
 }
+
+// A stalled Customer.io call must fail the suite instead of holding the e2e
+// lane until the go test timeout.
+func TestCustomerioDefaultClientTimesOut(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, customerioRequestTimeout, customerioDefaultClient.Timeout)
+	assert.Positive(t, customerioDefaultClient.Timeout)
+}

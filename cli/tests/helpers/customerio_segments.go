@@ -7,7 +7,15 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 )
+
+// customerioRequestTimeout bounds each Customer.io call when the caller sets
+// no client, so a stalled call fails the suite instead of holding the e2e lane
+// until the go test timeout.
+const customerioRequestTimeout = 30 * time.Second
+
+var customerioDefaultClient = &http.Client{Timeout: customerioRequestTimeout}
 
 // customerioAppAPIBaseURLs are the Customer.io App API roots per data center,
 // as rudder-integrations-info's CustomerIOSegment SDK uses them.
@@ -26,7 +34,8 @@ func CustomerioAppAPIBaseURL(region string) (string, error) {
 }
 
 // CustomerioSegments finds and creates manual segments through the
-// Customer.io App API.
+// Customer.io App API. Client is optional; without it each call times out
+// after customerioRequestTimeout.
 type CustomerioSegments struct {
 	BaseURL   string
 	AppAPIKey string
@@ -92,7 +101,7 @@ func (c CustomerioSegments) do(ctx context.Context, method, path string, in, out
 
 	client := c.Client
 	if client == nil {
-		client = http.DefaultClient
+		client = customerioDefaultClient
 	}
 	resp, err := client.Do(req)
 	if err != nil {

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
@@ -19,10 +20,12 @@ import (
 )
 
 const (
-	customerioAudienceConnectionExternalID = "customers-to-customerio-audience"
-	customerioAudienceDestinationID        = "e2e-retl-customerio-audience"
-	customerioObjectConnectionExternalID   = "customers-to-customerio"
-	customerioObjectDestinationID          = "e2e-retl-customerio"
+	customerioAudienceConnectionExternalID       = "customers-to-customerio-audience"
+	customerioAudienceDestinationID              = "e2e-retl-customerio-audience"
+	customerioAudienceInlineConnectionExternalID = "customers-to-customerio-audience-inline"
+	customerioAudienceInlineDestinationID        = "e2e-retl-customerio-audience-inline"
+	customerioObjectConnectionExternalID         = "customers-to-customerio"
+	customerioObjectDestinationID                = "e2e-retl-customerio"
 )
 
 type customerioAudienceWant struct {
@@ -38,8 +41,10 @@ type customerioAudienceWant struct {
 // are definition version 2 and link a DESTINATION_CUSTOMERIO_AUDIENCE_API_KEY
 // account through rudder_account_id from the start, so the connection's
 // /setup call proves the account's credentials reach
-// Customer.io. destination_config is immutable, so the last case checks an
-// apply that changes audience_id is refused at plan time.
+// Customer.io. destination_config is immutable, so one case checks an apply
+// that changes audience_id is refused at plan time. The last case imports an
+// unmanaged account, destination and connection with `import workspace` and
+// adopts them.
 //
 // Same gate as TestRETLConnectionsApply: RUN_RETL_E2E=1, with
 // allowManagedResidue setting the experimental and unverified-destination
@@ -73,6 +78,7 @@ func TestRETLConnectionsCustomerioAudience(t *testing.T) {
 		"CUSTOMERIO_AUDIENCE_SEGMENT_B":   segmentB,
 	})}
 
+	removeLeakedCustomerioImportSeeds(t)
 	out, err := executor.Execute(cliBinPath, "destroy", "--confirm=false")
 	require.NoError(t, err, "destroy failed: %s", out)
 
@@ -89,23 +95,25 @@ func TestRETLConnectionsCustomerioAudience(t *testing.T) {
 	}
 
 	// Version 1 keeps the inline keys, so a project written before accounts
-	// existed must converge after an upgrade. The inline destination has its
-	// own id and is destroyed before the linked flow starts: moving to an
-	// account means a new version 2 destination, not an in-place change.
-	t.Run("inline destination converges", func(t *testing.T) {
+	// existed must converge after an upgrade. Its connection's /setup call
+	// reads the inline credentials, the path the linked flow below does not
+	// take. The inline project has its own destination and connection ids and
+	// is destroyed before the linked flow starts.
+	t.Run("inline destination and connection converge", func(t *testing.T) {
 		inlineDir := filepath.Join(projectDir, "inline")
 		t.Cleanup(func() {
 			out, err := executor.Execute(cliBinPath, "destroy", "--confirm=false")
-			assert.NoError(t, err, "destroying the inline destination failed: %s", out)
+			assert.NoError(t, err, "destroying the inline project failed: %s", out)
 		})
 
 		applyCustomerioProject(t, executor, inlineDir, varFiles)
+		assertCustomerioAudienceConnection(t, customerioAudienceInlineConnectionExternalID, customerioAudienceInlineDestinationID, want)
 		assertOnlySecretsReapply(t, executor, inlineDir, varFiles)
 	})
 
 	t.Run("apply create", func(t *testing.T) {
 		applyCustomerioProject(t, executor, filepath.Join(projectDir, "create"), varFiles)
-		assertCustomerioAudienceConnection(t, want)
+		assertCustomerioAudienceConnection(t, customerioAudienceConnectionExternalID, customerioAudienceDestinationID, want)
 	})
 
 	// The linked destination carries no secret of its own. The Customer.io and
@@ -121,12 +129,12 @@ func TestRETLConnectionsCustomerioAudience(t *testing.T) {
 	var connectionID string
 	t.Run("apply update", func(t *testing.T) {
 		applyCustomerioProject(t, executor, filepath.Join(projectDir, "update"), varFiles)
-		connectionID = assertCustomerioAudienceConnection(t, want)
+		connectionID = assertCustomerioAudienceConnection(t, customerioAudienceConnectionExternalID, customerioAudienceDestinationID, want)
 	})
 
 	t.Run("re-apply does not re-create the connection", func(t *testing.T) {
 		applyCustomerioProject(t, executor, filepath.Join(projectDir, "update"), varFiles)
-		assert.Equal(t, connectionID, assertCustomerioAudienceConnection(t, want), "the connection was re-created")
+		assert.Equal(t, connectionID, assertCustomerioAudienceConnection(t, customerioAudienceConnectionExternalID, customerioAudienceDestinationID, want), "the connection was re-created")
 	})
 
 	t.Run("changed audience_id is refused at plan time", func(t *testing.T) {
@@ -135,7 +143,11 @@ func TestRETLConnectionsCustomerioAudience(t *testing.T) {
 		require.Error(t, err, "apply should have refused the audience_id change, got: %s", out)
 		assert.Contains(t, string(out), "cannot update rETL connection config that is immutable")
 
-		assert.Equal(t, connectionID, assertCustomerioAudienceConnection(t, want), "a refused apply must leave the connection untouched")
+		assert.Equal(t, connectionID, assertCustomerioAudienceConnection(t, customerioAudienceConnectionExternalID, customerioAudienceDestinationID, want), "a refused apply must leave the connection untouched")
+	})
+
+	t.Run("import workspace adopts a linked account, destination and connection", func(t *testing.T) {
+		importCustomerioAudience(t, executor, filepath.Join(projectDir, "update"), varFiles, cio, segmentB)
 	})
 }
 
@@ -186,31 +198,50 @@ func TestRETLConnectionsCustomerioObject(t *testing.T) {
 // assertOnlySecretsReapply dry-runs the project and fails on any planned
 // change other than the write-only secrets that re-apply on every run. Those
 // are listed in a section of their own, so "No changes to apply" cannot be
-// expected while the project holds a secret.
+// expected while the project holds a secret. The first read after an apply
+// can be stale (DEX-731), so it polls as verifyNoChangesToApplyWithArgs does.
 func assertOnlySecretsReapply(t *testing.T, executor *CmdExecutor, dir string, varFiles []string) {
 	t.Helper()
 
-	out, err := executor.Execute(cliBinPath, applyArgs(dir, varFiles, "--dry-run", "--confirm=false")...)
+	var (
+		out      []byte
+		err      error
+		sections = []string{"New resources", "Updated resources", "Removed resources"}
+		deadline = time.Now().Add(upstreamConsistencyTimeout)
+	)
+	converged := func() bool {
+		return err == nil && !lo.SomeBy(sections, func(section string) bool {
+			return strings.Contains(string(out), section)
+		})
+	}
+	for {
+		out, err = executor.Execute(cliBinPath, applyArgs(dir, varFiles, "--dry-run", "--confirm=false")...)
+		if converged() || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(upstreamConsistencyPollInterval)
+	}
+
 	require.NoError(t, err, "dry run failed: %s", out)
-	for _, section := range []string{"New resources", "Updated resources", "Removed resources"} {
+	for _, section := range sections {
 		assert.NotContains(t, string(out), section, "the project did not converge: %s", out)
 	}
 }
 
 // assertCustomerioAudienceConnection reads the managed audience connection
 // back, checks every field the fixture sets and returns its server id.
-func assertCustomerioAudienceConnection(t *testing.T, want customerioAudienceWant) string {
+func assertCustomerioAudienceConnection(t *testing.T, connectionExternalID, destinationExternalID string, want customerioAudienceWant) string {
 	t.Helper()
 
 	matches := lo.Filter(managedRETLConnections(t), func(c retlClient.RETLConnection, _ int) bool {
-		return c.ExternalID == customerioAudienceConnectionExternalID
+		return c.ExternalID == connectionExternalID
 	})
-	require.Len(t, matches, 1, "managed RETL connections claiming %q", customerioAudienceConnectionExternalID)
+	require.Len(t, matches, 1, "managed RETL connections claiming %q", connectionExternalID)
 	actual := matches[0]
 
 	assert.Equal(t, want.enabled, actual.Enabled, "enabled did not follow the spec")
 	assert.Equal(t, managedRETLSource(t, retlClient.TableSourceType, retlTableExternalID).ID, actual.SourceID, "connection is not on the managed source")
-	assert.Equal(t, managedDestinationID(t, customerioAudienceDestinationID), actual.DestinationID, "connection is not on the managed destination")
+	assert.Equal(t, managedDestinationID(t, destinationExternalID), actual.DestinationID, "connection is not on the managed destination")
 	assert.Equal(t, retlClient.SyncBehaviourMirror, actual.SyncBehaviour)
 	assert.Nil(t, actual.Event, "audience connections carry no event")
 	assert.Empty(t, actual.Constants)
