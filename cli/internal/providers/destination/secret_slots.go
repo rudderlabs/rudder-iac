@@ -146,7 +146,7 @@ func suggestedVariable(id string, segments []string) string {
 // reported.
 func specSecretKeys(registry *definitions.Registry, spec sourceSpec) (secretKeys, jsonPathKeys []string) {
 	if def, err := registry.Get(spec.destinationType, spec.definitionVersion); err == nil {
-		return def.SecretKeys(), def.JSONPathSecretKeys()
+		return secretKeysFor(def, spec.config), def.JSONPathSecretKeys()
 	}
 
 	versions, err := registry.Versions(spec.destinationType)

@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/rudderlabs/rudder-iac/api/client"
@@ -16,6 +18,8 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/converter"
+	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/customerio"
+	customerioaudience "github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/customerio_audience"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources/state"
 	"github.com/rudderlabs/rudder-iac/cli/internal/syncer/differ"
@@ -283,6 +287,9 @@ func TestAccountRef_CapabilityIsPerDefinition(t *testing.T) {
 	t.Parallel()
 
 	assert.True(t, accounts.SupportsReference("google_adwords_offline_conversions"))
+	// Non-OAuth destination accounts are references too: the CLI creates them.
+	assert.True(t, accounts.SupportsReference("customerio"))
+	assert.True(t, accounts.SupportsReference("customerio_audience"))
 	assert.False(t, accounts.SupportsReference("linkedin_ads"))
 	assert.False(t, accounts.SupportsReference("bingads_offline_conversions"))
 	// A RETL warehouse account's type collides with a destination type name;
@@ -574,5 +581,137 @@ func accountRef(externalID string) *resources.PropertyRef {
 			}
 			return accountState.ID, nil
 		},
+	}
+}
+
+// The Customer.io types take a non-OAuth account the CLI creates, and get the
+// same reference treatment as the OAuth types. Beside the reference, the keys
+// the account holds as options are plain values: import writes what the
+// remote returns, and the plan compares them by value. The account's secrets
+// are never written.
+func TestAccountRef_CustomerioTypesRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		definition *definitions.DestinationDefinition
+		// remoteConfig is what the API returns for an account-linked
+		// destination, holding the credentials an earlier save left behind.
+		remoteConfig map[string]any
+		// staleSecret is the account secret remoteConfig still carries, if
+		// any. Import drops it.
+		staleSecret string
+		// exported is what import writes: the reference, the options the
+		// remote returned, and no secret.
+		exported map[string]any
+		// option is an account option key and another value for it.
+		option, otherValue string
+	}{
+		{
+			definition: customerio.NewDefinition(),
+			remoteConfig: map[string]any{
+				"rudderAccountId": "remote-acct-1", "siteID": "site-1", "datacenter": "EU",
+				"apiKey": "stale-key", "apiVersion": "v2", "userIdIdentifierType": "id",
+				"connectionMode": map[string]any{"warehouse": "cloud"},
+			},
+			staleSecret: "api_key",
+			exported: map[string]any{
+				"rudder_account_id": "#account:cio-prod", "site_id": "site-1", "datacenter": "EU",
+				"api_version": "v2", "user_id_identifier_type": "id",
+				"connection_mode": map[string]any{"warehouse": "cloud"},
+			},
+			option: "datacenter", otherValue: "US",
+		},
+		{
+			definition: customerioaudience.NewDefinition(),
+			remoteConfig: map[string]any{
+				"rudderAccountId": "remote-acct-1", "siteId": "site-1", "region": "US",
+				"appApiKey": "stale-app-key",
+			},
+			staleSecret: "app_api_key",
+			exported: map[string]any{
+				"rudder_account_id": "#account:cio-prod", "site_id": "site-1", "region": "US",
+			},
+			option: "site_id", otherValue: "site-2",
+		},
+	} {
+		t.Run(tc.definition.Type, func(t *testing.T) {
+			t.Parallel()
+
+			registry := definitions.NewRegistry()
+			require.NoError(t, registry.Register(tc.definition))
+			h := destination.NewHandler(nil, registry)
+			resolver := urnResolver{accountURNByID: map[string]string{"remote-acct-1": accountURN("cio-prod")}}
+
+			remote := func(config map[string]any) *destination.RemoteDestination {
+				raw, err := json.Marshal(config)
+				require.NoError(t, err)
+				return &destination.RemoteDestination{Destination: &client.Destination{
+					ID: "dst-1", ExternalID: "cio", Name: "Customer.io", WorkspaceID: "ws-1",
+					Type: tc.definition.APIType, Version: 1, IsEnabled: true, Config: raw,
+				}}
+			}
+			fromSpec := func(config map[string]any) map[string]any {
+				extracted, err := h.Impl.ExtractResourcesFromSpec("x", &destination.DestinationSpec{
+					ID: "cio", DisplayName: "Customer.io", Type: tc.definition.Type,
+					Enabled: true, DefinitionVersion: lo.ToPtr[int64](1), Config: config,
+				})
+				require.NoError(t, err)
+				return extracted["cio"].Config
+			}
+			fromRemote := func(config map[string]any) map[string]any {
+				mapped, _, err := h.Impl.MapRemoteToState(remote(config), resolver)
+				require.NoError(t, err)
+				return mapped.Config
+			}
+			diffs := func(spec, remote map[string]any) []string {
+				propertyDiffs, _ := differ.CompareData(
+					resources.ResourceData{"config": remote},
+					resources.ResourceData{"config": spec},
+				)
+				return slices.Sorted(maps.Keys(propertyDiffs))
+			}
+
+			entities, _, err := h.Impl.FormatForExport(
+				map[string]*destination.RemoteDestination{"cio": remote(tc.remoteConfig)},
+				nil,
+				accountRefResolver{byRemoteID: map[string]string{"remote-acct-1": "#account:cio-prod"}},
+			)
+			require.NoError(t, err)
+			require.Len(t, entities, 1)
+			imported := exportedConfig(t, entities[0])
+			assert.Equal(t, tc.exported, imported, "import writes the options as returned and no account secret")
+
+			ref, ok := fromSpec(maps.Clone(imported))["rudder_account_id"].(*resources.PropertyRef)
+			require.True(t, ok, "a #account: value must become a PropertyRef")
+			assert.Equal(t, accountURN("cio-prod"), ref.URN)
+
+			// A stale secret is the one difference, and the full-replace update
+			// it plans removes it from the remote.
+			if tc.staleSecret != "" {
+				assert.Equal(t, []string{"config"}, diffs(fromSpec(maps.Clone(imported)), fromRemote(tc.remoteConfig)))
+			}
+			cleaned := maps.Clone(tc.remoteConfig)
+			for key := range tc.remoteConfig {
+				local, err := registry.Get(tc.definition.Type, 1)
+				require.NoError(t, err)
+				converted, err := local.APIToLocal(map[string]any{key: tc.remoteConfig[key]})
+				require.NoError(t, err)
+				if _, isStale := converted[tc.staleSecret]; isStale {
+					delete(cleaned, key)
+				}
+			}
+			assert.Empty(t, diffs(fromSpec(maps.Clone(imported)), fromRemote(cleaned)),
+				"once the stale secret is gone, the imported spec matches the remote")
+
+			changed := maps.Clone(imported)
+			changed[tc.option] = tc.otherValue
+			assert.Equal(t, []string{"config"}, diffs(fromSpec(changed), fromRemote(cleaned)),
+				"a changed account option still diffs")
+
+			omitted := maps.Clone(imported)
+			delete(omitted, tc.option)
+			assert.Equal(t, []string{"config"}, diffs(fromSpec(omitted), fromRemote(cleaned)),
+				"an omitted account option diffs once, and the update removes it from the remote")
+		})
 	}
 }

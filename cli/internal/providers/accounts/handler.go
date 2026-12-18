@@ -30,7 +30,7 @@ var HandlerMetadata = handler.HandlerMetadata{
 	ResourceType:     AccountResourceType,
 	SpecKind:         AccountSpecKind,
 	SpecMetadataName: AccountMetadataName,
-	// RETL sources reference accounts as "#account:<id>".
+	// RETL sources and destinations reference accounts as "#account:<id>".
 	ReferencedByKind: true,
 }
 
@@ -38,7 +38,8 @@ var HandlerMetadata = handler.HandlerMetadata{
 //
 // Type is the account's role in the control plane, which for a source account
 // is the name of the source definition it backs ("type" in
-// integrations-config's sources/<type>/accounts/<name>/db-config.json).
+// integrations-config's sources/<type>/accounts/<name>/db-config.json), and
+// for a destination account is the local destination type it backs.
 //
 // SecretKeys is its secret field set — the account-side analogue of a
 // destination definition's SecretKeys(). All other config keys are treated as
@@ -99,6 +100,31 @@ var registeredAccounts = map[string]accountDefinition{
 	"DESTINATION_GOOGLE_ADWORDS_OFFLINE_CONVERSIONS_OAUTH": {
 		Type: "google_adwords_offline_conversions", OAuth: true,
 	},
+	// The two Customer.io definitions hold credentials in the account row, so
+	// the CLI manages them like the warehouse accounts. Delivery merges account
+	// options and secrets flat over the destination config, which is why each
+	// key is spelled exactly as the destination's own API config key: siteID on
+	// customerio but siteId on customerio_audience.
+	"DESTINATION_CUSTOMERIO_API_KEY": {
+		Type: "customerio", SecretKeys: []string{"apiKey"},
+		RequiredOptions: []string{"siteID", "datacenter"},
+	},
+	"DESTINATION_CUSTOMERIO_AUDIENCE_API_KEY": {
+		Type: "customerio_audience", SecretKeys: []string{"apiKey", "appApiKey"},
+		RequiredOptions: []string{"siteId", "region"},
+	},
+}
+
+// destinationDefinitionPrefix starts the name of every integrations-config
+// account definition that backs a destination rather than a source.
+const destinationDefinitionPrefix = "DESTINATION_"
+
+// isDestinationDefinition reports whether a definition's account backs a
+// destination's rudder_account_id. Type alone cannot tell: the source
+// definitions carry warehouse types (postgres, snowflake, bigquery) that are
+// also destination type names.
+func isDestinationDefinition(accountDefinitionName string) bool {
+	return strings.HasPrefix(accountDefinitionName, destinationDefinitionPrefix)
 }
 
 // isOAuthDefinition reports whether a definition's credentials live outside the
@@ -708,24 +734,50 @@ func supportedRemoteAccounts(accounts []client.Account) []*RemoteAccount {
 // its integration account as a "#account:<id>" reference instead of the
 // account's remote id.
 //
-// It is true only for a type whose account the CLI can adopt: an adoptable
-// account becomes a project resource with a URN to point at, and an account
-// that cannot be adopted has nothing for a reference to resolve to. That is why
-// the capability is per definition rather than per spec — import writes the form
-// the type supports, and remote state is mapped in the same form, so the two
-// always compare equal.
-//
-// The OAuth check matters: the RETL source definitions above carry warehouse
-// types (postgres, snowflake, bigquery) that are also destination type names,
-// and those accounts belong to sources, not to a destination's
-// rudder_account_id.
+// It is true only for a type with a registered destination account definition,
+// OAuth or not: such an account becomes a project resource with a URN to point
+// at, whether the CLI adopts it or creates it, and an account the CLI does not
+// register has nothing for a reference to resolve to. That is why the
+// capability is per definition rather than per spec. Import writes the form the
+// type supports, and remote state is mapped in the same form, so the two always
+// compare equal.
 func SupportsReference(destinationType string) bool {
-	for _, def := range registeredAccounts {
-		if def.OAuth && def.Type == destinationType {
+	for name := range registeredAccounts {
+		if BacksDestinationType(name, destinationType) {
 			return true
 		}
 	}
 	return false
+}
+
+// DestinationAccountKeys returns the config keys a registered destination
+// account definition of this destination type supplies, split into its
+// options and its secrets. The keys are the destination's API config keys,
+// which delivery merges the account over. ok is false when no destination
+// account definition backs the type.
+//
+// It is the one place a destination learns which account-supplied keys are
+// secret, so moving a key between options and secrets here is all it takes.
+// The options are the definition's RequiredOptions: neither Customer.io
+// definition has an optional one. A connection checks the keys its own mode
+// needs against these, so an account may suit device mode, cloud mode, Reverse
+// ETL or any mix, depending on the connections that use it.
+func DestinationAccountKeys(destinationType string) (options, secrets []string, ok bool) {
+	for name, def := range registeredAccounts {
+		if !BacksDestinationType(name, destinationType) || def.OAuth {
+			continue
+		}
+		return slices.Clone(def.RequiredOptions), slices.Clone(def.SecretKeys), true
+	}
+	return nil, nil, false
+}
+
+// BacksDestinationType reports whether an account of this definition can be
+// the rudder_account_id of a destination of this type. An unregistered
+// definition backs none.
+func BacksDestinationType(accountDefinitionName, destinationType string) bool {
+	def, ok := registeredAccounts[accountDefinitionName]
+	return ok && isDestinationDefinition(accountDefinitionName) && def.Type == destinationType
 }
 
 // IsOAuthDefinition reports whether a definition's credentials are held by

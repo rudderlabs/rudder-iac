@@ -33,7 +33,8 @@ const (
 // specTemplate writes a destination spec holding what every spec of this type
 // needs for doc's source: each top-level required key, the keys the chosen
 // connection mode requires, each top-level key a requiredIf or requiredUnless
-// rule requires once the defaults apply, and the connection_mode entry. A
+// rule requires once the defaults apply, each top-level key a requiredWithout
+// rule requires, and the connection_mode entry. A
 // secret holds its slot and any other key null, so validate names each key
 // still to fill. The mode is cloud when the source token allows it, or the
 // only mode there is; otherwise the entry is left out for the caller to
@@ -106,8 +107,10 @@ func specTemplate(doc DestinationDoc, id string) (string, error) {
 	return buf.String(), nil
 }
 
-// requiredByDefaults reports whether a top-level key's requiredIf or
-// requiredUnless rule holds on the defaults alone. Validate applies the
+// requiredByDefaults reports whether a top-level key's requiredIf,
+// requiredUnless or requiredWithout rule holds on the defaults alone. The
+// template writes none of the keys a requiredWithout rule names, such as
+// rudder_account_id, so that rule always holds. Validate applies the
 // defaults before it checks, so the rule holds in any spec that leaves the
 // condition keys out, as the template does. A condition key without a default
 // takes the caller's value, so it never decides here.
@@ -123,7 +126,7 @@ func requiredByDefaults(f Field, fields map[string]Field) bool {
 		met, decided := metByDefault(c, fields)
 		return !decided || met
 	})
-	return requiredIf || requiredUnless
+	return requiredIf || requiredUnless || len(f.RequiredWithout) > 0
 }
 
 // metByDefault reports whether the default of the condition's key meets the

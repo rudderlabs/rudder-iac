@@ -549,7 +549,7 @@ func TestConnectionSemanticValid_DestinationCompatibility(t *testing.T) {
 			name: "a JSON mapper config aimed at a destination driving its own rETL flow",
 			destination: destinationFixture{
 				id: "my-cio-destination", typ: "customerio_audience", enabled: true,
-				config: map[string]any{"connection_mode": map[string]any{"warehouse": "cloud"}},
+				config: map[string]any{"site_id": "s", "api_key": "k", "app_api_key": "a", "region": "US", "connection_mode": map[string]any{"warehouse": "cloud"}},
 			},
 			expected: []rules.ValidationResult{
 				{
@@ -1110,7 +1110,7 @@ func TestConnectionSemanticValid_SourceCapability(t *testing.T) {
 		{
 			name:        "an unknown source definition behind a destination-specific flow",
 			model:       modelFixture{id: "users-model", sourceDefinition: "oracle", primaryKey: "user_id", enabled: true},
-			destination: destinationFixture{id: "my-cio-destination", typ: "customerio_audience", enabled: true, config: map[string]any{}},
+			destination: destinationFixture{id: "my-cio-destination", typ: "customerio_audience", enabled: true, config: map[string]any{"site_id": "s", "api_key": "k", "app_api_key": "a", "region": "US"}},
 			expected: []rules.ValidationResult{
 				{
 					Reference: "/connections/0/config/destination_config",

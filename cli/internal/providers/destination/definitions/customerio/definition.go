@@ -60,10 +60,16 @@ var connectionRequiredKeys = map[string]map[string][]string{
 }
 
 type customerioConfig struct {
+	// rudder_account_id links a DESTINATION_CUSTOMERIO_API_KEY account, whose
+	// siteID, apiKey and datacenter delivery merges over this config, so none
+	// of the three is required beside it. Which of them may still be written
+	// beside it depends on which the account holds as secrets, which the
+	// accounts registry decides (destination.accountSecretBesideLink).
+	RudderAccountID      string `mapstructure:"rudder_account_id" validate:"omitempty,pattern=single_line_100"`
 	SiteID               string `mapstructure:"site_id" validate:"customerio_site_id_required,omitempty,dynamic_or_pattern=single_line_100"`
 	APIKey               string `mapstructure:"api_key" validate:"customerio_api_key_required,omitempty,dynamic_or_pattern=single_line_100"`
 	DeviceTokenEventName string `mapstructure:"device_token_event_name" validate:"omitempty,dynamic_or_pattern=single_line_100"`
-	Datacenter           string `mapstructure:"datacenter" validate:"required,oneof=US EU"`
+	Datacenter           string `mapstructure:"datacenter" validate:"required_without=RudderAccountID,omitempty,oneof=US EU"`
 	// Match backend defaults so omitted API and SDK versions do not cause a
 	// perpetual diff against the persisted destination config.
 	APIVersion           string         `mapstructure:"api_version" validate:"omitempty,oneof=v1 v2" default:"v2"`
@@ -142,14 +148,15 @@ func isWebDeviceOnly(config customerioConfig) bool {
 	return len(config.ConnectionMode) == 1 && config.ConnectionMode[common.SourceTypeWeb] == "device"
 }
 
+// A linked account supplies site_id and api_key, so neither is required then.
 func customerioSiteIDRequired(fl validator.FieldLevel) bool {
 	config, ok := customerioConfigFromField(fl)
-	return !ok || isWebDeviceOnly(config) && isWebDeviceV2(config) || fl.Field().String() != ""
+	return !ok || config.RudderAccountID != "" || isWebDeviceOnly(config) && isWebDeviceV2(config) || fl.Field().String() != ""
 }
 
 func customerioAPIKeyRequired(fl validator.FieldLevel) bool {
 	config, ok := customerioConfigFromField(fl)
-	return !ok || isWebDeviceOnly(config) || fl.Field().String() != ""
+	return !ok || config.RudderAccountID != "" || isWebDeviceOnly(config) || fl.Field().String() != ""
 }
 
 func customerioWriteKeyBlockRequired(fl validator.FieldLevel) bool {
@@ -170,6 +177,7 @@ func customerioWriteKeyRequired(fl validator.FieldLevel) bool {
 // NewDefinition returns the Customer.io destination definition.
 func NewDefinition() *definitions.DestinationDefinition {
 	properties := []converter.ConfigProperty{
+		converter.Simple("rudderAccountId", "rudder_account_id"),
 		converter.Simple("siteID", "site_id"),
 		converter.Simple("apiKey", "api_key"),
 		converter.Simple("deviceTokenEventName", "device_token_event_name"),
@@ -242,6 +250,9 @@ func NewDefinition() *definitions.DestinationDefinition {
 			{Tag: "customerio_write_key_block_required", Func: customerioWriteKeyBlockRequired, CallEvenIfNull: true},
 			{Tag: "customerio_write_key_required", Func: customerioWriteKeyRequired, CallEvenIfNull: true},
 		},
+		// The local keys of the DESTINATION_CUSTOMERIO_API_KEY account's
+		// siteID, apiKey and datacenter.
+		AccountKeys:            []string{"site_id", "api_key", "datacenter"},
 		SourceTypes:            append([]string(nil), sourceTypes...),
 		ConnectionModes:        connectionModes,
 		ConnectionRequiredKeys: connectionRequiredKeys,

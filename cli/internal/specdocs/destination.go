@@ -79,6 +79,7 @@ type Field struct {
 	RequiredIf                []Condition `json:"requiredIf,omitempty"`
 	RequiredUnless            []Condition `json:"requiredUnless,omitempty"`
 	RequiredWith              []string    `json:"requiredWith,omitempty"`
+	RequiredWithout           []string    `json:"requiredWithout,omitempty"`
 	ExcludedWith              []string    `json:"excludedWith,omitempty"`
 	ExcludedIf                []Condition `json:"excludedIf,omitempty"`
 	CheckedBy                 []string    `json:"checkedBy,omitempty"`
@@ -350,6 +351,7 @@ func docField(f definitions.Field, id string) Field {
 		RequiredIf:         docConditions(f.RequiredIf),
 		RequiredUnless:     docConditions(f.RequiredUnless),
 		RequiredWith:       f.RequiredWith,
+		RequiredWithout:    f.RequiredWithout,
 		ExcludedWith:       f.ExcludedWith,
 		ExcludedIf:         docConditions(f.ExcludedIf),
 		CheckedBy:          f.CheckedBy,

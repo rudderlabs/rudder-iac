@@ -11,17 +11,19 @@ import (
 
 	"github.com/rudderlabs/rudder-iac/cli/internal/provider/handler"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/accounts"
+	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resolver"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
 )
 
 // accountConfigKey is the local config key holding the integration account a
-// destination authenticates with. Three destination types declare it today
-// (google_adwords_offline_conversions, linkedin_ads,
-// bingads_offline_conversions), all under this one name, so the reference
-// support keys on the config key itself rather than on a per-definition flag:
-// a destination without the key is never touched by any of this.
-const accountConfigKey = "rudder_account_id"
+// destination authenticates with. Every destination type that declares one
+// uses this name, OAuth (google_adwords_offline_conversions, linkedin_ads,
+// bingads_offline_conversions and others) or not (customerio,
+// customerio_audience), so the reference support keys on the config key itself
+// rather than on a per-definition flag: a destination without the key is never
+// touched by any of this.
+const accountConfigKey = definitions.AccountConfigKey
 
 // accountRefPrefix is the scalar reference form, matching the "#<kind>:<id>"
 // shape RETL connection specs already use for warehouse accounts.
@@ -86,7 +88,7 @@ func withAccountRef(destinationType string, config map[string]any) error {
 	if !accounts.SupportsReference(destinationType) {
 		return fmt.Errorf(
 			"'%s' for destination type %q takes the account's ID, not a reference: "+
-				"rudder-cli cannot adopt an account for this type, so there is no account spec to point at",
+				"rudder-cli cannot manage an account for this type, so there is no account spec to point at",
 			accountConfigKey, destinationType)
 	}
 	config[accountConfigKey] = ref

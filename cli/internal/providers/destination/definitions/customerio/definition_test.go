@@ -919,3 +919,69 @@ func TestCustomerioAPIVersionKeys(t *testing.T) {
 		})
 	})
 }
+
+// A DESTINATION_CUSTOMERIO_API_KEY account supplies site_id, api_key and
+// datacenter at delivery, so a config that links one needs none of them. The
+// config model accepts each beside the link: refusing an account secret there
+// is the destination rule's job, since only the accounts registry knows which
+// keys are secret.
+func TestCustomerioLinkedAccount(t *testing.T) {
+	t.Parallel()
+
+	registered := registeredCustomerioDefinition(t)
+	linked := func() map[string]any {
+		return map[string]any{
+			"rudder_account_id":       "#account:cio-prod",
+			"user_id_identifier_type": "id",
+		}
+	}
+
+	t.Run("needs no credentials", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Empty(t, registered.ValidateConfig(linked()))
+	})
+
+	for _, key := range []string{"site_id", "api_key", "datacenter"} {
+		t.Run("accepts "+key+" beside the account", func(t *testing.T) {
+			t.Parallel()
+
+			config := linked()
+			config[key] = minimalConfig()[key]
+
+			assert.Empty(t, registered.ValidateConfig(config))
+		})
+	}
+
+	t.Run("still requires datacenter without an account", func(t *testing.T) {
+		t.Parallel()
+
+		config := minimalConfig()
+		delete(config, "datacenter")
+
+		assert.Equal(t, []definitions.ConfigError{{
+			Path:    "/datacenter",
+			Message: "'datacenter' is required when 'rudder_account_id' is not specified",
+		}}, registered.ValidateConfig(config))
+	})
+
+	t.Run("a warehouse source connects without the account's keys", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Empty(t, registered.RequiredKeysToConnect("warehouse", linked()))
+		assert.Equal(t, []string{"api_key", "site_id"}, registered.RequiredKeysToConnect("warehouse", minimalConfig()))
+	})
+
+	t.Run("round trips rudderAccountId", func(t *testing.T) {
+		t.Parallel()
+
+		local := map[string]any{"rudder_account_id": "acc-1", "user_id_identifier_type": "id"}
+		api, err := registered.LocalToAPI(local)
+		require.NoError(t, err)
+		assert.Equal(t, "acc-1", api["rudderAccountId"])
+
+		back, err := registered.APIToLocal(api)
+		require.NoError(t, err)
+		assert.Equal(t, local, back)
+	})
+}

@@ -33,15 +33,16 @@ func TestRequiredCellReadsEveryRule(t *testing.T) {
 	assert.Equal(t, "yes", requiredCell(Field{Required: true}))
 	assert.Equal(t, "yes, once its parent is written", requiredCell(Field{RequiredWhenParentPresent: true}))
 	assert.Equal(t,
-		"if `a` is `true` and `b` is `x`; unless `c` is `y`; if `d` or `e` is set; not with `f`; "+
+		"if `a` is `true` and `b` is `x`; unless `c` is `y`; if `d` or `e` is set; unless `j` is set; not with `f`; "+
 			"not if `h` is `false` and `i` is `z`; checked by `g_required`",
 		requiredCell(Field{
-			RequiredIf:     []Condition{{Key: "a", Value: true}, {Key: "b", Value: "x"}},
-			RequiredUnless: []Condition{{Key: "c", Value: "y"}},
-			RequiredWith:   []string{"d", "e"},
-			ExcludedWith:   []string{"f"},
-			ExcludedIf:     []Condition{{Key: "h", Value: false}, {Key: "i", Value: "z"}},
-			CheckedBy:      []string{"g_required"},
+			RequiredIf:      []Condition{{Key: "a", Value: true}, {Key: "b", Value: "x"}},
+			RequiredUnless:  []Condition{{Key: "c", Value: "y"}},
+			RequiredWith:    []string{"d", "e"},
+			RequiredWithout: []string{"j"},
+			ExcludedWith:    []string{"f"},
+			ExcludedIf:      []Condition{{Key: "h", Value: false}, {Key: "i", Value: "z"}},
+			CheckedBy:       []string{"g_required"},
 		}),
 	)
 }

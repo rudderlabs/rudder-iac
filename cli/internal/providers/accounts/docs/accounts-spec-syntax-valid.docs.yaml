@@ -23,6 +23,41 @@ match_behavior:
                 user: RUDDER
                 authenticationType: keyPair
                 privateKey: "{{ .SNF_PRIVATEKEY }}"
+      - example_id: "account-v1-customerio-audience"
+        title: "Customer.io Audience account for a destination's rudder_account_id"
+        description: "A non-OAuth destination account holds its credentials in the account. Its keys are the destination's own API config keys, because delivery merges them over the destination config: siteId and region are options, apiKey and appApiKey are secrets."
+        files:
+          spec.yaml: |
+            version: rudder/v1
+            kind: account
+            metadata:
+              name: cio-audience
+            spec:
+              id: cio-audience
+              name: Customer.io Audience
+              account_definition_name: DESTINATION_CUSTOMERIO_AUDIENCE_API_KEY
+              config:
+                siteId: cio-site-id
+                region: US
+                apiKey: "{{ .CIO_AUDIENCE_APIKEY }}"
+                appApiKey: "{{ .CIO_AUDIENCE_APPAPIKEY }}"
+      - example_id: "account-v1-customerio"
+        title: "Customer.io account for a destination's rudder_account_id"
+        description: "siteID and datacenter are options, written as plain values. apiKey is the secret, written as a variable reference."
+        files:
+          spec.yaml: |
+            version: rudder/v1
+            kind: account
+            metadata:
+              name: cio
+            spec:
+              id: cio
+              name: Customer.io
+              account_definition_name: DESTINATION_CUSTOMERIO_API_KEY
+              config:
+                siteID: cio-site-id
+                datacenter: EU
+                apiKey: "{{ .CIO_APIKEY }}"
       - example_id: "account-v1-oauth-no-config"
         title: "OAuth account, adopted from the dashboard"
         files:
@@ -52,7 +87,7 @@ match_behavior:
                 customerId: "123-456-7890"
         expected_diagnostics:
           - file: "spec.yaml"
-            reference: "/config"
+            reference: "/spec/config"
             severity: "error"
             message_contains: "'config' is not allowed"
       - example_id: "account-v1-missing-id"
@@ -75,7 +110,7 @@ match_behavior:
                 password: "{{ .PG_PASSWORD }}"
         expected_diagnostics:
           - file: "spec.yaml"
-            reference: "/id"
+            reference: "/spec/id"
             severity: "error"
             message_contains: "'id' is required"
       - example_id: "account-v1-missing-required-config"
@@ -98,6 +133,26 @@ match_behavior:
                 password: "{{ .PG_PASSWORD }}"
         expected_diagnostics:
           - file: "spec.yaml"
-            reference: "/config/host"
+            reference: "/spec/config/host"
             severity: "error"
             message_contains: "'host' is required for SOURCE_POSTGRES accounts"
+      - example_id: "account-v1-customerio-missing-api-key"
+        title: "Customer.io account without its API key"
+        files:
+          spec.yaml: |
+            version: rudder/v1
+            kind: account
+            metadata:
+              name: cio
+            spec:
+              id: cio
+              name: Customer.io
+              account_definition_name: DESTINATION_CUSTOMERIO_API_KEY
+              config:
+                siteID: cio-site-id
+                datacenter: EU
+        expected_diagnostics:
+          - file: "spec.yaml"
+            reference: "/spec/config/apiKey"
+            severity: "error"
+            message_contains: "'apiKey' is required for DESTINATION_CUSTOMERIO_API_KEY accounts"

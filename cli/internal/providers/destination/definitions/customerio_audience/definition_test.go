@@ -352,3 +352,50 @@ func TestCustomerioAudienceConversionRoundTrip(t *testing.T) {
 		},
 	})
 }
+
+// A DESTINATION_CUSTOMERIO_AUDIENCE_API_KEY account supplies all four
+// credential fields at delivery, so a linked config needs none of them. The
+// config model accepts each beside the link; the destination rule refuses the
+// ones the accounts registry calls secret.
+func TestCustomerioAudienceLinkedAccount(t *testing.T) {
+	t.Parallel()
+
+	registry := definitions.NewRegistry()
+	require.NoError(t, registry.Register(customerioaudience.NewDefinition()))
+	registered, err := registry.Get("customerio_audience", 1)
+	require.NoError(t, err)
+
+	linked := func() map[string]any {
+		return map[string]any{"rudder_account_id": "#account:cio-audience"}
+	}
+
+	assert.Empty(t, registered.ValidateConfig(linked()))
+	assert.Equal(t, []string{"site_id", "api_key", "app_api_key", "region"}, registered.AccountSuppliedKeys(linked()))
+	assert.Nil(t, registered.AccountSuppliedKeys(map[string]any{"rudder_account_id": ""}))
+
+	for key, value := range map[string]any{
+		"site_id": "site-id-1", "api_key": "api-key-1", "app_api_key": "app-api-key-1", "region": "US",
+	} {
+		t.Run("accepts "+key+" beside the account", func(t *testing.T) {
+			t.Parallel()
+
+			config := linked()
+			config[key] = value
+
+			assert.Empty(t, registered.ValidateConfig(config))
+		})
+	}
+
+	t.Run("round trips rudderAccountId", func(t *testing.T) {
+		t.Parallel()
+
+		local := map[string]any{"rudder_account_id": "acc-1"}
+		api, err := registered.LocalToAPI(local)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{"rudderAccountId": "acc-1"}, api)
+
+		back, err := registered.APIToLocal(api)
+		require.NoError(t, err)
+		assert.Equal(t, local, back)
+	})
+}

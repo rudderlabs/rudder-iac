@@ -98,7 +98,7 @@ func (h *HandlerImpl) ExtractResourcesFromSpec(_ string, spec *DestinationSpec) 
 		Type:              spec.Type,
 		Enabled:           spec.Enabled,
 		DefinitionVersion: *spec.DefinitionVersion,
-		Config:            secret.WrapKnownSecrets(config, registered.SecretKeys()),
+		Config:            secret.WrapKnownSecrets(config, secretKeysFor(registered, config)),
 	}
 
 	if spec.Transformation != "" {
@@ -281,7 +281,7 @@ func (h *HandlerImpl) remoteResource(remote *client.Destination, registered *def
 		Type:              registered.Type,
 		Enabled:           remote.IsEnabled,
 		DefinitionVersion: remote.Version,
-		Config:            secret.WrapUnknownSecrets(localConfig, registered.SecretKeys()),
+		Config:            secret.WrapUnknownSecrets(localConfig, secretKeysFor(registered, localConfig)),
 	}, nil
 }
 
@@ -508,7 +508,13 @@ func (h *HandlerImpl) toExportSpecMap(externalID string, remote *RemoteDestinati
 		localConfig[key] = ""
 	}
 
-	if err := secret.MaskSecrets(localConfig, externalID, registered.SecretKeys()); err != nil {
+	// An account secret is never written beside the link: validate refuses it
+	// there, and the API omits the account's own value anyway.
+	for _, key := range linkedAccountSecretKeys(registered, localConfig) {
+		delete(localConfig, key)
+	}
+
+	if err := secret.MaskSecrets(localConfig, externalID, secretKeysFor(registered, localConfig)); err != nil {
 		return nil, fmt.Errorf("masking destination %s secrets: %w", remote.ID, err)
 	}
 

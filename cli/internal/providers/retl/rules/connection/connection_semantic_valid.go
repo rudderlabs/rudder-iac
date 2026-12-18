@@ -92,7 +92,7 @@ func validateConnectionsSemantic(
 		results = append(results, esRules.ValidatePairUniqueness(edges, pair, connectionRef(index))...)
 		results = append(results, validateDestinationSources(edges, index, endpoints, runsDestinationSpecificFlow(registry, endpoints))...)
 
-		entry := connectionEntry{index: index, endpoints: endpoints, config: c.Config}
+		entry := connectionEntry{graph: graph, index: index, endpoints: endpoints, config: c.Config}
 		results = append(results, validateDestinationCompatibility(registry, entry)...)
 		results = append(results, validateSourceCapability(entry)...)
 		results = append(results, validateMembershipHistory(entry)...)
@@ -189,6 +189,7 @@ func (e connectionEndpoints) sourceDefinition() string {
 // the destination has passed its prerequisites, so only the checks behind those
 // read them.
 type connectionEntry struct {
+	graph      *resources.Graph
 	index      int
 	endpoints  connectionEndpoints
 	config     retlConnection.ConfigSpec
@@ -470,6 +471,9 @@ func validateDestinationConfig(entry connectionEntry, config map[string]any) []r
 	results := esRules.ValidateDestinationConfig(
 		entry.registered, destinationRef(entry.index), entry.endpoints.destinationID, common.SourceTypeWarehouse, config,
 	)
+	results = append(results, esRules.ValidateLinkedAccountKeys(
+		entry.graph, entry.registered, destinationRef(entry.index), entry.endpoints.destinationID, common.SourceTypeWarehouse, config,
+	)...)
 
 	// The object mapping response mapper splits the destination name on "-", so
 	// a hyphenated name cannot be put back together; the backend refuses the

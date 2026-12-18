@@ -159,6 +159,9 @@ func requiredCell(f Field) string {
 	if len(f.RequiredWith) > 0 {
 		parts = append(parts, "if "+codeList(f.RequiredWith, " or ")+" is set")
 	}
+	if len(f.RequiredWithout) > 0 {
+		parts = append(parts, "unless "+codeList(f.RequiredWithout, " or ")+" is set")
+	}
 	if len(f.ExcludedWith) > 0 {
 		parts = append(parts, "not with "+codeList(f.ExcludedWith, " or "))
 	}

@@ -311,6 +311,64 @@ match_behavior:
                         to: email
                     destination_config:
                       object: person
+      - example_id: "retl-connection-semantic-valid-customerio-account"
+        title: "Customer.io connection whose destination links an account"
+        description: "The destination names a DESTINATION_CUSTOMERIO_API_KEY account spec in rudder_account_id instead of carrying site_id and api_key. Delivery merges the account's siteID, apiKey and datacenter over the destination config, so the warehouse source connects without them. The account's options, siteID and datacenter, may stay beside the link as site_id and datacenter. Its secret, apiKey, may not, so api_key is left out. The warehouse source connects in cloud mode, which needs api_key and site_id, and the account spec has a value for both."
+        files:
+          model.yaml: *users-model
+          account.yaml: |
+            version: rudder/v1
+            kind: account
+            metadata:
+              name: my-customerio-account
+            spec:
+              id: my-customerio-account
+              name: Customer.io (prod)
+              account_definition_name: DESTINATION_CUSTOMERIO_API_KEY
+              config:
+                siteID: cio-site-id
+                datacenter: US
+                apiKey: "{{ .MY_CUSTOMERIO_ACCOUNT_APIKEY }}"
+          destination.yaml: |
+            version: rudder/v1
+            kind: destination
+            metadata:
+              name: my-customerio
+            spec:
+              id: my-customerio
+              display_name: Customer.io
+              type: customerio
+              enabled: true
+              definition_version: 1
+              config:
+                rudder_account_id: "#account:my-customerio-account"
+                datacenter: US
+                user_id_identifier_type: id
+                connection_mode:
+                  warehouse: cloud
+          connections.yaml: |
+            version: rudder/v1
+            kind: retl-connections
+            metadata:
+              name: retl-connections
+            spec:
+              connections:
+                - id: users-to-customerio
+                  source: "#retl-source-sql-model:users-model"
+                  destination: "#destination:my-customerio"
+                  config:
+                    sync_behaviour: upsert
+                    schedule:
+                      type: basic
+                      every_minutes: 60
+                    identifiers:
+                      - from: user_id
+                        to: id
+                    mappings:
+                      - from: email
+                        to: email
+                    destination_config:
+                      object: person
       - example_id: "retl-connection-semantic-valid-customerio-legacy-json-mapper"
         title: "Legacy JSON mapper connection to Customer.io"
         description: "A Customer.io connection without destination_config or object is a legacy JSON mapper connection, the shape the backend still stores for connections made before the destination-specific flow. It validates as a JSON mapper connection so an imported one can be updated. The backend creates no new connection of this shape, so applying it as a new connection fails and asks for destination_config.object."

@@ -42,6 +42,30 @@ match_behavior:
             reference: "/unexpected_field"
             severity: "error"
             message_contains: "unknown field"
+      - example_id: "destination-spec-syntax-account-secret-beside-account"
+        title: "An account secret set beside a linked account"
+        description: "A Customer.io Audience destination that links an account in rudder_account_id gets site_id, api_key, app_api_key and region from the account, which delivery merges over the destination config. The keys the account holds as options, site_id and region here, may stay beside the link. The ones it holds as secrets, api_key and app_api_key, are refused: the account's value overrides them and the API never returns it, so a copy in the destination is never used. Which keys are secret comes from the account definition."
+        files:
+          destination.yaml: |
+            version: rudder/v1
+            kind: destination
+            metadata:
+              name: customerio-audience-prod
+            spec:
+              id: customerio-audience-prod
+              display_name: Customer.io Audience
+              type: customerio_audience
+              enabled: true
+              definition_version: 1
+              config:
+                rudder_account_id: "#account:customerio-audience-prod"
+                region: US
+                app_api_key: "{{ .CUSTOMERIO_AUDIENCE_PROD_APP_API_KEY }}"
+        expected_diagnostics:
+          - file: "destination.yaml"
+            reference: "/config/app_api_key"
+            severity: "error"
+            message_contains: "'app_api_key' cannot be set beside 'rudder_account_id'"
       - example_id: "destination-spec-syntax-unsupported-type"
         title: "Destination type not present in the definition registry"
         files:

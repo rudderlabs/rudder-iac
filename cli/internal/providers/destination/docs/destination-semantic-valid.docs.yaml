@@ -88,3 +88,40 @@ match_behavior:
             reference: "/display_name"
             severity: "error"
             message_contains: "duplicate display_name"
+      - example_id: "destination-semantic-account-of-another-type"
+        title: "Account reference to an account that cannot back the destination type"
+        description: "rudder_account_id must name an account whose definition backs the destination's type. The backend checks only that the account exists, so a Customer.io Audience account linked to a Customer.io destination would pass apply and fail at delivery."
+        files:
+          account.yaml: |
+            version: rudder/v1
+            kind: account
+            metadata:
+              name: cio-audience
+            spec:
+              id: cio-audience
+              name: Customer.io Audience
+              account_definition_name: DESTINATION_CUSTOMERIO_AUDIENCE_API_KEY
+              config:
+                siteId: cio-site-id
+                region: US
+                apiKey: "{{ .CIO_AUDIENCE_APIKEY }}"
+                appApiKey: "{{ .CIO_AUDIENCE_APPAPIKEY }}"
+          destination.yaml: |
+            version: rudder/v1
+            kind: destination
+            metadata:
+              name: customerio-prod
+            spec:
+              id: customerio-prod
+              display_name: Customer.io
+              type: customerio
+              enabled: true
+              definition_version: 1
+              config:
+                rudder_account_id: "#account:cio-audience"
+                user_id_identifier_type: id
+        expected_diagnostics:
+          - file: "destination.yaml"
+            reference: "/config/rudder_account_id"
+            severity: "error"
+            message_contains: "cannot back a 'customerio' destination"

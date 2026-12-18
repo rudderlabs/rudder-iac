@@ -28,7 +28,7 @@ func destinationSpecificRegistry(t *testing.T) *definitions.Registry {
 func customerIOAudienceDestination() destinationFixture {
 	return destinationFixture{
 		id: "my-audience", typ: "customerio_audience", enabled: true,
-		config: map[string]any{"connection_mode": map[string]any{"warehouse": "cloud"}},
+		config: map[string]any{"site_id": "s", "api_key": "k", "app_api_key": "a", "region": "US", "connection_mode": map[string]any{"warehouse": "cloud"}},
 	}
 }
 

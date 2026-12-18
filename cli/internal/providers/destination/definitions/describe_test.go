@@ -41,7 +41,7 @@ type describeConfig struct {
 	UseAuth           *bool                    `mapstructure:"use_auth" default:"false"`
 	AuthKey           string                   `mapstructure:"auth_key" validate:"required_if=UseAuth true Region eu,max=20"`
 	Fallback          string                   `mapstructure:"fallback" validate:"required_unless=Region us,required_with=AuthKey"`
-	Prefix            string                   `mapstructure:"prefix" validate:"omitempty,min=2,max=8"`
+	Prefix            string                   `mapstructure:"prefix" validate:"required_without=Fallback,omitempty,min=2,max=8"`
 	LegacyToken       string                   `mapstructure:"legacy_token" validate:"excluded_if=UseAuth false Region us"`
 	Headers           []describeHeader         `mapstructure:"headers" validate:"omitempty,dive"`
 	Filtering         *describeFiltering       `mapstructure:"filtering"`
@@ -167,7 +167,7 @@ func TestDescribeReadsTheConfigModel(t *testing.T) {
 				RequiredUnless: []definitions.Condition{{Key: "region", Value: "us"}},
 				RequiredWith:   []string{"auth_key"},
 			},
-			{Key: "prefix", Type: "string", Min: intPtr(2), Max: intPtr(8)},
+			{Key: "prefix", Type: "string", RequiredWithout: []string{"fallback"}, Min: intPtr(2), Max: intPtr(8)},
 			{
 				Key:  "legacy_token",
 				Type: "string",

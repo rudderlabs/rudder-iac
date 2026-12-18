@@ -125,7 +125,7 @@ func (r *specSyntaxValidRule) Validate(ctx *vrules.ValidationContext) []vrules.V
 		return prefixSpecReferences(results)
 	}
 
-	for _, configErr := range def.ValidateConfig(spec.Config) {
+	for _, configErr := range append(def.ValidateConfig(spec.Config), accountSecretBesideLink(def, spec.Config)...) {
 		results = append(results, vrules.ValidationResult{
 			Reference: "/config" + configErr.Path,
 			Message:   configErr.Message,

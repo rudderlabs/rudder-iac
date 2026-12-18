@@ -67,8 +67,9 @@ Which credentials Customer.io needs depends on the modes your sources connect in
 
 | Key | Required when |
 | :-----| :-----|
-| `api_key` | Always, unless `web` is the only source type and connects in `device` mode. Also checked per connection — see [Connect a source](#connect-a-source). |
-| `site_id` | Always, unless `web` is the only source type and connects in `device` mode with `sdk_version.web` set to `v2`. Also checked per connection. |
+| `api_key` | Always, unless `web` is the only source type and connects in `device` mode, or `rudder_account_id` is set. Also checked per connection — see [Connect a source](#connect-a-source). |
+| `site_id` | Always, unless `web` is the only source type and connects in `device` mode with `sdk_version.web` set to `v2`, or `rudder_account_id` is set. Also checked per connection. |
+| `datacenter` | Always, unless `rudder_account_id` is set |
 | `write_key` | `connection_mode.web` is `device` and `sdk_version.web` is `v2` |
 | `user_id_identifier_type` | `api_version` is `v2`, including when it's omitted |
 
@@ -77,11 +78,18 @@ Which credentials Customer.io needs depends on the modes your sources connect in
 
 ### Connection
 
+#### `rudder_account_id` — string
+
+The Customer.io account that holds this destination's credentials, instead of `site_id`, `api_key` and `datacenter`. See [Linked account](#linked-account).
+
+- Write `"#account:<id>"` to name an account spec in the project, or the account's ID.
+- When it's set, `site_id`, `api_key` and `datacenter` aren't required. `api_key` is the account's secret, so it isn't allowed beside it: validation reports `'api_key' cannot be set beside 'rudder_account_id'`. `site_id` and `datacenter` are allowed.
+
 #### `site_id` — string, required, secret
 
 Your Customer.io site ID.
 
-- Required unless `web` is the only source type and connects in `device` mode with `sdk_version.web` set to `v2`. See [Key dependencies](#key-dependencies).
+- Required unless `web` is the only source type and connects in `device` mode with `sdk_version.web` set to `v2`, or `rudder_account_id` is set. See [Key dependencies](#key-dependencies).
 - At most 100 characters, and must not contain line breaks.
 - A `{{ path || fallback }}` template is accepted in place of a literal.
 
@@ -89,7 +97,7 @@ Your Customer.io site ID.
 
 Your Customer.io Tracking API key, paired with `site_id`.
 
-- Required unless `web` is the only source type and connects in `device` mode.
+- Required unless `web` is the only source type and connects in `device` mode, or `rudder_account_id` is set.
 - At most 100 characters, and must not contain line breaks.
 - A `{{ path || fallback }}` template is accepted in place of a literal.
 
@@ -100,7 +108,7 @@ Supply it as a `{{ .VAR }}` reference rather than a literal — see [Secrets](#s
 Region of your Customer.io account.
 
 - `US` or `EU`.
-- The dashboard defaults this field to `US`. Rudder CLI requires it explicitly.
+- The dashboard defaults this field to `US`. Rudder CLI requires it explicitly, unless `rudder_account_id` is set.
 - A spec that omits this key fails validation.
 
 #### `device_token_event_name` — string
@@ -334,9 +342,56 @@ destination api type "CUSTOMERIO": customerio destinations create destination-sp
 
 A spec without `destination_config` that fails the JSON mapper checks also gets a `validate` error naming the missing `destination_config`, since a new connection that forgot the block is the likelier case.
 
+## Linked account
+
+A `DESTINATION_CUSTOMERIO_API_KEY` account holds the site ID, API key and data center in one place, so several destinations can share them. RudderStack merges the account's `siteID`, `apiKey` and `datacenter` over the destination config when it delivers events. Rudder CLI creates, updates, imports and deletes the account from an `account` spec:
+
+```yaml
+version: rudder/v1
+kind: account
+metadata:
+  name: customerio-account
+spec:
+  id: customerio-account
+  name: Customer.io (prod)
+  account_definition_name: DESTINATION_CUSTOMERIO_API_KEY
+  config:
+    siteID: "cio-site-id"
+    datacenter: US
+    apiKey: "{{ .CUSTOMERIO_API_KEY }}"
+```
+
+`apiKey` is the account's secret, and `siteID` and `datacenter` are its options. The keys are spelled as the destination's API config keys, not as the destination spec's `site_id` and `datacenter`.
+
+The destination names the account. It drops `api_key`, and may keep `site_id` and `datacenter`:
+
+```yaml
+config:
+  rudder_account_id: "#account:customerio-account"
+  datacenter: US
+  user_id_identifier_type: id
+  connection_mode:
+    warehouse: cloud
+```
+
+- Each connection checks the keys its own mode needs (see the table below). A key the destination doesn't set must come from the account. When the account spec is in the project, validation also checks that it has a value for that key. An account named by its ID can't be checked locally, so validation skips it.
+- One account can serve device-mode, cloud-mode and Reverse ETL connections, or any mix of them. Only the connections that use it decide which keys it needs.
+- Setting `api_key` beside `rudder_account_id` fails validation. The account holds the API key as a secret and overrides the destination's copy at delivery, so a copy would never be used.
+- `site_id` and `datacenter` are the account's options. Beside `rudder_account_id` they are plain values, not secrets: write `site_id` as a literal, not a `{{ .VAR }}` reference. The account's values still win at delivery.
+- The account must be a `DESTINATION_CUSTOMERIO_API_KEY` account. Validation refuses a reference to an account of another definition.
+- `rudder-cli import workspace` writes `rudder_account_id` as a reference to the account spec it writes beside the destination, and writes `site_id` and `datacenter` as the destination returns them. It never writes `api_key`.
+- A destination that still carries an `api_key`, or an option the spec leaves out, shows one change on the next plan. `apply` replaces the whole destination config, which removes those keys, and the plan is clean after that.
+
+| Connection | Mode | Keys it needs |
+| --- | --- | --- |
+| `android`, `ios` | device | `api_key`, `site_id` |
+| `web` | device | none |
+| Every event stream source type | cloud | `api_key`, `site_id` |
+| Reverse ETL (`warehouse`) | cloud | `api_key`, `site_id` |
+
 ## Secrets
 
-`api_key` and `site_id` are the secret keys. Write each as a `{{ .VAR }}` reference — [Secrets](../README.md#secrets) covers supplying the values and what `import` writes:
+`api_key` and `site_id` are the secret keys. While `rudder_account_id` is set, `site_id` isn't one: see [Linked account](#linked-account). Write each as a `{{ .VAR }}` reference — [Secrets](../README.md#secrets) covers supplying the values and what `import` writes:
 
 ```yaml
 config:

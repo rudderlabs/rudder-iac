@@ -70,14 +70,8 @@ func (r *semanticValidRule) Validate(ctx *vrules.ValidationContext) []vrules.Val
 	// would otherwise report a bare "referred resource does not exist" after
 	// the plan is already running. Mirror the transformation check above.
 	if accountID, isRef := accountRefID(spec.Config); isRef {
-		urn := resources.URN(accountID, accounts.AccountResourceType)
-		if _, exists := ctx.Graph.GetResource(urn); !exists {
-			results = append(results, vrules.ValidationResult{
-				Reference: "/config/" + accountConfigKey,
-				Message: fmt.Sprintf(
-					"account '%s' not found in the project. Adopt it with 'rudder-cli import workspace', or write the account's ID here instead of a reference",
-					accountID),
-			})
+		if result, failed := validateAccountRef(ctx.Graph, accountID, spec.Type); failed {
+			results = append(results, result)
 		}
 	}
 
@@ -89,6 +83,33 @@ func (r *semanticValidRule) Validate(ctx *vrules.ValidationContext) []vrules.Val
 	}
 
 	return prefixSpecReferences(results)
+}
+
+// validateAccountRef requires the referenced account to be in the project and
+// of a definition that backs this destination type. The backend checks only
+// that the account exists, so a Postgres source account or another
+// destination's account would be accepted at apply and fail at delivery.
+func validateAccountRef(graph *resources.Graph, accountID, destinationType string) (vrules.ValidationResult, bool) {
+	reference := "/config/" + accountConfigKey
+	account, exists := graph.GetResource(resources.URN(accountID, accounts.AccountResourceType))
+	if !exists {
+		return vrules.ValidationResult{
+			Reference: reference,
+			Message: fmt.Sprintf(
+				"account '%s' not found in the project. Add an account spec for it, adopt it with 'rudder-cli import workspace', or write the account's ID here instead of a reference",
+				accountID),
+		}, true
+	}
+	data, ok := account.RawData().(*accounts.AccountResource)
+	if !ok || accounts.BacksDestinationType(data.AccountDefinitionName, destinationType) {
+		return vrules.ValidationResult{}, false
+	}
+	return vrules.ValidationResult{
+		Reference: reference,
+		Message: fmt.Sprintf(
+			"account '%s' is a %s account and cannot back a '%s' destination",
+			accountID, data.AccountDefinitionName, destinationType),
+	}, true
 }
 
 func countDisplayName(graph *resources.Graph, displayName string) int {

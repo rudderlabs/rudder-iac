@@ -78,7 +78,7 @@ func validateConnectionsSemantic(
 			results = append(results, validateDestinationHasOnlyEventStreamSources(edges, index, endpoints.destinationID)...)
 		}
 		if endpoints.source != nil && endpoints.destination != nil {
-			results = append(results, validateSourceTypeCompatibility(registry, index, endpoints)...)
+			results = append(results, validateSourceTypeCompatibility(registry, graph, index, endpoints)...)
 		}
 	}
 	return results
@@ -238,6 +238,7 @@ func validateDestinationHasOnlyEventStreamSources(edges []ConnectionEdge, index 
 // settings the destination declares for it.
 func validateSourceTypeCompatibility(
 	registry *definitions.Registry,
+	graph *resources.Graph,
 	index int,
 	endpoints connectionEndpoints,
 ) []rules.ValidationResult {
@@ -278,7 +279,10 @@ func validateSourceTypeCompatibility(
 		}}
 	}
 
-	return ValidateDestinationConfig(registered, destinationRef(index), endpoints.destinationID, token, destinationData.Config)
+	return append(
+		ValidateDestinationConfig(registered, destinationRef(index), endpoints.destinationID, token, destinationData.Config),
+		ValidateLinkedAccountKeys(graph, registered, destinationRef(index), endpoints.destinationID, token, destinationData.Config)...,
+	)
 }
 
 // ValidateDestinationConfig runs the two destination config checks connecting a
@@ -325,6 +329,31 @@ func ValidateDestinationConfig(
 		})
 	}
 	return results
+}
+
+// ValidateLinkedAccountKeys is V-C5 for the keys a destination leaves to its
+// linked account: each one the connection's mode needs must have a value in
+// the account spec. An account that is not in the project, such as one named
+// by its remote ID, cannot be checked locally and is skipped.
+func ValidateLinkedAccountKeys(
+	graph *resources.Graph,
+	registered *definitions.RegisteredDefinition,
+	reference string,
+	destinationID string,
+	sourceType string,
+	config map[string]any,
+) []rules.ValidationResult {
+	missing, accountID, checked := destination.LinkedAccountMissingKeys(graph, registered, sourceType, config)
+	if !checked || len(missing) == 0 {
+		return nil
+	}
+	return []rules.ValidationResult{{
+		Reference: reference,
+		Message: fmt.Sprintf(
+			"destination '%s' takes %s from account '%s', which has no value for it: a '%s' source connecting in %s mode needs it",
+			destinationID, strings.Join(missing, ", "), accountID, sourceType, registered.ConnectMode(sourceType, config),
+		),
+	}}
 }
 
 // settingsBlocksMissingSourceType (V-C8): a destination declares its per-source
@@ -414,13 +443,14 @@ func missingRequiredConfigKeys(
 // An undeclared mode reads as the implied one, which only a warehouse source on
 // a cloud-only definition has (see RegisteredDefinition.ConnectMode); without
 // one it reads as "", which no definition can list as a mode, so the lookup
-// misses and this source type requires nothing.
+// misses and this source type requires nothing. Keys a linked account supplies
+// are not required (see RegisteredDefinition.RequiredKeysToConnect).
 func connectTimeRequiredKeys(
 	registered *definitions.RegisteredDefinition,
 	sourceType string,
 	config map[string]any,
 ) []string {
-	return registered.ConnectionRequiredKeys(sourceType, registered.ConnectMode(sourceType, config))
+	return registered.RequiredKeysToConnect(sourceType, config)
 }
 
 // ConnectionEdge is one project connection reduced to its endpoint URNs.

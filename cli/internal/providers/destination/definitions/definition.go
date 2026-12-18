@@ -88,7 +88,19 @@ type DestinationDefinition struct {
 	// express (e.g. a condition keyed on a map entry), never for fleet-wide
 	// conventions.
 	ConfigValidateFuncs []rules.CustomValidateFunc
+	// AccountKeys lists the top-level local config keys a linked account
+	// supplies once the config sets AccountConfigKey. Delivery merges the
+	// account's options and secrets over the destination config, so these keys
+	// are not required to connect a source, and the config model should not
+	// require them beside AccountConfigKey (required_without). Which of them
+	// are secret is the accounts registry's to say, not this list's. Requires
+	// an AccountConfigKey field.
+	AccountKeys []string
 }
+
+// AccountConfigKey is the local config key naming the integration account a
+// destination authenticates with.
+const AccountConfigKey = "rudder_account_id"
 
 // ConfigError represents a single validation failure with a JSON-pointer path.
 type ConfigError struct {
@@ -273,6 +285,29 @@ func (d *RegisteredDefinition) ConnectionRequiredKeys(sourceType, mode string) [
 	return append([]string(nil), fields...)
 }
 
+// RequiredKeysToConnect returns the keys a source of sourceType needs this
+// config to carry to connect, in the mode it connects in (see ConnectMode).
+// Keys a linked account supplies are left out: the account fills them at
+// delivery, and the config is refused if it also sets them.
+func (d *RegisteredDefinition) RequiredKeysToConnect(sourceType string, config map[string]any) []string {
+	required := d.ConnectionRequiredKeys(sourceType, d.ConnectMode(sourceType, config))
+	supplied := d.AccountSuppliedKeys(config)
+	return slices.DeleteFunc(required, func(key string) bool {
+		return slices.Contains(supplied, key)
+	})
+}
+
+// AccountSuppliedKeys returns the AccountKeys when config links an account,
+// else nil. Any non-empty value links one: a "#account:<id>" reference, the
+// PropertyRef it becomes on extraction, or a literal account ID.
+func (d *RegisteredDefinition) AccountSuppliedKeys(config map[string]any) []string {
+	value, ok := config[AccountConfigKey]
+	if !ok || value == nil || value == "" {
+		return nil
+	}
+	return slices.Clone(d.AccountKeys)
+}
+
 func (d *RegisteredDefinition) SourceTypeConfigKeys() []string {
 	return append([]string(nil), sourceTypeConfigKeys...)
 }
@@ -333,6 +368,10 @@ func newRegisteredDefinition(def *DestinationDefinition) (*RegisteredDefinition,
 
 	if err := validateConnectionRequiredKeys(def, configType); err != nil {
 		return nil, fmt.Errorf("validating connection required keys: %w", err)
+	}
+
+	if err := validateAccountKeys(def.AccountKeys, configType); err != nil {
+		return nil, fmt.Errorf("validating account keys: %w", err)
 	}
 
 	keyPathSourceTypes, err := buildGatedKeyPaths(def, configType)
@@ -431,6 +470,25 @@ func validateConnectionRequiredKeys(def *DestinationDefinition, configType refle
 				}
 				return fmt.Errorf("connection required keys for source type %q in mode %q reference unknown config key %q", sourceType, mode, key)
 			}
+		}
+	}
+	return nil
+}
+
+// validateAccountKeys requires account keys to name top-level config fields,
+// and the config to have an AccountConfigKey field to link the account with:
+// otherwise no config could ever drop those keys from the connect checks.
+func validateAccountKeys(accountKeys []string, configType reflect.Type) error {
+	if len(accountKeys) == 0 {
+		return nil
+	}
+	configFields := structFieldsByMapstructureTag(configType)
+	if _, ok := configFields[AccountConfigKey]; !ok {
+		return fmt.Errorf("account keys need a %q config field", AccountConfigKey)
+	}
+	for _, key := range accountKeys {
+		if _, ok := configFields[key]; !ok {
+			return fmt.Errorf("account key %q does not name a top-level config field", key)
 		}
 	}
 	return nil

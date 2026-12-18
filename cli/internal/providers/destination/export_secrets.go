@@ -14,7 +14,7 @@ import (
 // unset, and export drops it (DEX-661).
 func absentSecretKeys(registered *definitions.RegisteredDefinition, config map[string]any) map[string]bool {
 	absent := map[string]bool{}
-	for _, key := range registered.SecretKeys() {
+	for _, key := range secretKeysFor(registered, config) {
 		if strings.Contains(key, ".") {
 			continue
 		}
@@ -33,7 +33,8 @@ func absentSecretKeys(registered *definitions.RegisteredDefinition, config map[s
 // the mode that source connects in (V-C5). The latter covers the source types
 // the config names under connection_mode for event stream sources, and a
 // warehouse source, whose mode the config may leave out, only when
-// warehouseConnected says the import connects one to this destination. A secret the config can do without stays out.
+// warehouseConnected says the import connects one to this destination. A secret the config can do without stays out,
+// and so does one a linked account supplies: the spec may not set it beside rudder_account_id.
 func requiredSecretKeys(registered *definitions.RegisteredDefinition, config map[string]any, absent map[string]bool, warehouseConnected bool) []string {
 	if len(absent) == 0 {
 		return nil
@@ -63,7 +64,7 @@ func requiredSecretKeys(registered *definitions.RegisteredDefinition, config map
 		sourceTypes = append(sourceTypes, common.SourceTypeWarehouse)
 	}
 	for _, sourceType := range sourceTypes {
-		for _, key := range registered.ConnectionRequiredKeys(sourceType, registered.ConnectMode(sourceType, config)) {
+		for _, key := range registered.RequiredKeysToConnect(sourceType, config) {
 			need(key)
 		}
 	}

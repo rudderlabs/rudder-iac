@@ -55,6 +55,8 @@ type Field struct {
 	RequiredUnless []Condition
 	// RequiredWith makes the key required when any of these keys is set.
 	RequiredWith []string
+	// RequiredWithout makes the key required when any of these keys is unset.
+	RequiredWithout []string
 	// ExcludedWith forbids the key when any of these keys is set.
 	ExcludedWith []string
 	// ExcludedIf forbids the key when every condition holds.
@@ -139,6 +141,7 @@ func (f Field) clone() Field {
 	f.RequiredIf = slices.Clone(f.RequiredIf)
 	f.RequiredUnless = slices.Clone(f.RequiredUnless)
 	f.RequiredWith = slices.Clone(f.RequiredWith)
+	f.RequiredWithout = slices.Clone(f.RequiredWithout)
 	f.ExcludedWith = slices.Clone(f.ExcludedWith)
 	f.ExcludedIf = slices.Clone(f.ExcludedIf)
 	f.CheckedBy = slices.Clone(f.CheckedBy)
@@ -385,7 +388,7 @@ func requiredBeforeOmitempty(rules []string) error {
 
 func isRequiredRule(name string) bool {
 	switch name {
-	case "required", "required_if", "required_unless", "required_with":
+	case "required", "required_if", "required_unless", "required_with", "required_without":
 		return true
 	default:
 		return false
@@ -404,7 +407,8 @@ func requiredMeansWritten(goType reflect.Type, field Field, alwaysChecked bool) 
 	if field.Required && alwaysChecked {
 		return fmt.Errorf("required inside a block that is not a pointer applies even when the spec leaves the block out; make the block a pointer")
 	}
-	requires := field.Required || len(field.RequiredIf) > 0 || len(field.RequiredUnless) > 0 || len(field.RequiredWith) > 0
+	requires := field.Required || len(field.RequiredIf) > 0 || len(field.RequiredUnless) > 0 ||
+		len(field.RequiredWith) > 0 || len(field.RequiredWithout) > 0
 	switch {
 	case !requires:
 		return nil
@@ -446,7 +450,7 @@ func describedPerItem(name string) bool {
 // what earns it an entry next to the keys it holds.
 func (f Field) constrained() bool {
 	return f.Required || len(f.RequiredIf) > 0 || len(f.RequiredUnless) > 0 ||
-		len(f.RequiredWith) > 0 || len(f.ExcludedWith) > 0 || len(f.ExcludedIf) > 0 || len(f.CheckedBy) > 0 ||
+		len(f.RequiredWith) > 0 || len(f.RequiredWithout) > 0 || len(f.ExcludedWith) > 0 || len(f.ExcludedIf) > 0 || len(f.CheckedBy) > 0 ||
 		len(f.Enum) > 0 || f.Pattern != "" || f.Min != nil || f.Max != nil
 }
 
@@ -491,14 +495,17 @@ func (w *configWalker) applyRule(field *Field, rule string, scope ruleScope) err
 			return fmt.Errorf("reading %s rule: %w", name, err)
 		}
 		*target = conditions
-	case "required_with", "excluded_with":
+	case "required_with", "required_without", "excluded_with":
 		keys, err := scope.keys(strings.Fields(param))
 		if err != nil {
 			return fmt.Errorf("reading %s rule: %w", name, err)
 		}
-		if name == "required_with" {
+		switch name {
+		case "required_with":
 			field.RequiredWith = append(field.RequiredWith, keys...)
-		} else {
+		case "required_without":
+			field.RequiredWithout = append(field.RequiredWithout, keys...)
+		default:
 			field.ExcludedWith = append(field.ExcludedWith, keys...)
 		}
 	case "oneof", "dynamic_or_oneof":

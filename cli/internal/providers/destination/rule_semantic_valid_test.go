@@ -182,10 +182,70 @@ func TestSemanticValidRuleAccountMissing(t *testing.T) {
 	assert.Equal(t, []vrules.ValidationResult{
 		{
 			Reference: "/spec/config/rudder_account_id",
-			Message: "account 'ghost' not found in the project. Adopt it with 'rudder-cli import workspace', " +
-				"or write the account's ID here instead of a reference",
+			Message: "account 'ghost' not found in the project. Add an account spec for it, " +
+				"adopt it with 'rudder-cli import workspace', or write the account's ID here instead of a reference",
 		},
 	}, results)
+}
+
+func typedAccountGraphResource(id, definitionName string) *resources.Resource {
+	return resources.NewResource(
+		id,
+		accounts.AccountResourceType,
+		resources.ResourceData{},
+		[]string{},
+		resources.WithRawData(&accounts.AccountResource{ID: id, AccountDefinitionName: definitionName}),
+	)
+}
+
+func customerioSpecWithAccount(value string) map[string]any {
+	spec := validSpecMap()
+	spec["type"] = "customerio"
+	spec["config"] = map[string]any{"rudder_account_id": value}
+	return spec
+}
+
+// The backend checks only that a linked account exists, so an account of
+// another definition passes apply and fails at delivery.
+func TestSemanticValidRuleAccountMustBackTheDestinationType(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name       string
+		definition string
+		want       []vrules.ValidationResult
+	}{
+		{
+			name:       "the type's own account",
+			definition: "DESTINATION_CUSTOMERIO_API_KEY",
+		},
+		{
+			name:       "another destination type's account",
+			definition: "DESTINATION_CUSTOMERIO_AUDIENCE_API_KEY",
+			want: []vrules.ValidationResult{{
+				Reference: "/spec/config/rudder_account_id",
+				Message:   "account 'cio' is a DESTINATION_CUSTOMERIO_AUDIENCE_API_KEY account and cannot back a 'customerio' destination",
+			}},
+		},
+		{
+			name:       "a source account",
+			definition: "SOURCE_POSTGRES",
+			want: []vrules.ValidationResult{{
+				Reference: "/spec/config/rudder_account_id",
+				Message:   "account 'cio' is a SOURCE_POSTGRES account and cannot back a 'customerio' destination",
+			}},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			graph := resources.NewGraph()
+			graph.AddResource(destinationGraphResource("webhook-prod", "Production Webhook"))
+			graph.AddResource(typedAccountGraphResource("cio", tc.definition))
+
+			assert.Equal(t, tc.want, runSemanticRule(t, customerioSpecWithAccount("#account:cio"), graph))
+		})
+	}
 }
 
 // A literal account id is not a reference and is nobody's to resolve.

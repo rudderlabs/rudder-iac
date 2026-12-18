@@ -350,7 +350,8 @@ func (f filler) followConditions(t *testing.T, config map[string]any) []string {
 			}
 			requiredIf := len(field.RequiredIf) > 0 && !slices.ContainsFunc(field.RequiredIf, func(c specdocs.Condition) bool { return !holds(c) })
 			requiredUnless := len(field.RequiredUnless) > 0 && !slices.ContainsFunc(field.RequiredUnless, holds)
-			if !requiredIf && !requiredUnless && !slices.ContainsFunc(field.RequiredWith, isWritten) {
+			requiredWithout := slices.ContainsFunc(field.RequiredWithout, func(key string) bool { return !isWritten(key) })
+			if !requiredIf && !requiredUnless && !requiredWithout && !slices.ContainsFunc(field.RequiredWith, isWritten) {
 				continue
 			}
 			config[field.Key] = f.value(t, field)
