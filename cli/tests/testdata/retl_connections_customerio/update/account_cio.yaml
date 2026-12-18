@@ -1,0 +1,13 @@
+version: rudder/v1
+kind: account
+metadata:
+  name: e2e-cio-account
+spec:
+  id: e2e-cio-account
+  name: E2E Customer.io Audience account
+  account_definition_name: DESTINATION_CUSTOMERIO_AUDIENCE_API_KEY
+  config:
+    siteId: "{{ .CUSTOMERIO_AUDIENCE_SITE_ID }}"
+    region: "{{ .CUSTOMERIO_AUDIENCE_REGION }}"
+    apiKey: "{{ .CUSTOMERIO_AUDIENCE_API_KEY }}"
+    appApiKey: "{{ .CUSTOMERIO_AUDIENCE_APP_API_KEY }}"

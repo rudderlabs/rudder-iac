@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/rudderlabs/rudder-iac/api/client"
@@ -16,6 +17,7 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/converter"
+	customerioaudience "github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/customerio_audience"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources/state"
 	"github.com/rudderlabs/rudder-iac/cli/internal/syncer/differ"
@@ -283,6 +285,9 @@ func TestAccountRef_CapabilityIsPerDefinition(t *testing.T) {
 	t.Parallel()
 
 	assert.True(t, accounts.SupportsReference("google_adwords_offline_conversions"))
+	// A non-OAuth destination account is a project resource too: the CLI
+	// creates it.
+	assert.True(t, accounts.SupportsReference("customerio_audience"))
 	assert.False(t, accounts.SupportsReference("linkedin_ads"))
 	assert.False(t, accounts.SupportsReference("bingads_offline_conversions"))
 	// A RETL warehouse account's type collides with a destination type name;
@@ -575,4 +580,202 @@ func accountRef(externalID string) *resources.PropertyRef {
 			return accountState.ID, nil
 		},
 	}
+}
+
+// customerio_audience version 2 takes a non-OAuth account the CLI creates,
+// and gets the same reference treatment as the OAuth types. Version 1 keeps
+// the inline keys.
+func customerioAudienceHandler(t *testing.T) *destination.DestinationHandler {
+	t.Helper()
+	registry := definitions.NewRegistry()
+	require.NoError(t, registry.Register(customerioaudience.NewDefinition()))
+	require.NoError(t, registry.Register(customerioaudience.NewDefinitionV2()))
+	return destination.NewHandler(nil, registry)
+}
+
+func customerioAudienceRemote(version int64, config string) *destination.RemoteDestination {
+	return &destination.RemoteDestination{Destination: &client.Destination{
+		ID: "dst-1", ExternalID: "cio-audience", Name: "Customer.io Audience", WorkspaceID: "ws-1",
+		Type: "CUSTOMERIO_AUDIENCE", Version: version, IsEnabled: true, Config: []byte(config),
+	}}
+}
+
+func customerioAudienceSpec(version int64, config map[string]any) *destination.DestinationSpec {
+	return &destination.DestinationSpec{
+		ID: "cio-audience", DisplayName: "Customer.io Audience", Type: "customerio_audience",
+		Enabled: true, DefinitionVersion: lo.ToPtr(version), Config: config,
+	}
+}
+
+func TestAccountRef_CustomerioAudienceRemoteStateMatchesSpec(t *testing.T) {
+	t.Parallel()
+
+	h := customerioAudienceHandler(t)
+	resolver := urnResolver{accountURNByID: map[string]string{"remote-acct-1": accountURN("cio-prod")}}
+
+	fromRemote, _, err := h.Impl.MapRemoteToState(customerioAudienceRemote(2,
+		`{"rudderAccountId":"remote-acct-1","connectionMode":{"warehouse":"cloud"}}`), resolver)
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), fromRemote.DefinitionVersion)
+
+	fromSpec, err := h.Impl.ExtractResourcesFromSpec("x", customerioAudienceSpec(2, map[string]any{
+		"rudder_account_id": "#account:cio-prod",
+		"connection_mode":   map[string]any{"warehouse": "cloud"},
+	}))
+	require.NoError(t, err)
+
+	remoteRef, ok := fromRemote.Config["rudder_account_id"].(*resources.PropertyRef)
+	require.True(t, ok, "an adopted remote account must map back to a PropertyRef")
+	assert.Equal(t, accountURN("cio-prod"), remoteRef.URN)
+
+	propertyDiffs, _ := differ.CompareData(
+		resources.ResourceData{"config": fromRemote.Config},
+		resources.ResourceData{"config": fromSpec["cio-audience"].Config},
+	)
+	assert.Empty(t, propertyDiffs, "an adopted account must not diff between spec and remote")
+}
+
+// A version 1 destination has no rudder_account_id, so none of the account
+// handling touches it: its secrets stay unknown and nothing else changes.
+func TestAccountRef_CustomerioAudienceInlineRemoteIsUntouched(t *testing.T) {
+	t.Parallel()
+
+	h := customerioAudienceHandler(t)
+	resolver := urnResolver{accountURNByID: map[string]string{"remote-acct-1": accountURN("cio-prod")}}
+
+	fromRemote, _, err := h.Impl.MapRemoteToState(customerioAudienceRemote(1,
+		`{"region":"EU","connectionMode":{"warehouse":"cloud"}}`), resolver)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), fromRemote.DefinitionVersion)
+	assert.Equal(t, map[string]any{
+		"region":          "EU",
+		"connection_mode": map[string]any{"warehouse": "cloud"},
+	}, fromRemote.Config)
+}
+
+func exportCustomerioAudience(t *testing.T, remote *destination.RemoteDestination) *specs.Spec {
+	t.Helper()
+
+	h := customerioAudienceHandler(t)
+	entities, _, err := h.Impl.FormatForExport(
+		map[string]*destination.RemoteDestination{"cio-audience": remote},
+		nil,
+		accountRefResolver{byRemoteID: map[string]string{"remote-acct-1": "#account:cio-prod"}},
+	)
+	require.NoError(t, err)
+	require.Len(t, entities, 1)
+	spec, ok := entities[0].Content.(*specs.Spec)
+	require.True(t, ok, "export content should be a spec, got %T", entities[0].Content)
+	return spec
+}
+
+// Import writes version 2 with the reference and no account secret, because
+// the account supplies all of them.
+func TestAccountRef_CustomerioAudienceV2ExportWritesAReference(t *testing.T) {
+	t.Parallel()
+
+	spec := exportCustomerioAudience(t, customerioAudienceRemote(2,
+		`{"rudderAccountId":"remote-acct-1","connectionMode":{"warehouse":"cloud"}}`))
+	assert.EqualValues(t, 2, spec.Spec["definition_version"])
+	assert.Equal(t, map[string]any{
+		"rudder_account_id": "#account:cio-prod",
+		"connection_mode":   map[string]any{"warehouse": "cloud"},
+	}, spec.Spec["config"])
+}
+
+// Import writes version 1 inline, with the secrets as var references.
+func TestAccountRef_CustomerioAudienceV1ExportStaysInline(t *testing.T) {
+	t.Parallel()
+
+	spec := exportCustomerioAudience(t, customerioAudienceRemote(1,
+		`{"siteId":"site-1","apiKey":"key-1","appApiKey":"app-1","region":"EU","connectionMode":{"warehouse":"cloud"}}`))
+	assert.EqualValues(t, 1, spec.Spec["definition_version"])
+	config, ok := spec.Spec["config"].(map[string]any)
+	require.True(t, ok)
+	assert.NotContains(t, config, "rudder_account_id")
+	assert.Equal(t, "EU", config["region"])
+	for _, key := range []string{"site_id", "api_key", "app_api_key"} {
+		value, ok := config[key].(string)
+		require.True(t, ok, key)
+		assert.True(t, strings.HasPrefix(value, "{{ ."), "%s must be exported as a var reference, got %q", key, value)
+	}
+}
+
+// A literal naming an account this project manages is refused for a non-OAuth
+// account exactly as for an OAuth one.
+func TestCheckPlan_RefusesACustomerioAudienceLiteralNamingAManagedAccount(t *testing.T) {
+	t.Parallel()
+
+	registry := definitions.NewRegistry()
+	require.NoError(t, registry.Register(customerioaudience.NewDefinitionV2()))
+	p := destination.NewProvider(nil, registry)
+	plan := &planner.Plan{Operations: []*planner.Operation{destinationOp(t, &destination.DestinationResource{
+		ID:                "cio-audience",
+		Type:              "customerio_audience",
+		DefinitionVersion: 2,
+		Config:            map[string]any{"rudder_account_id": "remote-acct-1"},
+	})}}
+
+	err := p.CheckPlan(context.Background(), plan, stateWithAdoptedAccount("cio-prod", "remote-acct-1"))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "#account:cio-prod")
+}
+
+// Changing definition_version from 1 to 2 on an existing destination plans an
+// in-place update, not a replacement, and the update sends version 2 with the
+// account. The backend's migration step then drops the inline keys. The
+// documented path is a new destination; this pins what the CLI does today.
+func TestCustomerioAudienceVersionChangeIsAnInPlaceUpdate(t *testing.T) {
+	t.Parallel()
+
+	var (
+		v1 = &destination.DestinationResource{
+			ID: "cio-audience", DisplayName: "Customer.io Audience", Type: "customerio_audience",
+			Enabled: true, DefinitionVersion: 1,
+			Config: map[string]any{"site_id": "site-1", "api_key": "key-1", "app_api_key": "app-1", "region": "US"},
+		}
+		v2 = &destination.DestinationResource{
+			ID: "cio-audience", DisplayName: "Customer.io Audience", Type: "customerio_audience",
+			Enabled: true, DefinitionVersion: 2,
+			Config: map[string]any{"rudder_account_id": "remote-acct-1"},
+		}
+	)
+
+	graphOf := func(r *destination.DestinationResource) *resources.Graph {
+		g := resources.NewGraph()
+		g.AddResource(resources.NewResource(r.ID, "destination", resources.ResourceData{}, nil, resources.WithRawData(r)))
+		return g
+	}
+	diff := differ.ComputeDiff(graphOf(v1), graphOf(v2), differ.DiffOptions{})
+	assert.Empty(t, diff.NewResources)
+	assert.Empty(t, diff.RemovedResources)
+	require.Len(t, diff.UpdatedResources, 1)
+	for _, rd := range diff.UpdatedResources {
+		assert.Contains(t, rd.Diffs, "DefinitionVersion")
+	}
+
+	var body []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var err error
+		body, err = io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		_, _ = w.Write([]byte(`{"destination":{"id":"dst-1"}}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	registry := definitions.NewRegistry()
+	require.NoError(t, registry.Register(customerioaudience.NewDefinition()))
+	require.NoError(t, registry.Register(customerioaudience.NewDefinitionV2()))
+	h := destination.NewHandler(newTestClient(t, srv.URL), registry)
+
+	_, err := h.Impl.Update(context.Background(), v2, v1, &destination.DestinationState{ID: "dst-1"})
+	require.NoError(t, err)
+
+	var payload struct {
+		Version int64          `json:"version"`
+		Config  map[string]any `json:"config"`
+	}
+	require.NoError(t, json.Unmarshal(body, &payload))
+	assert.Equal(t, int64(2), payload.Version)
+	assert.Equal(t, map[string]any{"rudderAccountId": "remote-acct-1"}, payload.Config)
 }

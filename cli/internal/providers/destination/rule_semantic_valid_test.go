@@ -208,3 +208,88 @@ func TestSemanticValidRuleIgnoresMalformedAccountRef(t *testing.T) {
 
 	assert.Empty(t, runSemanticRule(t, specWithAccount("#account:"), graph))
 }
+
+func definedAccountGraphResource(id, definitionName string) *resources.Resource {
+	return resources.NewResource(
+		id,
+		accounts.AccountResourceType,
+		resources.ResourceData{},
+		[]string{},
+		resources.WithRawData(&accounts.AccountResource{ID: id, AccountDefinitionName: definitionName}),
+	)
+}
+
+func customerioAudienceSpecWithAccount(value string) map[string]any {
+	spec := validSpecMap()
+	spec["type"] = "customerio_audience"
+	spec["definition_version"] = 2
+	spec["config"] = map[string]any{"rudder_account_id": value}
+	return spec
+}
+
+// The backend checks only that a linked account exists, so an account of
+// another definition would pass apply and send its same-named keys to the
+// destination at delivery.
+func TestSemanticValidRuleAccountMustBackTheDestinationType(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name       string
+		definition string
+		want       []vrules.ValidationResult
+	}{
+		{
+			name:       "the type's own account",
+			definition: "DESTINATION_CUSTOMERIO_AUDIENCE_API_KEY",
+		},
+		{
+			name:       "a source account",
+			definition: "SOURCE_POSTGRES",
+			want: []vrules.ValidationResult{{
+				Reference: "/spec/config/rudder_account_id",
+				Message: "account 'cio' is a SOURCE_POSTGRES account of type 'postgres', " +
+					"which cannot back a 'customerio_audience' destination",
+			}},
+		},
+		{
+			name:       "another destination type's account",
+			definition: "DESTINATION_GOOGLE_ADWORDS_OFFLINE_CONVERSIONS_OAUTH",
+			want: []vrules.ValidationResult{{
+				Reference: "/spec/config/rudder_account_id",
+				Message: "account 'cio' is a DESTINATION_GOOGLE_ADWORDS_OFFLINE_CONVERSIONS_OAUTH account of type " +
+					"'google_adwords_offline_conversions', which cannot back a 'customerio_audience' destination",
+			}},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			graph := resources.NewGraph()
+			graph.AddResource(definedAccountGraphResource("cio", tc.definition))
+
+			assert.Equal(t, tc.want, runSemanticRule(t, customerioAudienceSpecWithAccount("#account:cio"), graph))
+		})
+	}
+
+	// A missing account is reported once, by the existence check, and the type
+	// check has nothing to compare.
+	t.Run("an account not in the project", func(t *testing.T) {
+		t.Parallel()
+
+		results := runSemanticRule(t, customerioAudienceSpecWithAccount("#account:ghost"), resources.NewGraph())
+		assert.Equal(t, []vrules.ValidationResult{{
+			Reference: "/spec/config/rudder_account_id",
+			Message: "account 'ghost' not found in the project. Adopt it with 'rudder-cli import workspace', " +
+				"or write the account's ID here instead of a reference",
+		}}, results)
+	})
+
+	t.Run("a literal account id", func(t *testing.T) {
+		t.Parallel()
+
+		graph := resources.NewGraph()
+		graph.AddResource(definedAccountGraphResource("cio", "SOURCE_POSTGRES"))
+
+		assert.Empty(t, runSemanticRule(t, customerioAudienceSpecWithAccount("2fS9kQwPzX7rTnV4yLbH8mJcD1e"), graph))
+	})
+}

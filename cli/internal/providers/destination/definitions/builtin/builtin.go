@@ -122,6 +122,7 @@ var entries = []entry{
 	{NewDefinition: zendesk.NewDefinition, Verified: true},
 	{NewDefinition: bingadsofflineconversions.NewDefinition},
 	{NewDefinition: customerioaudience.NewDefinition},
+	{NewDefinition: customerioaudience.NewDefinitionV2},
 	{NewDefinition: googleadwordsofflineconversions.NewDefinition},
 	{NewDefinition: linkedinads.NewDefinition},
 	{NewDefinition: fbcustomaudience.NewDefinition},

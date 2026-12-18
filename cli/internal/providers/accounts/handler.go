@@ -38,7 +38,8 @@ var HandlerMetadata = handler.HandlerMetadata{
 //
 // Type is the account's role in the control plane, which for a source account
 // is the name of the source definition it backs ("type" in
-// integrations-config's sources/<type>/accounts/<name>/db-config.json).
+// integrations-config's sources/<type>/accounts/<name>/db-config.json), and
+// for a destination account is the local destination type it backs.
 //
 // SecretKeys is its secret field set — the account-side analogue of a
 // destination definition's SecretKeys(). All other config keys are treated as
@@ -99,7 +100,22 @@ var registeredAccounts = map[string]accountDefinition{
 	"DESTINATION_GOOGLE_ADWORDS_OFFLINE_CONVERSIONS_OAUTH": {
 		Type: "google_adwords_offline_conversions", OAuth: true,
 	},
+	// The account row holds the credentials, so the CLI manages it like the
+	// warehouse accounts. RudderStack merges its options and secrets over the
+	// destination config key for key, which is why each key is spelled as the
+	// destination's API config key. The account schema defaults region to US
+	// and the server stores that default, so a spec without region would read
+	// back region: US and diff on every plan. The CLI has no option defaults,
+	// so it requires region instead.
+	"DESTINATION_CUSTOMERIO_AUDIENCE_API_KEY": {
+		Type: "customerio_audience", SecretKeys: []string{"apiKey", "appApiKey"},
+		RequiredOptions: []string{"siteId", "region"},
+	},
 }
+
+// destinationDefinitionPrefix starts the name of every integrations-config
+// account definition that backs a destination rather than a source.
+const destinationDefinitionPrefix = "DESTINATION_"
 
 // isOAuthDefinition reports whether a definition's credentials live outside the
 // account row. An unregistered definition is not one, which is the safe answer:
@@ -708,24 +724,30 @@ func supportedRemoteAccounts(accounts []client.Account) []*RemoteAccount {
 // its integration account as a "#account:<id>" reference instead of the
 // account's remote id.
 //
-// It is true only for a type whose account the CLI can adopt: an adoptable
-// account becomes a project resource with a URN to point at, and an account
-// that cannot be adopted has nothing for a reference to resolve to. That is why
-// the capability is per definition rather than per spec — import writes the form
-// the type supports, and remote state is mapped in the same form, so the two
-// always compare equal.
-//
-// The OAuth check matters: the RETL source definitions above carry warehouse
-// types (postgres, snowflake, bigquery) that are also destination type names,
-// and those accounts belong to sources, not to a destination's
-// rudder_account_id.
+// It is true for a type with a registered destination account definition,
+// OAuth or not: the CLI adopts an OAuth account and creates any other, and
+// either way the account becomes a project resource with a URN to point at. An
+// account the CLI does not register has nothing for a reference to resolve to.
+// That is why the capability is per definition rather than per spec — import
+// writes the form the type supports, and remote state is mapped in the same
+// form, so the two always compare equal.
 func SupportsReference(destinationType string) bool {
-	for _, def := range registeredAccounts {
-		if def.OAuth && def.Type == destinationType {
+	for name := range registeredAccounts {
+		if BacksDestinationType(name, destinationType) {
 			return true
 		}
 	}
 	return false
+}
+
+// BacksDestinationType reports whether an account of this definition can be
+// the rudder_account_id of a destination of this type. The name prefix
+// matters: the RETL source definitions carry warehouse types (postgres,
+// snowflake, bigquery) that are also destination type names, and those
+// accounts belong to sources. An unregistered definition backs no type.
+func BacksDestinationType(accountDefinitionName, destinationType string) bool {
+	def, ok := registeredAccounts[accountDefinitionName]
+	return ok && strings.HasPrefix(accountDefinitionName, destinationDefinitionPrefix) && def.Type == destinationType
 }
 
 // IsOAuthDefinition reports whether a definition's credentials are held by

@@ -23,6 +23,24 @@ match_behavior:
                 user: RUDDER
                 authenticationType: keyPair
                 privateKey: "{{ .SNF_PRIVATEKEY }}"
+      - example_id: "account-v1-customerio-audience"
+        title: "Customer.io Audience account for a destination's rudder_account_id"
+        description: "The keys are the destination's own API config keys, because RudderStack merges the account over the destination config. siteId and region are required options. apiKey and appApiKey are secrets."
+        files:
+          spec.yaml: |
+            version: rudder/v1
+            kind: account
+            metadata:
+              name: cio-audience
+            spec:
+              id: cio-audience
+              name: Customer.io Audience
+              account_definition_name: DESTINATION_CUSTOMERIO_AUDIENCE_API_KEY
+              config:
+                siteId: cio-site-id
+                region: US
+                apiKey: "{{ .CIO_AUDIENCE_APIKEY }}"
+                appApiKey: "{{ .CIO_AUDIENCE_APPAPIKEY }}"
       - example_id: "account-v1-oauth-no-config"
         title: "OAuth account, adopted from the dashboard"
         files:

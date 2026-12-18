@@ -2,16 +2,20 @@ package tests
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
 	retlClient "github.com/rudderlabs/rudder-iac/api/client/retl"
+	"github.com/rudderlabs/rudder-iac/cli/tests/helpers"
 )
 
 const (
@@ -30,8 +34,12 @@ type customerioAudienceWant struct {
 
 // TestRETLConnectionsCustomerioAudience drives a rETL connection to a
 // customerio_audience destination: mirror sync, one identifier and an
-// audience_id in destination_config. destination_config is immutable, so the
-// last case checks an apply that changes audience_id is refused at plan time.
+// audience_id in destination_config. The create, update and refused fixtures
+// are definition version 2 and link a DESTINATION_CUSTOMERIO_AUDIENCE_API_KEY
+// account through rudder_account_id from the start, so the connection's
+// /setup call proves the account's credentials reach
+// Customer.io. destination_config is immutable, so the last case checks an
+// apply that changes audience_id is refused at plan time.
 //
 // Same gate as TestRETLConnectionsApply: RUN_RETL_E2E=1, with
 // allowManagedResidue setting the experimental and unverified-destination
@@ -48,6 +56,23 @@ func TestRETLConnectionsCustomerioAudience(t *testing.T) {
 	projectDir := filepath.Join("testdata", "retl_connections_customerio")
 	credentials := filepath.Join(projectDir, "credentials.vars.yaml")
 
+	// The Customer.io credentials come from the environment, which CI fills
+	// from repository secrets. /setup refuses an audience id that is not a
+	// manual segment in that Customer.io workspace, so the two segments are
+	// found by name, or created once, and never deleted. Both reach the
+	// fixtures through a var file written to the test's temp dir.
+	cio := customerioAudienceEnv(t)
+	segmentA := ensureManualSegment(t, cio, customerioAudienceSegmentA)
+	segmentB := ensureManualSegment(t, cio, customerioAudienceSegmentB)
+	varFiles := []string{credentials, writeVarFile(t, map[string]any{
+		"CUSTOMERIO_AUDIENCE_SITE_ID":     cio.siteID,
+		"CUSTOMERIO_AUDIENCE_API_KEY":     cio.apiKey,
+		"CUSTOMERIO_AUDIENCE_APP_API_KEY": cio.appAPIKey,
+		"CUSTOMERIO_AUDIENCE_REGION":      cio.region,
+		"CUSTOMERIO_AUDIENCE_SEGMENT_A":   segmentA,
+		"CUSTOMERIO_AUDIENCE_SEGMENT_B":   segmentB,
+	})}
+
 	out, err := executor.Execute(cliBinPath, "destroy", "--confirm=false")
 	require.NoError(t, err, "destroy failed: %s", out)
 
@@ -60,12 +85,34 @@ func TestRETLConnectionsCustomerioAudience(t *testing.T) {
 		everyMinutes: 30,
 		mappings:     []retlClient.Mapping{{From: "email", To: "email"}},
 		enabled:      true,
-		audienceID:   12345,
+		audienceID:   segmentA,
 	}
 
+	// Version 1 keeps the inline keys, so a project written before accounts
+	// existed must converge after an upgrade. The inline destination has its
+	// own id and is destroyed before the linked flow starts: moving to an
+	// account means a new version 2 destination, not an in-place change.
+	t.Run("inline destination converges", func(t *testing.T) {
+		inlineDir := filepath.Join(projectDir, "inline")
+		t.Cleanup(func() {
+			out, err := executor.Execute(cliBinPath, "destroy", "--confirm=false")
+			assert.NoError(t, err, "destroying the inline destination failed: %s", out)
+		})
+
+		applyCustomerioProject(t, executor, inlineDir, varFiles)
+		assertOnlySecretsReapply(t, executor, inlineDir, varFiles)
+	})
+
 	t.Run("apply create", func(t *testing.T) {
-		applyRETLProject(t, executor, filepath.Join(projectDir, "create"), credentials)
+		applyCustomerioProject(t, executor, filepath.Join(projectDir, "create"), varFiles)
 		assertCustomerioAudienceConnection(t, want)
+	})
+
+	// The linked destination carries no secret of its own. The Customer.io and
+	// Postgres accounts do, and their secrets are write-only, so they show as
+	// always re-applied; nothing else may be planned.
+	t.Run("linked destination converges", func(t *testing.T) {
+		assertOnlySecretsReapply(t, executor, filepath.Join(projectDir, "create"), varFiles)
 	})
 
 	// Schedule, mappings and enabled are the updatable fields.
@@ -73,18 +120,18 @@ func TestRETLConnectionsCustomerioAudience(t *testing.T) {
 	want.mappings = append(want.mappings, retlClient.Mapping{From: "first_name", To: "first_name"})
 	var connectionID string
 	t.Run("apply update", func(t *testing.T) {
-		applyRETLProject(t, executor, filepath.Join(projectDir, "update"), credentials)
+		applyCustomerioProject(t, executor, filepath.Join(projectDir, "update"), varFiles)
 		connectionID = assertCustomerioAudienceConnection(t, want)
 	})
 
 	t.Run("re-apply does not re-create the connection", func(t *testing.T) {
-		applyRETLProject(t, executor, filepath.Join(projectDir, "update"), credentials)
+		applyCustomerioProject(t, executor, filepath.Join(projectDir, "update"), varFiles)
 		assert.Equal(t, connectionID, assertCustomerioAudienceConnection(t, want), "the connection was re-created")
 	})
 
 	t.Run("changed audience_id is refused at plan time", func(t *testing.T) {
 		out, err := executor.Execute(cliBinPath,
-			"apply", "-l", filepath.Join(projectDir, "refused"), "--var-file", credentials, "--confirm=false")
+			applyArgs(filepath.Join(projectDir, "refused"), varFiles, "--confirm=false")...)
 		require.Error(t, err, "apply should have refused the audience_id change, got: %s", out)
 		assert.Contains(t, string(out), "cannot update rETL connection config that is immutable")
 
@@ -136,6 +183,20 @@ func TestRETLConnectionsCustomerioObject(t *testing.T) {
 		"object person not reported: object=%q destinationConfig=%s", actual.Object, actual.DestinationConfig)
 }
 
+// assertOnlySecretsReapply dry-runs the project and fails on any planned
+// change other than the write-only secrets that re-apply on every run. Those
+// are listed in a section of their own, so "No changes to apply" cannot be
+// expected while the project holds a secret.
+func assertOnlySecretsReapply(t *testing.T, executor *CmdExecutor, dir string, varFiles []string) {
+	t.Helper()
+
+	out, err := executor.Execute(cliBinPath, applyArgs(dir, varFiles, "--dry-run", "--confirm=false")...)
+	require.NoError(t, err, "dry run failed: %s", out)
+	for _, section := range []string{"New resources", "Updated resources", "Removed resources"} {
+		assert.NotContains(t, string(out), section, "the project did not converge: %s", out)
+	}
+}
+
 // assertCustomerioAudienceConnection reads the managed audience connection
 // back, checks every field the fixture sets and returns its server id.
 func assertCustomerioAudienceConnection(t *testing.T, want customerioAudienceWant) string {
@@ -161,4 +222,88 @@ func assertCustomerioAudienceConnection(t *testing.T, want customerioAudienceWan
 	// The wire key is assumed to be audienceId; adjust if the backend differs.
 	assert.JSONEq(t, fmt.Sprintf(`{"audienceId": %d}`, want.audienceID), string(actual.DestinationConfig))
 	return actual.ID
+}
+
+// The two manual segments the audience connection writes to. update and
+// refused differ only in which one they name.
+const (
+	customerioAudienceSegmentA = "rudder-cli e2e audience A"
+	customerioAudienceSegmentB = "rudder-cli e2e audience B"
+)
+
+// customerioAudienceCredentials are the Customer.io workspace the audience
+// suite writes to. The values never reach a log.
+type customerioAudienceCredentials struct {
+	siteID, apiKey, appAPIKey, region string
+}
+
+// customerioAudienceEnv reads the Customer.io credentials from the
+// environment and fails, naming every missing variable, when any is unset.
+// The suite does not skip: a skipped live suite is indistinguishable from a
+// passing one in CI.
+func customerioAudienceEnv(t *testing.T) customerioAudienceCredentials {
+	t.Helper()
+
+	var missing []string
+	get := func(name string) string {
+		value := os.Getenv(name)
+		if value == "" {
+			missing = append(missing, name)
+		}
+		return value
+	}
+	creds := customerioAudienceCredentials{
+		siteID:    get("CUSTOMERIO_AUDIENCE_SITE_ID"),
+		apiKey:    get("CUSTOMERIO_AUDIENCE_API_KEY"),
+		appAPIKey: get("CUSTOMERIO_AUDIENCE_APP_API_KEY"),
+		region:    os.Getenv("CUSTOMERIO_AUDIENCE_REGION"),
+	}
+	if len(missing) > 0 {
+		t.Fatalf("set %s to a Customer.io workspace's credentials to run this suite", strings.Join(missing, ", "))
+	}
+	if creds.region == "" {
+		creds.region = "US"
+	}
+	return creds
+}
+
+// ensureManualSegment returns the id of the named manual segment in the
+// Customer.io workspace, creating it if it does not exist.
+func ensureManualSegment(t *testing.T, cio customerioAudienceCredentials, name string) int {
+	t.Helper()
+
+	baseURL, err := helpers.CustomerioAppAPIBaseURL(cio.region)
+	require.NoError(t, err)
+
+	id, err := helpers.CustomerioSegments{BaseURL: baseURL, AppAPIKey: cio.appAPIKey}.
+		EnsureManual(context.Background(), name, "Written by the rudder-cli e2e suite. Do not delete.")
+	require.NoError(t, err, "ensuring Customer.io manual segment %q", name)
+	return id
+}
+
+// writeVarFile writes vars to a var file in the test's temp dir, readable by
+// the owner only, since it may hold credentials.
+func writeVarFile(t *testing.T, vars map[string]any) string {
+	t.Helper()
+
+	data, err := yaml.Marshal(vars)
+	require.NoError(t, err)
+	path := filepath.Join(t.TempDir(), "customerio.vars.yaml")
+	require.NoError(t, os.WriteFile(path, data, 0o600))
+	return path
+}
+
+func applyArgs(dir string, varFiles []string, extra ...string) []string {
+	args := []string{"apply", "-l", dir}
+	for _, varFile := range varFiles {
+		args = append(args, "--var-file", varFile)
+	}
+	return append(args, extra...)
+}
+
+func applyCustomerioProject(t *testing.T, executor *CmdExecutor, dir string, varFiles []string) {
+	t.Helper()
+
+	out, err := executor.Execute(cliBinPath, applyArgs(dir, varFiles, "--confirm=false")...)
+	require.NoError(t, err, "apply %s failed: %s", dir, out)
 }
