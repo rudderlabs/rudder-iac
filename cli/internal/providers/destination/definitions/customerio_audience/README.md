@@ -16,6 +16,8 @@ The two versions take different keys:
 
 `definition_version: 2` needs a `DESTINATION_CUSTOMERIO_AUDIENCE_API_KEY` account. See [Linked account](#linked-account).
 
+RudderStack accepts version 2 and its account only on a workspace with the server flag `AMP_enable-customerio-audience-v2-destination`. On any other workspace, creating either returns 403, and only version 1 works. `rudder-cli docs destination customerio_audience` describes version 2, the latest, unless you pass `--definition-version 1`.
+
 > [!NOTE]
 > `customerio_audience` is an [unverified destination type](../README.md#unverified-destination-types). Rudder CLI registers it only when the `unverifiedDestinations` experimental flag is on.
 
@@ -208,7 +210,7 @@ spec:
 - The account must be a `DESTINATION_CUSTOMERIO_AUDIENCE_API_KEY` account. Validation refuses a reference to an account of another definition, such as a `SOURCE_POSTGRES` account.
 - An account named by its ID, without `#account:`, is not checked locally. If the project manages that account, plan asks for the reference instead.
 - `rudder-cli import workspace` writes a version 2 destination with `rudder_account_id` as a reference to the account spec it writes beside the destination. It writes a version 1 destination with inline keys, as before.
-- To move an existing version 1 destination to an account, create a new version 2 destination that links the account, then delete the old one. Changing `definition_version` from `1` to `2` on an existing destination is not a supported path.
+- To move an existing version 1 destination to an account, the recommended path is a new version 2 destination that links the account, after which you delete the old one. Changing `definition_version` from `1` to `2` on an existing destination also works: apply updates it in place, and RudderStack drops the inline keys. Changing it from `2` back to `1` fails at plan time, since RudderStack can't move a destination to a lower version.
 
 ## Secrets
 
