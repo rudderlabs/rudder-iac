@@ -194,6 +194,12 @@ func seedCustomerioAudienceImport(t *testing.T, apiClient *client.Client, store 
 // died before its cleanup. A seeded connection on the managed table source
 // stops destroy from deleting the source, so the suite runs this before its
 // opening destroy.
+//
+// It deletes only these: an unmanaged connection on a destination whose name
+// starts with customerioImportSeedPrefix, managed or not, since an apply cut
+// short can adopt the destination before the connection; an unmanaged
+// destination with that prefix; and an unmanaged account with that prefix. A
+// managed destination or account is left to destroy.
 func removeLeakedCustomerioImportSeeds(t *testing.T) {
 	t.Helper()
 
@@ -206,11 +212,14 @@ func removeLeakedCustomerioImportSeeds(t *testing.T) {
 	destinations, err := apiClient.Destinations.GetAll(ctx)
 	require.NoError(t, err, "listing destinations")
 	for _, destination := range destinations {
-		if destination.ExternalID != "" || !strings.HasPrefix(destination.Name, customerioImportSeedPrefix) {
+		if !strings.HasPrefix(destination.Name, customerioImportSeedPrefix) {
 			continue
 		}
 		for _, id := range unmanagedConnectionIDs(t, store, destination.ID) {
 			require.NoError(t, store.DeleteConnection(ctx, id), "deleting leaked connection %s", id)
+		}
+		if destination.ExternalID != "" {
+			continue
 		}
 		require.NoError(t, apiClient.Destinations.Delete(ctx, destination.ID), "deleting leaked destination %s", destination.ID)
 	}

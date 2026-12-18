@@ -198,15 +198,19 @@ func TestRETLConnectionsCustomerioObject(t *testing.T) {
 // assertOnlySecretsReapply dry-runs the project and fails on any planned
 // change other than the write-only secrets that re-apply on every run. Those
 // are listed in a section of their own, so "No changes to apply" cannot be
-// expected while the project holds a secret. The first read after an apply
-// can be stale (DEX-731), so it polls as verifyNoChangesToApplyWithArgs does.
+// expected while the project holds a secret. Every other section of the plan
+// reporter (cli/internal/syncer/reporters/plan.go) is pending work: the three
+// "Importable resources" headings, including the secrets-only one, mean an
+// import has not happened yet. The first read after an apply can be stale
+// (DEX-731), so it polls as verifyNoChangesToApplyWithArgs does.
 func assertOnlySecretsReapply(t *testing.T, executor *CmdExecutor, dir string, varFiles []string) {
 	t.Helper()
 
 	var (
-		out      []byte
-		err      error
-		sections = []string{"New resources", "Updated resources", "Removed resources"}
+		out []byte
+		err error
+		// "Importable resources" is a prefix of all three importable headings.
+		sections = []string{"Importable resources", "New resources", "Updated resources", "Removed resources"}
 		deadline = time.Now().Add(upstreamConsistencyTimeout)
 	)
 	converged := func() bool {
