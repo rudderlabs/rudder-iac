@@ -88,8 +88,9 @@ func importCustomerioAudience(t *testing.T, executor *CmdExecutor, managedDir st
 	assert.Contains(t, connectionSpec, "#retl-source-table:"+retlTableExternalID,
 		"the connection must reference the managed table source, got:\n%s", connectionSpec)
 
-	pruneImportedFiles(t, importedDir, accountPath, destinationPath, connectionsPath)
+	// Scan before pruning, so every file the import wrote is checked.
 	assertNoCustomerioSecretOnDisk(t, projectDir, cio)
+	pruneImportedFiles(t, importedDir, accountPath, destinationPath, connectionsPath)
 
 	applyVarFiles := append(slices.Clone(varFiles), accountSecretsVarFile(t, accountSpec, cio))
 	applyCustomerioProject(t, executor, projectDir, applyVarFiles)
