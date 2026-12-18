@@ -148,13 +148,18 @@ func specSecretKeys(registry *definitions.Registry, spec sourceSpec) (secretKeys
 	if def, err := registry.Get(spec.destinationType, spec.definitionVersion); err == nil {
 		return def.SecretKeys(), def.JSONPathSecretKeys()
 	}
+	return typeSecretKeys(registry, spec.destinationType)
+}
 
-	versions, err := registry.Versions(spec.destinationType)
+// typeSecretKeys returns the secret keys of every registered version of the
+// type, and those of them whose value may be a JSONPath read from each event.
+func typeSecretKeys(registry *definitions.Registry, destinationType string) (secretKeys, jsonPathKeys []string) {
+	versions, err := registry.Versions(destinationType)
 	if err != nil {
 		return nil, nil
 	}
 	for _, version := range versions {
-		def, err := registry.Get(spec.destinationType, version)
+		def, err := registry.Get(destinationType, version)
 		if err != nil {
 			continue
 		}

@@ -135,3 +135,47 @@ func TestCheckPlanRefusesLinkToTransformationCreatedInSameApply(t *testing.T) {
 		})
 	}
 }
+
+// config-backend refuses to move a destination to a lower definition version,
+// so the plan refuses it before any operation runs. A higher version is an
+// upgrade the server performs.
+func TestCheckPlanRefusesDefinitionDowngrade(t *testing.T) {
+	t.Parallel()
+
+	update := func(id string, version int64) *planner.Operation {
+		data := &DestinationResource{ID: id, Type: "customerio_audience", DefinitionVersion: version}
+		return &planner.Operation{
+			Type:     planner.Update,
+			Resource: resources.NewResource(id, DestinationResourceType, resources.ResourceData{}, nil, resources.WithRawData(data)),
+		}
+	}
+	remote := func(versions map[string]int64) *state.State {
+		st := state.EmptyState()
+		for id, version := range versions {
+			st.AddResource(&state.ResourceState{
+				ID:       id,
+				Type:     DestinationResourceType,
+				InputRaw: &DestinationResource{ID: id, Type: "customerio_audience", DefinitionVersion: version},
+			})
+		}
+		return st
+	}
+
+	t.Run("lower version is refused", func(t *testing.T) {
+		t.Parallel()
+		err := NewProvider(nil, nil).CheckPlan(context.Background(),
+			&planner.Plan{Operations: []*planner.Operation{update("cio", 1), update("other", 2)}},
+			remote(map[string]int64{"cio": 2, "other": 2}))
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "destination:cio: the spec sets definition_version 1, but the remote destination has version 2")
+		assert.NotContains(t, err.Error(), "destination:other")
+	})
+
+	t.Run("higher version is an upgrade", func(t *testing.T) {
+		t.Parallel()
+		err := NewProvider(nil, nil).CheckPlan(context.Background(),
+			&planner.Plan{Operations: []*planner.Operation{update("cio", 2)}},
+			remote(map[string]int64{"cio": 1}))
+		assert.NoError(t, err)
+	})
+}

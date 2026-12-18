@@ -87,3 +87,34 @@ func TestProvider_PreviewImports(t *testing.T) {
 		}},
 	}, diffs)
 }
+
+// Import pushes the spec over the destination it adopts, and config-backend
+// refuses a lower definition version, so the preview refuses it before the
+// apply starts.
+func TestProvider_PreviewImportsRefusesDefinitionDowngrade(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v2/destinations/dst-v2":
+			_, _ = w.Write([]byte(`{"destination":{"id":"dst-v2","name":"Hook","type":"WEBHOOK","version":2,"enabled":true,"config":{"webhookUrl":"https://example.com/hook"}}}`))
+		default:
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	plan := &planner.Plan{Operations: []*planner.Operation{{Type: planner.Import, Resource: resources.NewResource(
+		"hook", destination.DestinationResourceType, resources.ResourceData{}, nil,
+		resources.WithRawData(&destination.DestinationResource{
+			ID: "hook", DisplayName: "Hook", Type: "webhook", Enabled: true, DefinitionVersion: 1,
+			Config: map[string]any{"webhook_url": "https://example.com/hook"},
+		}),
+		resources.WithResourceImportMetadata("dst-v2", "ws-1"),
+	)}}}
+
+	p := destination.NewProvider(newTestClient(t, srv.URL), testRegistry(t))
+	_, err := p.PreviewImports(context.Background(), plan, state.EmptyState())
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "the spec sets definition_version 1, but the remote destination has version 2")
+}
