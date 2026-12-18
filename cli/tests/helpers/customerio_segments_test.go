@@ -48,54 +48,68 @@ func (f *fakeCustomerio) serve(t *testing.T) *httptest.Server {
 	return srv
 }
 
-func ensure(t *testing.T, f *fakeCustomerio, name string) (int, error) {
+func ensure(t *testing.T, f *fakeCustomerio) ([]int, error) {
 	t.Helper()
 	srv := f.serve(t)
 	return CustomerioSegments{BaseURL: srv.URL, AppAPIKey: stubAppValue, Client: srv.Client()}.
-		EnsureManual(context.Background(), name, "rudder-cli e2e")
+		EnsureManual(context.Background(), []string{"audience A", "audience B"}, "rudder-cli e2e")
 }
 
-func TestEnsureManualSegment(t *testing.T) {
+func TestEnsureManualSegments(t *testing.T) {
 	t.Parallel()
 
-	t.Run("reuses an existing manual segment", func(t *testing.T) {
+	t.Run("uses the two existing manual segments with the lowest ids, whatever their names", func(t *testing.T) {
 		t.Parallel()
 		f := &fakeCustomerio{segments: []customerioSegment{
+			{ID: 42, Name: "newsletter", Type: "manual"},
+			{ID: 3, Name: "all users", Type: "dynamic"},
 			{ID: 7, Name: "other", Type: "manual"},
-			{ID: 42, Name: "audience A", Type: "manual"},
+			{ID: 19, Name: "vip", Type: "manual"},
 		}}
 
-		id, err := ensure(t, f, "audience A")
+		ids, err := ensure(t, f)
 		require.NoError(t, err)
-		assert.Equal(t, 42, id)
+		assert.Equal(t, []int{7, 19}, ids)
 		assert.Empty(t, f.created)
 	})
 
-	t.Run("does not reuse a same-named segment that is not manual", func(t *testing.T) {
+	t.Run("creates only the shortfall", func(t *testing.T) {
 		t.Parallel()
-		f := &fakeCustomerio{segments: []customerioSegment{{ID: 42, Name: "audience A", Type: "dynamic"}}}
+		f := &fakeCustomerio{segments: []customerioSegment{{ID: 42, Name: "newsletter", Type: "manual"}}}
 
-		id, err := ensure(t, f, "audience A")
+		ids, err := ensure(t, f)
 		require.NoError(t, err)
-		assert.Equal(t, 900, id)
+		assert.Equal(t, []int{42, 900}, ids)
 		assert.Equal(t, []map[string]string{{"name": "audience A", "description": "rudder-cli e2e"}}, f.created)
 	})
 
-	t.Run("creates a missing segment", func(t *testing.T) {
+	t.Run("skips a name a non-manual segment holds, and fails when no name is left", func(t *testing.T) {
+		t.Parallel()
+		f := &fakeCustomerio{segments: []customerioSegment{{ID: 42, Name: "audience A", Type: "dynamic"}}}
+
+		_, err := ensure(t, f)
+		require.ErrorContains(t, err, "every name to create is taken")
+		assert.Equal(t, []map[string]string{{"name": "audience B", "description": "rudder-cli e2e"}}, f.created)
+	})
+
+	t.Run("creates both in an empty workspace", func(t *testing.T) {
 		t.Parallel()
 		f := &fakeCustomerio{}
 
-		id, err := ensure(t, f, "audience B")
+		ids, err := ensure(t, f)
 		require.NoError(t, err)
-		assert.Equal(t, 900, id)
-		assert.Equal(t, []map[string]string{{"name": "audience B", "description": "rudder-cli e2e"}}, f.created)
+		assert.Len(t, ids, 2)
+		assert.Equal(t, []map[string]string{
+			{"name": "audience A", "description": "rudder-cli e2e"},
+			{"name": "audience B", "description": "rudder-cli e2e"},
+		}, f.created)
 	})
 
 	t.Run("fails on a non-2xx answer without echoing the key", func(t *testing.T) {
 		t.Parallel()
 		f := &fakeCustomerio{status: http.StatusUnauthorized}
 
-		_, err := ensure(t, f, "audience A")
+		_, err := ensure(t, f)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "401")
 		assert.NotContains(t, err.Error(), stubAppValue)

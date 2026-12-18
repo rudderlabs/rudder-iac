@@ -63,12 +63,13 @@ func TestRETLConnectionsCustomerioAudience(t *testing.T) {
 
 	// The Customer.io credentials come from the environment, which CI fills
 	// from repository secrets. /setup refuses an audience id that is not a
-	// manual segment in that Customer.io workspace, so the two segments are
-	// found by name, or created once, and never deleted. Both reach the
+	// manual segment in that Customer.io workspace, so the suite lists the
+	// workspace's segments and uses two existing manual ones. It creates only
+	// the shortfall, and never deletes a segment. Both reach the
 	// fixtures through a var file written to the test's temp dir.
 	cio := customerioAudienceEnv(t)
-	segmentA := ensureManualSegment(t, cio, customerioAudienceSegmentA)
-	segmentB := ensureManualSegment(t, cio, customerioAudienceSegmentB)
+	segments := ensureManualSegments(t, cio)
+	segmentA, segmentB := segments[0], segments[1]
 	varFiles := []string{credentials, writeVarFile(t, map[string]any{
 		"CUSTOMERIO_AUDIENCE_SITE_ID":     cio.siteID,
 		"CUSTOMERIO_AUDIENCE_API_KEY":     cio.apiKey,
@@ -259,8 +260,9 @@ func assertCustomerioAudienceConnection(t *testing.T, connectionExternalID, dest
 	return actual.ID
 }
 
-// The two manual segments the audience connection writes to. update and
-// refused differ only in which one they name.
+// Names for the manual segments the suite creates when the Customer.io
+// workspace has fewer than two. Existing manual segments are used under
+// whatever name they have.
 const (
 	customerioAudienceSegmentA = "rudder-cli e2e audience A"
 	customerioAudienceSegmentB = "rudder-cli e2e audience B"
@@ -302,18 +304,22 @@ func customerioAudienceEnv(t *testing.T) customerioAudienceCredentials {
 	return creds
 }
 
-// ensureManualSegment returns the id of the named manual segment in the
-// Customer.io workspace, creating it if it does not exist.
-func ensureManualSegment(t *testing.T, cio customerioAudienceCredentials, name string) int {
+// ensureManualSegments returns the ids of two manual segments in the
+// Customer.io workspace: existing ones first, created only when the workspace
+// has fewer than two.
+func ensureManualSegments(t *testing.T, cio customerioAudienceCredentials) []int {
 	t.Helper()
 
 	baseURL, err := helpers.CustomerioAppAPIBaseURL(cio.region)
 	require.NoError(t, err)
 
-	id, err := helpers.CustomerioSegments{BaseURL: baseURL, AppAPIKey: cio.appAPIKey}.
-		EnsureManual(context.Background(), name, "Written by the rudder-cli e2e suite. Do not delete.")
-	require.NoError(t, err, "ensuring Customer.io manual segment %q", name)
-	return id
+	ids, err := helpers.CustomerioSegments{BaseURL: baseURL, AppAPIKey: cio.appAPIKey}.EnsureManual(
+		context.Background(),
+		[]string{customerioAudienceSegmentA, customerioAudienceSegmentB},
+		"Written by the rudder-cli e2e suite. Do not delete.",
+	)
+	require.NoError(t, err, "ensuring two Customer.io manual segments")
+	return ids
 }
 
 // writeVarFile writes vars to a var file in the test's temp dir, readable by

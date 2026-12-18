@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"time"
 )
 
@@ -48,34 +49,57 @@ type customerioSegment struct {
 	Type string `json:"type"`
 }
 
-// EnsureManual returns the id of the manual segment with this exact name,
-// creating it when there is none. A segment of the same name that is not
-// manual is never reused: a Reverse ETL audience can only write to a manual
-// segment. Segments are never deleted, so reruns reuse the same ones.
-func (c CustomerioSegments) EnsureManual(ctx context.Context, name, description string) (int, error) {
+// EnsureManual returns the ids of len(names) manual segments. It lists the
+// workspace's segments and takes the existing manual ones, lowest id first, so
+// reruns pick the same segments. It creates only the shortfall, under the
+// first unused names. A segment that is not manual is never used: a Reverse
+// ETL audience can only write to a manual segment. Segments are never deleted.
+func (c CustomerioSegments) EnsureManual(ctx context.Context, names []string, description string) ([]int, error) {
 	var listed struct {
 		Segments []customerioSegment `json:"segments"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/v1/segments", nil, &listed); err != nil {
-		return 0, fmt.Errorf("listing segments: %w", err)
-	}
-	for _, segment := range listed.Segments {
-		if segment.Name == name && segment.Type == "manual" {
-			return segment.ID, nil
-		}
+		return nil, fmt.Errorf("listing segments: %w", err)
 	}
 
-	body := map[string]any{"segment": map[string]string{"name": name, "description": description}}
-	var created struct {
-		Segment customerioSegment `json:"segment"`
+	var (
+		ids   []int
+		taken = map[string]bool{}
+	)
+	for _, segment := range listed.Segments {
+		taken[segment.Name] = true
+		if segment.Type == "manual" && segment.ID > 0 {
+			ids = append(ids, segment.ID)
+		}
 	}
-	if err := c.do(ctx, http.MethodPost, "/v1/segments", body, &created); err != nil {
-		return 0, fmt.Errorf("creating segment %q: %w", name, err)
+	slices.Sort(ids)
+	if len(ids) >= len(names) {
+		return ids[:len(names)], nil
 	}
-	if created.Segment.ID <= 0 {
-		return 0, fmt.Errorf("creating segment %q: response has no segment id", name)
+
+	for _, name := range names {
+		if len(ids) == len(names) {
+			break
+		}
+		if taken[name] {
+			continue
+		}
+		body := map[string]any{"segment": map[string]string{"name": name, "description": description}}
+		var created struct {
+			Segment customerioSegment `json:"segment"`
+		}
+		if err := c.do(ctx, http.MethodPost, "/v1/segments", body, &created); err != nil {
+			return nil, fmt.Errorf("creating segment %q: %w", name, err)
+		}
+		if created.Segment.ID <= 0 {
+			return nil, fmt.Errorf("creating segment %q: response has no segment id", name)
+		}
+		ids = append(ids, created.Segment.ID)
 	}
-	return created.Segment.ID, nil
+	if len(ids) < len(names) {
+		return nil, fmt.Errorf("found %d manual segments and every name to create is taken: want %d", len(ids), len(names))
+	}
+	return ids, nil
 }
 
 // do sends one request and decodes a 2xx response into out. An error names
