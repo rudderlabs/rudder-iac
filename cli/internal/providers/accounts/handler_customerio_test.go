@@ -156,3 +156,11 @@ func TestSupportsReference(t *testing.T) {
 		assert.False(t, SupportsReference(destinationType), destinationType)
 	}
 }
+
+func TestCanCreateFor(t *testing.T) {
+	assert.True(t, CanCreateFor("customerio_audience"))
+	// The Google Ads account is OAuth, so it can only be adopted.
+	assert.False(t, CanCreateFor("google_adwords_offline_conversions"))
+	assert.False(t, CanCreateFor("postgres"))
+	assert.False(t, CanCreateFor("webhook"))
+}

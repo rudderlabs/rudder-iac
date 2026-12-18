@@ -96,12 +96,17 @@ func validateAccountRef(graph *resources.Graph, accountID, destinationType strin
 	reference := "/config/" + accountConfigKey
 	account, exists := graph.GetResource(resources.URN(accountID, accounts.AccountResourceType))
 	if !exists {
-		return vrules.ValidationResult{
-			Reference: reference,
-			Message: fmt.Sprintf(
-				"account '%s' not found in the project. Adopt it with 'rudder-cli import workspace', or write the account's ID here instead of a reference",
-				accountID),
-		}, true
+		message := fmt.Sprintf(
+			"account '%s' not found in the project. Adopt it with 'rudder-cli import workspace', or write the account's ID here instead of a reference",
+			accountID)
+		// An OAuth account cannot be created from a spec, so the spec is
+		// offered only where apply can create the account.
+		if accounts.CanCreateFor(destinationType) {
+			message = fmt.Sprintf(
+				"account '%s' not found in the project. Add a 'kind: account' spec with id '%s', adopt it with 'rudder-cli import workspace', or write the account's ID here instead of a reference",
+				accountID, accountID)
+		}
+		return vrules.ValidationResult{Reference: reference, Message: message}, true
 	}
 	data, ok := account.RawData().(*accounts.AccountResource)
 	if !ok {

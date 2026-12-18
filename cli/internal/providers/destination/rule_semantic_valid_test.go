@@ -276,11 +276,13 @@ func TestSemanticValidRuleAccountMustBackTheDestinationType(t *testing.T) {
 	t.Run("an account not in the project", func(t *testing.T) {
 		t.Parallel()
 
+		// The CLI can create a DESTINATION_CUSTOMERIO_AUDIENCE_API_KEY account,
+		// so the message offers an account spec too.
 		results := runSemanticRule(t, customerioAudienceSpecWithAccount("#account:ghost"), resources.NewGraph())
 		assert.Equal(t, []vrules.ValidationResult{{
 			Reference: "/spec/config/rudder_account_id",
-			Message: "account 'ghost' not found in the project. Adopt it with 'rudder-cli import workspace', " +
-				"or write the account's ID here instead of a reference",
+			Message: "account 'ghost' not found in the project. Add a 'kind: account' spec with id 'ghost', " +
+				"adopt it with 'rudder-cli import workspace', or write the account's ID here instead of a reference",
 		}}, results)
 	})
 

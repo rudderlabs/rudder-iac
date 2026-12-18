@@ -1,6 +1,7 @@
 package customerioaudience_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions"
 	customerioaudience "github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/customerio_audience"
+	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/testutil"
 )
 
 func registeredVersions(t *testing.T) (v1, v2 *definitions.RegisteredDefinition) {
@@ -48,6 +50,9 @@ func TestDefinitionV2Validation(t *testing.T) {
 	for name, value := range map[string]string{
 		"reference":  "#account:cio-audience",
 		"literal id": "2vQyGzlGOX8Ga9XGxTiYdfVYuNL",
+		// An unresolved reference is validated as written, so a long spec id
+		// must not hit a length limit.
+		"reference to a long spec id": "#account:" + strings.Repeat("a", 120),
 	} {
 		t.Run("version 2 accepts an account "+name, func(t *testing.T) {
 			t.Parallel()
@@ -96,17 +101,47 @@ func TestDefinitionV2Validation(t *testing.T) {
 	}
 }
 
-func TestDefinitionV2RoundTrip(t *testing.T) {
+func TestDefinitionV2ConversionRoundTrip(t *testing.T) {
 	t.Parallel()
 
-	_, v2 := registeredVersions(t)
-
-	local := map[string]any{"rudder_account_id": "acc-1"}
-	api, err := v2.LocalToAPI(local)
-	require.NoError(t, err)
-	assert.Equal(t, map[string]any{"rudderAccountId": "acc-1"}, api)
-
-	back, err := v2.APIToLocal(api)
-	require.NoError(t, err)
-	assert.Equal(t, local, back)
+	def := customerioaudience.NewDefinitionV2()
+	testutil.AssertConversion(t, def.Properties, []testutil.ConversionCase{
+		{
+			Name:      "minimal",
+			LocalJSON: `{"rudder_account_id": "acc-1"}`,
+			APIJSON:   `{"rudderAccountId": "acc-1"}`,
+		},
+		{
+			Name: "full with connection mode and consent",
+			LocalJSON: `{
+				"rudder_account_id": "acc-1",
+				"connection_mode": {"warehouse": "cloud"},
+				"consent_management": {
+					"warehouse": [
+						{
+							"provider": "custom",
+							"resolution_strategy": "and",
+							"consents": ["one_warehouse", "two_warehouse"]
+						}
+					]
+				}
+			}`,
+			APIJSON: `{
+				"rudderAccountId": "acc-1",
+				"connectionMode": {"warehouse": "cloud"},
+				"consentManagement": {
+					"warehouse": [
+						{
+							"provider": "custom",
+							"resolutionStrategy": "and",
+							"consents": [
+								{"consent": "one_warehouse"},
+								{"consent": "two_warehouse"}
+							]
+						}
+					]
+				}
+			}`,
+		},
+	})
 }

@@ -740,6 +740,18 @@ func SupportsReference(destinationType string) bool {
 	return false
 }
 
+// CanCreateFor reports whether apply can create, from an account spec, an
+// account that backs a destination of this type. An OAuth account cannot be
+// created that way, only adopted.
+func CanCreateFor(destinationType string) bool {
+	for name, def := range registeredAccounts {
+		if !def.OAuth && BacksDestinationType(name, destinationType) {
+			return true
+		}
+	}
+	return false
+}
+
 // BacksDestinationType reports whether an account of this definition can be
 // the rudder_account_id of a destination of this type. The name prefix
 // matters: the RETL source definitions carry warehouse types (postgres,
