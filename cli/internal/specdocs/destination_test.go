@@ -735,6 +735,39 @@ func TestDescribeMarksUnverifiedTypes(t *testing.T) {
 	assert.Nil(t, webhook.Enable)
 }
 
+func TestZendeskVersionDocumentation(t *testing.T) {
+	t.Parallel()
+
+	docs, _ := newDestinations(t)
+	v1 := describe(t, docs, specdocs.DescribeOptions{Type: "zendesk", Version: ptr[int64](1)})
+	assert.True(t, v1.Verified)
+	assert.Nil(t, v1.Enable)
+	assert.Contains(t, fieldsByKey(v1), "api_token")
+	assert.NotContains(t, fieldsByKey(v1), "rudder_account_id")
+
+	v2 := describe(t, docs, specdocs.DescribeOptions{Type: "zendesk", Version: ptr[int64](2)})
+	assert.False(t, v2.Verified)
+	assert.Equal(t, map[string]string{
+		"RUDDERSTACK_CLI_EXPERIMENTAL":          "true",
+		"RUDDERSTACK_X_UNVERIFIED_DESTINATIONS": "true",
+	}, v2.Enable)
+	assert.True(t, fieldsByKey(v2)["rudder_account_id"].Required)
+	assert.NotContains(t, fieldsByKey(v2), "api_token")
+	assert.Equal(t, v2, describe(t, docs, specdocs.DescribeOptions{Type: "zendesk"}))
+
+	list, err := docs.List(specdocs.ListOptions{})
+	require.NoError(t, err)
+	for _, summary := range list.Destinations {
+		if summary.Type == "zendesk" {
+			assert.Equal(t, []int64{1, 2}, summary.DefinitionVersions)
+			assert.False(t, summary.Verified, "type-level listing describes the latest version")
+			assert.Equal(t, v2.Enable, summary.Enable)
+			return
+		}
+	}
+	require.Fail(t, "zendesk missing from destination listing")
+}
+
 func TestListFiltersBySource(t *testing.T) {
 	t.Parallel()
 

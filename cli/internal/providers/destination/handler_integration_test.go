@@ -10,12 +10,133 @@ import (
 
 	"github.com/rudderlabs/rudder-iac/api/client"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination"
+	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions"
+	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/zendesk"
+	zendeskv2 "github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/zendesk_v2"
 	ttypes "github.com/rudderlabs/rudder-iac/cli/internal/providers/transformations/types"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// A local HTTP server exercises the same create/update/readback conversion paths
+// as apply without requiring a live OAuth account or mutating a workspace.
+func TestHandlerImpl_ZendeskV2CreateUpdateRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	registry := definitions.NewRegistry()
+	require.NoError(t, registry.Register(zendesk.NewDefinition()))
+	require.NoError(t, registry.Register(zendeskv2.NewDefinition()))
+
+	var (
+		requests []client.Destination
+		stored   client.Destination
+		seenGet  bool
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			seenGet = true
+			assert.Equal(t, "/v2/destinations/dst-zendesk", r.URL.Path)
+			w.Header().Set("Content-Type", "application/json")
+			require.NoError(t, json.NewEncoder(w).Encode(map[string]any{"destination": stored}))
+			return
+		}
+		if r.Method == http.MethodPost {
+			assert.Equal(t, "/v2/destinations", r.URL.Path)
+		} else {
+			assert.Equal(t, http.MethodPut, r.Method)
+			assert.Equal(t, "/v2/destinations/dst-zendesk", r.URL.Path)
+		}
+		var payload client.Destination
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+		requests = append(requests, payload)
+		stored = payload
+		stored.ID = "dst-zendesk"
+		stored.ExternalID = "zendesk-prod"
+		w.Header().Set("Content-Type", "application/json")
+		require.NoError(t, json.NewEncoder(w).Encode(map[string]any{"destination": stored}))
+	}))
+	t.Cleanup(srv.Close)
+
+	c := newTestClient(t, srv.URL)
+	h := destination.NewHandler(c, registry)
+	spec := &destination.DestinationSpec{
+		ID: "zendesk-prod", DisplayName: "Zendesk Production", Type: "zendesk", Enabled: true,
+		DefinitionVersion: lo.ToPtr[int64](2),
+		Config: map[string]any{
+			"rudder_account_id": "oauth-zendesk-account",
+			"source_name":       "Acme Web",
+			"connection_mode":   map[string]any{"web": "cloud"},
+		},
+	}
+	extracted, err := h.Impl.ExtractResourcesFromSpec("zendesk.yaml", spec)
+	require.NoError(t, err)
+	created := extracted[spec.ID]
+	state, err := h.Impl.Create(t.Context(), created)
+	require.NoError(t, err)
+	assert.Equal(t, "dst-zendesk", state.ID)
+
+	updatedSpec := *spec
+	updatedSpec.DisplayName = "Zendesk Updated"
+	updatedSpec.Config = map[string]any{
+		"rudder_account_id":     "oauth-zendesk-account",
+		"source_name":           "Updated Web",
+		"search_by_external_id": true,
+		"connection_mode":       map[string]any{"web": "cloud"},
+	}
+	updated, err := h.Impl.ExtractResourcesFromSpec("zendesk.yaml", &updatedSpec)
+	require.NoError(t, err)
+	newState, err := h.Impl.Update(t.Context(), updated[spec.ID], created, state)
+	require.NoError(t, err)
+	assert.Equal(t, state, newState)
+
+	require.Len(t, requests, 2)
+	for _, request := range requests {
+		assert.Equal(t, "ZENDESK", request.Type)
+		assert.Equal(t, int64(2), request.Version)
+		var config map[string]any
+		require.NoError(t, json.Unmarshal(request.Config, &config))
+		assert.Equal(t, "oauth-zendesk-account", config["rudderAccountId"])
+		assert.NotContains(t, config, "email")
+		assert.NotContains(t, config, "apiToken")
+		assert.NotContains(t, config, "domain")
+	}
+	var createConfig, updateConfig map[string]any
+	require.NoError(t, json.Unmarshal(requests[0].Config, &createConfig))
+	require.NoError(t, json.Unmarshal(requests[1].Config, &updateConfig))
+	assert.Equal(t, map[string]any{
+		"rudderAccountId":             "oauth-zendesk-account",
+		"sourceName":                  "Acme Web",
+		"createUsersAsVerified":       false,
+		"sendGroupCallsWithoutUserId": false,
+		"removeUsersFromOrganization": false,
+		"searchByExternalId":          false,
+		"connectionMode":              map[string]any{"web": "cloud"},
+	}, createConfig)
+	assert.Equal(t, "Zendesk Updated", requests[1].Name)
+	assert.Equal(t, "Updated Web", updateConfig["sourceName"])
+	assert.Equal(t, true, updateConfig["searchByExternalId"])
+	assert.Equal(t, "ZENDESK", stored.Type)
+
+	readBack, err := c.Destinations.Get(t.Context(), "dst-zendesk")
+	require.NoError(t, err)
+	assert.True(t, seenGet)
+	remote, remoteState, err := h.Impl.MapRemoteToState(
+		&destination.RemoteDestination{Destination: readBack}, urnResolver{},
+	)
+	require.NoError(t, err)
+	assert.Equal(t, updated[spec.ID], remote)
+	assert.Equal(t, newState, remoteState)
+
+	v1, err := registry.GetByAPIType("ZENDESK", 1)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"api_token", "email"}, v1.SecretKeys())
+	assert.NotEmpty(t, v1.ValidateConfig(map[string]any{"rudder_account_id": "account"}))
+	assert.Empty(t, v1.ValidateConfig(map[string]any{
+		"api_token": "token", "email": "admin@example.com", "domain": "acme",
+	}))
+}
 
 // TestHandlerImpl_GA4RoundTrip exercises the full happy path against the real
 // registry converter: spec → extract → Create (camelCase payload) → remote

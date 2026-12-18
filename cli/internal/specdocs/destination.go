@@ -118,9 +118,10 @@ type DestinationList struct {
 	Destinations  []DestinationSummary `json:"destinations"`
 }
 
-// DestinationSummary is one type in the listing. SourceTypes holds source
-// tokens, the keys of connectionModes, not the source spec types --source
-// takes; `docs source` maps one to the other.
+// DestinationSummary is one type in the listing. Verified, Enable and
+// SourceTypes describe its latest definition version only; older versions can
+// have different verification status or source tokens. SourceTypes holds
+// connection tokens, not source spec types; `docs source` maps one to the other.
 type DestinationSummary struct {
 	Type               string            `json:"type"`
 	DisplayName        string            `json:"displayName"`

@@ -146,7 +146,16 @@ func suggestedVariable(id string, segments []string) string {
 // reported.
 func specSecretKeys(registry *definitions.Registry, spec sourceSpec) (secretKeys, jsonPathKeys []string) {
 	if def, err := registry.Get(spec.destinationType, spec.definitionVersion); err == nil {
-		return def.SecretKeys(), def.JSONPathSecretKeys()
+		secretKeys, jsonPathKeys = def.SecretKeys(), def.JSONPathSecretKeys()
+		// Zendesk v2 rejects v1 credentials, but a stale spec can still hold
+		// their values. Treat them as secrets in diagnostics and source checks
+		// without admitting them to v2's config or API payload.
+		if spec.destinationType == "zendesk" && spec.definitionVersion == 2 {
+			if legacy, err := registry.Get("zendesk", 1); err == nil {
+				secretKeys = appendNew(secretKeys, legacy.SecretKeys())
+			}
+		}
+		return secretKeys, jsonPathKeys
 	}
 
 	versions, err := registry.Versions(spec.destinationType)

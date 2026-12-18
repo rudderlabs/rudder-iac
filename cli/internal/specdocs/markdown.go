@@ -100,7 +100,7 @@ func RenderDestinationListMarkdown(w io.Writer, list DestinationList) error {
 	p := &printer{w: w}
 	p.linef("# Destination types, rudder-cli %s", list.CLIVersion)
 	p.line("")
-	p.line("Run `rudder-cli docs destination <type>` for the keys a type accepts.")
+	p.line("Run `rudder-cli docs destination <type>` for the keys the latest version accepts, or use `--definition-version` for an earlier version. Verification and source tokens below describe only the latest version.")
 	p.line("")
 	p.line("| type | display name | API type | definition versions | verified | source tokens |")
 	p.line("| --- | --- | --- | --- | --- | --- |")
@@ -116,12 +116,15 @@ func RenderDestinationListMarkdown(w io.Writer, list DestinationList) error {
 			verified = "no"
 			enable = d.Enable
 		}
+		if len(d.DefinitionVersions) > 1 {
+			verified += fmt.Sprintf(" (v%d)", d.DefinitionVersions[len(d.DefinitionVersions)-1])
+		}
 		p.row(code(d.Type), d.DisplayName, d.APIType, strings.Join(versions, ", "), verified, strings.Join(d.SourceTypes, ", "))
 	}
 
 	if enable != nil {
 		p.line("")
-		p.line("An unverified type registers only with " + envAssignments(enable) + ".")
+		p.line("An unverified definition version registers only with " + envAssignments(enable) + ". Earlier versions may have a different status; check `rudder-cli docs destination <type> --definition-version <version>` before assuming they need those flags.")
 	}
 	return p.err
 }
