@@ -20,9 +20,12 @@ jobs:
     # Shares the mutex with test-with-coverage.yml's e2e job: both destroy and
     # snapshot the same workspace, so they must never overlap. Concurrency groups
     # are repository-wide, so the matching name serializes across workflows.
+    # queue: max must match too, or this job's arrival may cancel a waiting merge
+    # group run.
     concurrency:
       group: test-and-upload-code-coverage
       cancel-in-progress: false
+      queue: max
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
