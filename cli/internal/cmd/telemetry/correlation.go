@@ -65,10 +65,8 @@ func SessionID() string {
 // auth logout after it reports, so a session never spans two logins and every
 // API call in it belongs to one user.
 func ResetSession() {
-	if !telemetryReady() {
-		return
-	}
-
+	// No telemetryReady check: a DO_NOT_TRACK logout must still clear the
+	// session a tracked run left on disk, or the next user inherits it.
 	run.Lock()
 	defer run.Unlock()
 
@@ -79,7 +77,9 @@ func ResetSession() {
 		return
 	}
 	state.SessionID = ""
-	_ = writeState(path, state)
+	if err := writeState(path, state); err != nil {
+		log.Debug("could not clear the telemetry session", "error", err)
+	}
 }
 
 // runCorrelationIDs returns this run's ids and keeps its session for the rest
@@ -121,13 +121,23 @@ func correlationIDs(path string, started, now time.Time, pinned string) (session
 	if freshSalt {
 		state.Salt = uuid.NewString()
 	}
+	sessionID = state.SessionID
 	switch {
 	case pinned != "":
-		state.SessionID = pinned
+		// The event keeps the pinned session. The file only does when it still
+		// holds it: a login or logout in another terminal may have replaced or
+		// cleared it, and writing the old id back would link two accounts.
+		sessionID = pinned
+		if state.SessionID == pinned {
+			state.LastSeen = now
+		}
 	case state.SessionID == "" || started.Sub(state.LastSeen) > sessionIdle:
-		state.SessionID = uuid.NewString()
+		sessionID = uuid.NewString()
+		state.SessionID = sessionID
+		state.LastSeen = now
+	default:
+		state.LastSeen = now
 	}
-	state.LastSeen = now
 
 	// Without the write the ids last for this command only, which still sends
 	// nothing it should not.
@@ -138,13 +148,13 @@ func correlationIDs(path string, started, now time.Time, pinned string) (session
 	// No project_id counts the run once; a unique one counts it as a project.
 	root := projectRoot()
 	if root == "" || (freshSalt && !saved) {
-		return state.SessionID, ""
+		return sessionID, ""
 	}
 
 	mac := hmac.New(sha256.New, []byte(state.Salt))
 	mac.Write([]byte(root))
 
-	return state.SessionID, hex.EncodeToString(mac.Sum(nil))
+	return sessionID, hex.EncodeToString(mac.Sum(nil))
 }
 
 // writeState replaces the file in one rename, so a command running at the same

@@ -114,14 +114,36 @@ func TestRunSession(t *testing.T) {
 		assert.NotEqual(t, before, SessionID())
 	})
 
-	t.Run("a reset with telemetry off changes nothing", func(t *testing.T) {
+	t.Run("a reset with telemetry off still clears the session", func(t *testing.T) {
 		path := useTempState(t)
 		require.NoError(t, writeState(path, localState{Salt: "s", SessionID: "kept", LastSeen: time.Now()}))
 		useReady(t, false)
 
 		ResetSession()
 
-		assert.Equal(t, "kept", readState(path).SessionID)
+		assert.Empty(t, readState(path).SessionID)
+	})
+
+	t.Run("a command that pinned an older session does not write it back", func(t *testing.T) {
+		path := useTempState(t)
+		now := time.Now()
+		require.NoError(t, writeState(path, localState{Salt: "s", SessionID: "s2", LastSeen: now}))
+
+		got, _ := correlationIDs(path, now, now, "s1")
+
+		assert.Equal(t, "s1", got)
+		assert.Equal(t, "s2", readState(path).SessionID)
+	})
+
+	t.Run("a command that pinned a session cleared by logout does not revive it", func(t *testing.T) {
+		path := useTempState(t)
+		now := time.Now()
+		require.NoError(t, writeState(path, localState{Salt: "s", LastSeen: now}))
+
+		got, _ := correlationIDs(path, now, now, "s1")
+
+		assert.Equal(t, "s1", got)
+		assert.Empty(t, readState(path).SessionID)
 	})
 }
 
