@@ -56,10 +56,8 @@ func NewCmdRetlSource() *cobra.Command {
 			retlSourceImportLog.Debug("importing remote RETL SQL Model to local configuration")
 
 			defer func() {
-				telemetry.TrackCommand(telemetry.CommandName(cmd), err, []telemetry.KV{
-					{K: "localID", V: localID},
-					{K: "remoteID", V: remoteID},
-				}...)
+				// No ids: a local id is a resource name, which telemetry never carries.
+				telemetry.TrackCommand(telemetry.CommandName(cmd), err)
 			}()
 
 			// Get dependencies

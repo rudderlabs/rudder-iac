@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -167,10 +166,9 @@ func trackCommand(command string, err error, extras ...KV) {
 	}
 }
 
-// eventProps builds the properties of a command event. The one thing it drops
-// is the location flags a command passes, since those are paths; project_id
-// below is what stands in for them. Everything else a caller puts in extras is
-// sent as it is, so a caller decides what not to pass.
+// eventProps builds the properties of a command event. It drops every key that
+// is not in collected, so a path, a message or a name a caller passes by
+// mistake is not sent.
 func eventProps(command string, err error, extras ...KV) map[string]interface{} {
 	props := map[string]interface{}{
 		"command": command,
@@ -181,12 +179,7 @@ func eventProps(command string, err error, extras ...KV) map[string]interface{} 
 		props[extra.K] = extra.V
 	}
 
-	// The location flags are paths. The callers no longer pass them; these two
-	// stay so that a caller adding one back does not start sending paths.
-	delete(props, "location")
-	delete(props, "sqlLocation")
-
-	sessionID, projectID := correlationIDs(stateFile(), processStart, time.Now())
+	sessionID, projectID := runCorrelationIDs()
 	props["session_id"] = sessionID
 	if projectID != "" {
 		props["project_id"] = projectID
@@ -207,6 +200,12 @@ func eventProps(command string, err error, extras ...KV) map[string]interface{} 
 
 	if id, _ := workspaceID.Load().(string); id != "" {
 		props["workspace_id"] = id
+	}
+
+	for key := range props {
+		if !collected[key] {
+			delete(props, key)
+		}
 	}
 
 	return props

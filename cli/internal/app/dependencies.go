@@ -11,6 +11,7 @@ import (
 	esClient "github.com/rudderlabs/rudder-iac/api/client/event-stream"
 	retlClient "github.com/rudderlabs/rudder-iac/api/client/retl"
 	"github.com/rudderlabs/rudder-iac/cli/internal/auth"
+	cmdtelemetry "github.com/rudderlabs/rudder-iac/cli/internal/cmd/telemetry"
 	"github.com/rudderlabs/rudder-iac/cli/internal/config"
 	"github.com/rudderlabs/rudder-iac/cli/internal/project"
 	"github.com/rudderlabs/rudder-iac/cli/internal/project/importmanifest"
@@ -185,6 +186,8 @@ func setupClient(token, version string, options ...client.Option) (*client.Clien
 	return client.New(token, append([]client.Option{
 		client.WithBaseURL(cfg.APIURL),
 		client.WithUserAgent(telemetry.UserAgent(version)),
+		// Empty, and so no header, when telemetry is off.
+		client.WithSessionID(cmdtelemetry.SessionID()),
 		client.WithRegionDiscovery(),
 	}, options...)...)
 }
