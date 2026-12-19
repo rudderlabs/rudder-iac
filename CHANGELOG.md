@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.2.0](https://github.com/rudderlabs/rudder-iac/compare/v2.1.0...v2.2.0) (2026-12-19)
+
+
+### Features
+
+* **destination:** customerio_audience version 2 with a linked account (DEX-1329) ([#1117](https://github.com/rudderlabs/rudder-iac/issues/1117)) ([4d4ea3a](https://github.com/rudderlabs/rudder-iac/commit/4d4ea3a4fa390c7bdf1c276782bfc00176f1be8c))
+* **retl:** manage Customer.io rETL connections (DEX-1316) ([#1111](https://github.com/rudderlabs/rudder-iac/issues/1111)) ([8f15bd8](https://github.com/rudderlabs/rudder-iac/commit/8f15bd81d0a8c993fda520a3f554b246f90a2d3f))
+
+
+### Miscellaneous
+
+* **ci:** align Dependabot config and PR workflow gates ([#1097](https://github.com/rudderlabs/rudder-iac/issues/1097)) ([b5c4031](https://github.com/rudderlabs/rudder-iac/commit/b5c4031e71aa1c3abbcc26a203e17ca49ca69f68))
+* **deps:** bump golang.org/x/crypto from 0.46.0 to 0.52.0 ([#1078](https://github.com/rudderlabs/rudder-iac/issues/1078)) ([b3d8a37](https://github.com/rudderlabs/rudder-iac/commit/b3d8a37bf8c03429f8153d70d3c0c6d6ae13a28b))
+* **deps:** bump the npm_and_yarn group across 1 directory with 2 updates ([#1080](https://github.com/rudderlabs/rudder-iac/issues/1080)) ([09b0450](https://github.com/rudderlabs/rudder-iac/commit/09b045062393c593e2c1092e872152dc6a2254a7))
+* **deps:** bump the pip-deps group in /cli/tests/e2e-sdk with 5 updates ([#1102](https://github.com/rudderlabs/rudder-iac/issues/1102)) ([ccb05cf](https://github.com/rudderlabs/rudder-iac/commit/ccb05cffa7401fa3f11ede01dbaf930ba99975f4))
+
 ## [2.1.0](https://github.com/rudderlabs/rudder-iac/compare/v2.0.0...v2.1.0) (2026-12-15)
 
 
