@@ -139,9 +139,17 @@ func correlationIDs(path string, started, now time.Time, pinned string) (session
 		state.LastSeen = now
 	}
 
-	// Without the write the ids last for this command only, which still sends
-	// nothing it should not.
-	saved := writeState(path, state) == nil
+	// A pinned id that is not the stored one means another command moved the
+	// session on while this one ran. Leave the file alone: writing it back, even
+	// unchanged, can undo a login or logout that finished after the read above.
+	// A fresh salt still needs saving.
+	stale := pinned != "" && state.SessionID != pinned
+	saved := true
+	if !stale || freshSalt {
+		// Without the write the ids last for this command only, which still sends
+		// nothing it should not.
+		saved = writeState(path, state) == nil
+	}
 
 	// A fresh salt that could not be saved is fresh again on the next command,
 	// so its hash never repeats and every run would look like its own project.

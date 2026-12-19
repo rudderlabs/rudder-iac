@@ -129,10 +129,12 @@ func TestRunSession(t *testing.T) {
 		now := time.Now()
 		require.NoError(t, writeState(path, localState{Salt: "s", SessionID: "s2", LastSeen: now}))
 
-		got, _ := correlationIDs(path, now, now, "s1")
+		got, _ := correlationIDs(path, now.Add(time.Minute), now.Add(time.Minute), "s1")
 
 		assert.Equal(t, "s1", got)
-		assert.Equal(t, "s2", readState(path).SessionID)
+		after := readState(path)
+		assert.Equal(t, "s2", after.SessionID)
+		assert.True(t, after.LastSeen.Equal(now), "the file is left as it was")
 	})
 
 	t.Run("a command that pinned a session cleared by logout does not revive it", func(t *testing.T) {
@@ -140,10 +142,12 @@ func TestRunSession(t *testing.T) {
 		now := time.Now()
 		require.NoError(t, writeState(path, localState{Salt: "s", LastSeen: now}))
 
-		got, _ := correlationIDs(path, now, now, "s1")
+		got, _ := correlationIDs(path, now.Add(time.Minute), now.Add(time.Minute), "s1")
 
 		assert.Equal(t, "s1", got)
-		assert.Empty(t, readState(path).SessionID)
+		after := readState(path)
+		assert.Empty(t, after.SessionID)
+		assert.True(t, after.LastSeen.Equal(now), "the file is left as it was")
 	})
 }
 
