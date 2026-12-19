@@ -20,4 +20,4 @@ spec:
           - from: email
             to: email
         destination_config:
-          audience_id: 12345
+          audience_id: {{ .CUSTOMERIO_AUDIENCE_SEGMENT_A }}

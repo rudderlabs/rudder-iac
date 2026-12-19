@@ -16,11 +16,11 @@ import (
 )
 
 // accountConfigKey is the local config key holding the integration account a
-// destination authenticates with. Three destination types declare it today
-// (google_adwords_offline_conversions, linkedin_ads,
-// bingads_offline_conversions), all under this one name, so the reference
-// support keys on the config key itself rather than on a per-definition flag:
-// a destination without the key is never touched by any of this.
+// destination authenticates with. Every destination type that declares one
+// uses this name, so the reference support keys on the config key itself
+// rather than on a per-definition flag: a destination without the key is never
+// touched by any of this. Which types accept a reference is
+// accounts.SupportsReference's to say.
 const accountConfigKey = "rudder_account_id"
 
 // accountRefPrefix is the scalar reference form, matching the "#<kind>:<id>"

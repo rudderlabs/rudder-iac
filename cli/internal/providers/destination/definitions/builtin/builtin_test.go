@@ -21,8 +21,9 @@ func TestNewRegistryRegistersTheTable(t *testing.T) {
 		}
 		assert.Equal(t, entry.Verified, IsVerified(def.Type, def.Version), def.Type)
 	}
-	slices.Sort(verified)
-	slices.Sort(all)
+	// SupportedTypes lists a type once however many versions it registers.
+	verified = slices.Compact(slices.Sorted(slices.Values(verified)))
+	all = slices.Compact(slices.Sorted(slices.Values(all)))
 
 	off, err := NewRegistry(false)
 	require.NoError(t, err)

@@ -35,6 +35,9 @@ func (h *HandlerImpl) previewImport(ctx context.Context, data *DestinationResour
 	if err != nil {
 		return nil, false, fmt.Errorf("getting destination: %w", err)
 	}
+	if err := checkDefinitionVersion(data.DefinitionVersion, remote.Version); err != nil {
+		return nil, false, err
+	}
 	registered, err := h.registry.GetByAPIType(remote.Type, remote.Version)
 	if err != nil {
 		return nil, false, fmt.Errorf("getting destination definition: %w", err)

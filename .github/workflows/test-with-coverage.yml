@@ -213,6 +213,13 @@ jobs:
           # so a local `go test ./cli/...` does not apply to whatever workspace
           # ~/.rudder/config.json names; in this lane it is always on.
           RUN_RETL_E2E: "1"
+          # The Customer.io workspace TestRETLConnectionsCustomerioAudience writes
+          # to. The suite fails, naming each missing one, when a secret is unset.
+          # The region is optional and defaults to US.
+          CUSTOMERIO_AUDIENCE_SITE_ID: ${{ secrets.CUSTOMERIO_AUDIENCE_SITE_ID }}
+          CUSTOMERIO_AUDIENCE_API_KEY: ${{ secrets.CUSTOMERIO_AUDIENCE_API_KEY }}
+          CUSTOMERIO_AUDIENCE_APP_API_KEY: ${{ secrets.CUSTOMERIO_AUDIENCE_APP_API_KEY }}
+          CUSTOMERIO_AUDIENCE_REGION: ${{ vars.CUSTOMERIO_AUDIENCE_REGION }}
           # Gates TestImportReferencesManagedTransformation. A literal, not a
           # repository variable: a gate wired to an undefined variable silently never
           # runs. The gate only keeps a local `go test ./cli/...` off whatever

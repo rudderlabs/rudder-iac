@@ -82,7 +82,11 @@ func readSecretLines(registry *definitions.Registry, ctx *vrules.ValidationConte
 		return &secretLines{}
 	}
 	spec := readSourceSpec(ctx.Spec)
-	secretKeys, _ := specSecretKeys(registry, spec)
+	// A spec may still carry a key that another version of its type holds
+	// secret, such as a version 1 key left in a version 2 spec, and the error
+	// that reports the key prints its line. Masking a line that holds no
+	// secret costs nothing, so every version's keys count here.
+	secretKeys, _ := typeSecretKeys(registry, spec.destinationType)
 	lines := &secretLines{config: spec.config, secretKeys: secretKeys, asWritten: map[string]bool{}}
 	for _, slot := range readSecretSlots(registry, ctx) {
 		if slot.referencesVariable() {

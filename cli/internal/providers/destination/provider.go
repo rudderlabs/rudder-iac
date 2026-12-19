@@ -116,13 +116,17 @@ func (p *Provider) PreviewImports(ctx context.Context, plan *planner.Plan, st *s
 	return result, nil
 }
 
-// CheckPlan refuses a destination linked to a transformation the same plan
-// creates. A new transformation is published only once the apply finishes, and
-// the API links a destination only to a published one, so the link would fail
+// CheckPlan refuses a destination update to a lower definition version (see
+// checkDefinitionDowngrades), and a destination linked to a transformation the
+// same plan creates. A new transformation is published only once the apply
+// finishes, and the API links a destination only to a published one, so the link would fail
 // partway through every apply. Drop this check once transformations are
 // published before their dependents run. See provider.PlanChecker.
 func (p *Provider) CheckPlan(_ context.Context, plan *planner.Plan, st *state.State) error {
 	if err := checkAdoptedAccountLiterals(plan, st); err != nil {
+		return err
+	}
+	if err := checkDefinitionDowngrades(plan, st); err != nil {
 		return err
 	}
 
@@ -149,6 +153,53 @@ func (p *Provider) CheckPlan(_ context.Context, plan *planner.Plan, st *state.St
 		"transformation can be linked. Apply the new transformation first without the link (leave a new "+
 		"destination's transformation unset, and keep an existing destination's current one), then link "+
 		"it in a second apply:\n  %s", strings.Join(refused, "\n  "))
+}
+
+// checkDefinitionDowngrades refuses a plan that updates a destination to a
+// lower definition version than the remote one. config-backend refuses the
+// update, and refusing at plan time keeps it from failing partway through an
+// apply whose earlier operations have committed. An import onto a destination
+// with a higher version is refused by previewImport, which reads the remote.
+func checkDefinitionDowngrades(plan *planner.Plan, st *state.State) error {
+	if st == nil {
+		return nil
+	}
+	var refused []string
+	for _, op := range plan.Operations {
+		if op.Type != planner.Update {
+			continue
+		}
+		wanted, ok := op.Resource.RawData().(*DestinationResource)
+		if !ok {
+			continue
+		}
+		current := st.GetResource(op.Resource.URN())
+		if current == nil {
+			continue
+		}
+		remote, ok := current.InputRaw.(*DestinationResource)
+		if !ok {
+			continue
+		}
+		if err := checkDefinitionVersion(wanted.DefinitionVersion, remote.DefinitionVersion); err != nil {
+			refused = append(refused, fmt.Sprintf("%s: %s", op.Resource.URN(), err))
+		}
+	}
+	if len(refused) == 0 {
+		return nil
+	}
+	return fmt.Errorf("cannot move a destination to a lower definition version:\n  %s", strings.Join(refused, "\n  "))
+}
+
+// checkDefinitionVersion refuses a spec version lower than the remote one.
+// A higher version is an upgrade config-backend performs.
+func checkDefinitionVersion(wanted, remote int64) error {
+	if wanted >= remote {
+		return nil
+	}
+	return fmt.Errorf("the spec sets definition_version %d, but the remote destination has version %d. "+
+		"A destination cannot move to a lower definition version: set definition_version %d, "+
+		"or create a new destination with a new id", wanted, remote, remote)
 }
 
 // LoadLegacySpec rejects legacy spec versions — destinations are v1-only.

@@ -14,6 +14,7 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/provider"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions"
+	customerioaudience "github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/customerio_audience"
 	"github.com/rudderlabs/rudder-iac/cli/internal/validation/docs/docstest"
 	"github.com/rudderlabs/rudder-iac/cli/internal/validation/renderer"
 	"github.com/rudderlabs/rudder-iac/cli/internal/varsubst"
@@ -730,4 +731,42 @@ spec:
 			}
 		})
 	}
+}
+
+// A version 2 customerio_audience spec has no secret keys of its own, but a
+// spec copied from version 1 may still carry a literal key. The syntax rule
+// reports the key as unknown, and its line stays masked, since masking uses
+// the secret keys of every registered version of the type.
+func TestValidateMasksSecretOfAnotherVersion(t *testing.T) {
+	t.Parallel()
+
+	registry := definitions.NewRegistry()
+	require.NoError(t, registry.Register(customerioaudience.NewDefinition()))
+	require.NoError(t, registry.Register(customerioaudience.NewDefinitionV2()))
+
+	var out bytes.Buffer
+	err := docstest.Load(
+		destinationProvider(t, registry),
+		map[string]string{"cio.yaml": `version: rudder/v1
+kind: destination
+metadata:
+  name: cio-audience
+spec:
+  id: cio-audience
+  display_name: Customer.io Audience
+  type: customerio_audience
+  definition_version: 2
+  enabled: true
+  config:
+    rudder_account_id: '#account:cio'
+    api_key: fake-literal-v1-key
+`},
+		varsubst.NewSubstitutor(mapResolver(nil)),
+		renderer.NewTextRenderer(&out),
+	)
+	require.Error(t, err)
+
+	assert.Contains(t, out.String(), `unknown config field "api_key"`)
+	assert.Contains(t, out.String(), "api_key: ***")
+	assert.NotContains(t, out.String(), "fake-literal-v1-key")
 }
