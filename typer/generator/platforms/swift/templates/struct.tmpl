@@ -25,7 +25,9 @@ public struct {{ .Name }} {
 {{- end }}
 
 {{- $hasRequired := false }}
-{{- range .Properties }}{{- if not .Optional }}{{- $hasRequired = true }}{{- end }}{{- end }}
+{{- range .Properties }}{{- if and (not .Optional) (not .Merge) }}{{- $hasRequired = true }}{{- end }}{{- end }}
+{{- $hasMerge := false }}
+{{- range .Properties }}{{- if .Merge }}{{- $hasMerge = true }}{{- end }}{{- end }}
 {{- $hasOptional := false }}
 {{- range .Properties }}{{- if .Optional }}{{- $hasOptional = true }}{{- end }}{{- end }}
 {{- $initProps := filterNonConstant .Properties }}
@@ -50,10 +52,10 @@ public struct {{ .Name }} {
 {{- if not .Properties }}
         return [:]
 {{- else if $hasRequired }}
-        {{ if $hasOptional }}var{{ else }}let{{ end }} props: [String: Any] = [
+        {{ if or $hasOptional $hasMerge }}var{{ else }}let{{ end }} props: [String: Any] = [
 {{- $needComma := false }}
 {{- range .Properties }}
-{{- if not .Optional }}
+{{- if and (not .Optional) (not .Merge) }}
 {{- if $needComma }},{{ end }}
             "{{ escapeString .SerialName }}": {{ .SerializeExpr }}
 {{- $needComma = true }}
@@ -66,6 +68,11 @@ public struct {{ .Name }} {
 {{- range .Properties }}
 {{- if .Optional }}
         if let {{ .Name }} = {{ .Name }} { props["{{ escapeString .SerialName }}"] = {{ .SerializeExpr }} }
+{{- end }}
+{{- end }}
+{{- range .Properties }}
+{{- if .Merge }}
+        props.merge({{ .SerializeExpr }}) { _, new in new }
 {{- end }}
 {{- end }}
 {{- if .Properties }}

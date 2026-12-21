@@ -1,0 +1,14 @@
+version: rudder/v1
+kind: destination
+metadata:
+  name: e2e-retl-customerio-audience
+spec:
+  id: e2e-retl-customerio-audience
+  display_name: E2E Customer.io Audience
+  type: customerio_audience
+  enabled: true
+  definition_version: 2
+  config:
+    rudder_account_id: "#account:e2e-cio-account"
+    connection_mode:
+      warehouse: cloud

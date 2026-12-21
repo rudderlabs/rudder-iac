@@ -26,7 +26,11 @@ data class {{ .Name }}(
 {{- end }}
 fun {{ .Name }}.rudderSerialize(): JsonObject = buildJsonObject {
 {{- range .Properties }}
-{{- if .Nullable }}
+{{- if .Flatten }}
+    for ((key, value) in {{ .Name }}.rudderSerialize()) {
+        put(key, value)
+    }
+{{- else if .Nullable }}
     if ({{ .Name }} != null) {
         put("{{ escapeString .SerialName }}", {{ .Name }}.rudderSerialize())
     }

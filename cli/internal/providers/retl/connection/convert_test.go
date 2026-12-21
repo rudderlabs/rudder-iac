@@ -45,6 +45,17 @@ func backendResponse(request *retlClient.CreateRETLConnectionRequest) *retlClien
 		SyncSettings: mergedSyncSettings(request.SyncSettings),
 	}
 
+	// A destination-specific flow stores identifiers and mappings apart, so
+	// both come back as sent, and destinationConfig is echoed as stored.
+	if len(request.DestinationConfig) > 0 {
+		conn.Identifiers = request.Identifiers
+		if len(request.Mappings) > 0 {
+			conn.Mappings = request.Mappings
+		}
+		conn.DestinationConfig = request.DestinationConfig
+		return conn
+	}
+
 	if request.Object == "" {
 		for _, mapping := range slices.Concat(request.Identifiers, request.Mappings) {
 			if mapping.To == UserIDTarget || mapping.To == AnonymousIDTarget {
@@ -87,7 +98,9 @@ func mergedSyncSettings(settings *retlClient.SyncSettings) *retlClient.SyncSetti
 			LogRetentionInDays: lo.ToPtr(30),
 			SnapshotsToRetain:  lo.ToPtr(5),
 		},
-		FailedKeysConfig: &retlClient.FailedKeysConfig{EnableFailedKeysRetry: lo.ToPtr(true)},
+		FailedKeysConfig:        &retlClient.FailedKeysConfig{EnableFailedKeysRetry: lo.ToPtr(true)},
+		ErrorDetailsConfig:      &retlClient.ErrorDetailsConfig{Enabled: lo.ToPtr(false), RetentionInDays: lo.ToPtr(30)},
+		MembershipHistoryConfig: &retlClient.MembershipHistoryConfig{Enabled: lo.ToPtr(false)},
 	}
 	if settings == nil {
 		return merged
@@ -105,6 +118,20 @@ func mergedSyncSettings(settings *retlClient.SyncSettings) *retlClient.SyncSetti
 	}
 	if failed := settings.FailedKeysConfig; failed != nil && failed.EnableFailedKeysRetry != nil {
 		merged.FailedKeysConfig.EnableFailedKeysRetry = failed.EnableFailedKeysRetry
+	}
+	if details := settings.ErrorDetailsConfig; details != nil {
+		if details.Enabled != nil {
+			merged.ErrorDetailsConfig.Enabled = details.Enabled
+		}
+		if details.RetentionInDays != nil {
+			merged.ErrorDetailsConfig.RetentionInDays = details.RetentionInDays
+		}
+	}
+	if membership := settings.MembershipHistoryConfig; membership != nil {
+		if membership.Enabled != nil {
+			merged.MembershipHistoryConfig.Enabled = membership.Enabled
+		}
+		merged.MembershipHistoryConfig.RetentionInDays = membership.RetentionInDays
 	}
 	return merged
 }
@@ -195,8 +222,7 @@ func TestToCreateRequest(t *testing.T) {
 		Event:         &retlClient.Event{Type: retlClient.EventTypeTrack, Name: "signup"},
 		CursorColumn:  "updated_at",
 		SyncSettings: &retlClient.SyncSettings{
-			SyncLogsConfig:   &retlClient.SyncLogsConfig{Enabled: lo.ToPtr(false), LogRetentionInDays: lo.ToPtr(30), SnapshotsToRetain: lo.ToPtr(5)},
-			FailedKeysConfig: &retlClient.FailedKeysConfig{EnableFailedKeysRetry: lo.ToPtr(true)},
+			SyncLogsConfig: &retlClient.SyncLogsConfig{Enabled: lo.ToPtr(false), LogRetentionInDays: lo.ToPtr(30), SnapshotsToRetain: lo.ToPtr(5)},
 		},
 	}, request)
 
@@ -215,8 +241,7 @@ func TestToCreateRequest(t *testing.T) {
 		"event": {"type": "track", "name": "signup"},
 		"cursorColumn": "updated_at",
 		"syncSettings": {
-			"syncLogsConfig": {"enabled": false, "logRetentionInDays": 30, "snapshotsToRetain": 5},
-			"failedKeysConfig": {"enableFailedKeysRetry": true}
+			"syncLogsConfig": {"enabled": false, "logRetentionInDays": 30, "snapshotsToRetain": 5}
 		}
 	}`, string(body))
 }
@@ -224,8 +249,9 @@ func TestToCreateRequest(t *testing.T) {
 func TestToCreateRequestOmitsAbsentOptionals(t *testing.T) {
 	t.Parallel()
 
-	// Nothing optional is set: no event, object, cursor column or constants,
-	// and sync settings that match what the server fills in by itself.
+	// Nothing optional is set: no event, object, cursor column or constants.
+	// Sync settings the spec names are sent even at their defaults, except a
+	// default membership history, which older backends reject.
 	config := jsonMapperConfig()
 	config.SyncSettings = completeSettings(true, 30, 5, true)
 
@@ -244,7 +270,12 @@ func TestToCreateRequestOmitsAbsentOptionals(t *testing.T) {
 		"schedule": {"type": "basic", "everyMinutes": 30},
 		"syncBehaviour": "upsert",
 		"identifiers": [{"from": "id", "to": "user_id"}],
-		"mappings": [{"from": "email", "to": "traits.email"}]
+		"mappings": [{"from": "email", "to": "traits.email"}],
+		"syncSettings": {
+			"syncLogsConfig": {"enabled": true, "logRetentionInDays": 30, "snapshotsToRetain": 5},
+			"failedKeysConfig": {"enableFailedKeysRetry": true},
+			"errorDetailsConfig": {"enabled": false, "retentionInDays": 30}
+		}
 	}`, string(body))
 }
 
@@ -323,8 +354,7 @@ func TestToUpdateRequest(t *testing.T) {
 		Mappings:    lo.ToPtr([]retlClient.Mapping{{From: "email", To: "traits.email"}}),
 		Constants:   lo.ToPtr([]retlClient.Constant{{Key: "source", Value: "warehouse"}}),
 		SyncSettings: &retlClient.SyncSettings{
-			SyncLogsConfig:   &retlClient.SyncLogsConfig{Enabled: lo.ToPtr(true), LogRetentionInDays: lo.ToPtr(90), SnapshotsToRetain: lo.ToPtr(5)},
-			FailedKeysConfig: &retlClient.FailedKeysConfig{EnableFailedKeysRetry: lo.ToPtr(true)},
+			SyncLogsConfig: &retlClient.SyncLogsConfig{Enabled: lo.ToPtr(true), LogRetentionInDays: lo.ToPtr(90), SnapshotsToRetain: lo.ToPtr(5)},
 		},
 	}, request)
 
@@ -339,8 +369,7 @@ func TestToUpdateRequest(t *testing.T) {
 		"mappings": [{"from": "email", "to": "traits.email"}],
 		"constants": [{"key": "source", "value": "warehouse"}],
 		"syncSettings": {
-			"syncLogsConfig": {"enabled": true, "logRetentionInDays": 90, "snapshotsToRetain": 5},
-			"failedKeysConfig": {"enableFailedKeysRetry": true}
+			"syncLogsConfig": {"enabled": true, "logRetentionInDays": 90, "snapshotsToRetain": 5}
 		}
 	}`, string(body))
 }
@@ -448,8 +477,12 @@ func TestToUpdateRequestJSONMapperWithoutConstantsOmitsThem(t *testing.T) {
 func TestToUpdateRequestSyncSettings(t *testing.T) {
 	t.Parallel()
 
-	nondefault := jsonMapperConfig()
-	nondefault.SyncSettings = &SyncSettingsSpec{FailedKeys: &FailedKeysSpec{Retry: ptr(false)}}
+	withFailedKeysRetry := func(retry bool) ConfigSpec {
+		config := jsonMapperConfig()
+		config.SyncSettings = &SyncSettingsSpec{FailedKeys: &FailedKeysSpec{Retry: ptr(retry)}}
+		return config
+	}
+	nondefault := withFailedKeysRetry(false)
 
 	// Only the settings differ across the rows; the rest of the body has to
 	// stay put. Neither side of any row has constants, and nothing is stored to
@@ -477,20 +510,24 @@ func TestToUpdateRequestSyncSettings(t *testing.T) {
 			want:   wantRequest(nil),
 		},
 		{
-			name:   "nondefault settings travel as the whole normalized object",
+			name:   "only the sections the spec names are sent",
 			config: nondefault,
 			stored: jsonMapperConfig(),
 			want: wantRequest(&retlClient.SyncSettings{
-				SyncLogsConfig:   &retlClient.SyncLogsConfig{Enabled: lo.ToPtr(true), LogRetentionInDays: lo.ToPtr(30), SnapshotsToRetain: lo.ToPtr(5)},
 				FailedKeysConfig: &retlClient.FailedKeysConfig{EnableFailedKeysRetry: lo.ToPtr(false)},
 			}),
 		},
 		{
-			name:   "removing nondefault settings resets them to the server defaults",
+			name:   "removing the settings leaves the stored ones alone",
 			config: jsonMapperConfig(),
 			stored: nondefault,
+			want:   wantRequest(nil),
+		},
+		{
+			name:   "explicit defaults reset a stored nondefault section",
+			config: withFailedKeysRetry(true),
+			stored: nondefault,
 			want: wantRequest(&retlClient.SyncSettings{
-				SyncLogsConfig:   &retlClient.SyncLogsConfig{Enabled: lo.ToPtr(true), LogRetentionInDays: lo.ToPtr(30), SnapshotsToRetain: lo.ToPtr(5)},
 				FailedKeysConfig: &retlClient.FailedKeysConfig{EnableFailedKeysRetry: lo.ToPtr(true)},
 			}),
 		},
@@ -539,19 +576,22 @@ func TestToOutput(t *testing.T) {
 	}, output)
 }
 
-func TestConfigFromRemoteRejectsDestinationConfig(t *testing.T) {
+// A destination without its own flow has no spec field for a destinationConfig.
+func TestConfigFromRemoteRejectsDestinationConfigOnGenericFlows(t *testing.T) {
 	t.Parallel()
 
 	// Anything that cannot be proven empty is refused, so a shape the spec has
-	// no field for is surfaced instead of being read as an absent config.
+	// no field for is surfaced instead of being read as an absent config. A
+	// payload that would decode for Customer.io is still refused elsewhere.
 	for _, raw := range []json.RawMessage{
-		json.RawMessage(`{"audienceId": "aud-1"}`),
+		json.RawMessage(`{"audienceId": 12}`),
+		json.RawMessage(`{"object": "person"}`),
 		json.RawMessage(`"opaque"`),
 		json.RawMessage(`[1]`),
 		json.RawMessage(`{"broken"`),
 	} {
-		_, err := configFromRemote(&retlClient.RETLConnection{ID: "conn-1", DestinationConfig: raw})
-		assert.ErrorContainsf(t, err, `connection "conn-1": destination-specific configuration has no spec equivalent`, "%s must be refused", raw)
+		_, err := configFromRemote(&retlClient.RETLConnection{ID: "conn-1", DestinationConfig: raw}, "WEBHOOK")
+		assert.ErrorContainsf(t, err, `connection "conn-1": destination api type "WEBHOOK" has no destination-specific flow, so its destinationConfig has no spec equivalent`, "%s must be refused", raw)
 		assert.ErrorIsf(t, err, ErrUnrepresentableConfig, "%s must be skippable", raw)
 	}
 
@@ -560,7 +600,7 @@ func TestConfigFromRemoteRejectsDestinationConfig(t *testing.T) {
 	for _, raw := range []json.RawMessage{nil, json.RawMessage("null"), json.RawMessage(" {} ")} {
 		conn := representableConnection()
 		conn.DestinationConfig = raw
-		_, err := configFromRemote(conn)
+		_, err := configFromRemote(conn, "WEBHOOK")
 		assert.NoErrorf(t, err, "%q must not read as destination config", raw)
 	}
 }
@@ -609,7 +649,7 @@ func TestConfigFromRemoteRefusesUnrepresentableShapes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := configFromRemote(tc.conn)
+			_, err := configFromRemote(tc.conn, "WEBHOOK")
 			assert.ErrorContains(t, err, tc.wantErr)
 			assert.ErrorIs(t, err, ErrUnrepresentableConfig)
 		})
@@ -626,7 +666,7 @@ func TestConfigFromRemoteOmitsAnEmptyObject(t *testing.T) {
 		Identifiers:   []retlClient.Mapping{{From: "id", To: "user_id"}},
 		Mappings:      []retlClient.Mapping{{From: "email", To: "traits.email"}},
 		SyncSettings:  mergedSyncSettings(nil),
-	})
+	}, "WEBHOOK")
 	require.NoError(t, err)
 
 	// A JSON mapper response carries object as an empty string; the spec has to
@@ -686,9 +726,9 @@ func TestRoundTrip(t *testing.T) {
 			request, err := toCreateRequest(graphData(t, tc.config))
 			require.NoError(t, err)
 
-			remote, err := configFromRemote(backendResponse(request))
+			remote, err := configFromRemote(backendResponse(request), "WEBHOOK")
 			require.NoError(t, err)
-			assert.Equal(t, normalizeConfig(tc.config), remote)
+			assert.Equal(t, readBack(tc.config), remote)
 		})
 	}
 }
@@ -714,7 +754,7 @@ func TestRoundTripSurfacesReservedMappingTargets(t *testing.T) {
 		assert.Equal(t, []retlClient.Mapping{{From: "id", To: UserIDTarget}}, request.Identifiers)
 		assert.Equal(t, []retlClient.Mapping{{From: "device", To: AnonymousIDTarget}, {From: "email", To: "traits.email"}}, request.Mappings)
 
-		remote, err := configFromRemote(backendResponse(request))
+		remote, err := configFromRemote(backendResponse(request), "WEBHOOK")
 		require.NoError(t, err)
 
 		reclassified := jsonMapperConfig()
@@ -737,7 +777,7 @@ func TestRoundTripSurfacesReservedMappingTargets(t *testing.T) {
 		assert.Equal(t, []retlClient.Mapping{{From: "id", To: UserIDTarget}}, request.Identifiers)
 		assert.Equal(t, []retlClient.Mapping{{From: "id", To: ExternalIDTarget}, {From: "email", To: "Email"}}, request.Mappings)
 
-		remote, err := configFromRemote(backendResponse(request))
+		remote, err := configFromRemote(backendResponse(request), "WEBHOOK")
 		require.NoError(t, err)
 
 		dropped := objectMappingConfig()
@@ -818,6 +858,9 @@ func backendUpdate(stored *retlClient.RETLConnection, request *retlClient.Update
 		CursorColumn:  stored.CursorColumn,
 		Object:        stored.Object,
 		SyncSettings:  settings,
+		// The destination-specific flow is the one backendResponse tells apart
+		// by destinationConfig, which a PUT cannot change.
+		DestinationConfig: stored.DestinationConfig,
 	})
 }
 
@@ -855,7 +898,6 @@ func TestUpdateRoundTrip(t *testing.T) {
 		{name: "mappings added", stored: jsonMapperConfig(), want: moreMappings},
 		{name: "object mappings cleared", stored: objectWithMappings, want: objectCleared},
 		{name: "sync settings made nondefault", stored: jsonMapperConfig(), want: nondefaultSettings},
-		{name: "nondefault sync settings removed", stored: nondefaultSettings, want: jsonMapperConfig()},
 	}
 
 	for _, tc := range tests {
@@ -869,9 +911,9 @@ func TestUpdateRoundTrip(t *testing.T) {
 			request, err := toUpdateRequest(graphData(t, tc.want), graphData(t, tc.stored))
 			require.NoError(t, err)
 
-			remote, err := configFromRemote(backendUpdate(stored, request))
+			remote, err := configFromRemote(backendUpdate(stored, request), "WEBHOOK")
 			require.NoError(t, err)
-			assert.Equal(t, normalizeConfig(tc.want), remote)
+			assert.Equal(t, readBack(tc.want), remote)
 		})
 	}
 }

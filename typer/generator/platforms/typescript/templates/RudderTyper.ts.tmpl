@@ -45,7 +45,9 @@ import type {
 
 {{ end }}{{ template "interface.tmpl" $iface -}}
 {{ end }}
-
+{{ range $group.PartAliases }}
+{{ template "typealias.tmpl" . }}
+{{ end }}
 {{ template "typealias.tmpl" $group.UnionAlias -}}
 {{ end -}}
 {{ end }}

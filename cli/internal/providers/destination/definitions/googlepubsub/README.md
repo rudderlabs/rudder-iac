@@ -62,13 +62,58 @@ ID of the GCP project that holds the topics.
 - At most 100 characters, and must not contain line breaks.
 - Validation accepts a `{{ path || fallback }}` template, but RudderStack connects with the project ID as written, so use a literal.
 
-#### `credentials` — string, required, secret
+#### `auth_method` — string, default `serviceAccountKey`
+
+How RudderStack authenticates to Google Cloud.
+
+- `serviceAccountKey` publishes with the key in `credentials`.
+- `workloadIdentityFederation` publishes without a stored key, using the `workload_identity_*` keys below.
+
+#### `credentials` — string, required when `auth_method` is `serviceAccountKey`, secret
 
 GCP service account JSON key RudderStack publishes with. The service account needs the **Pub/Sub Publisher** role on the topics.
 
 - Only checked for presence locally. RudderStack accepts only a service account key: any other kind of Google credential fails at delivery.
 
 Supply it as a `{{ .VAR }}` reference rather than a literal — see [Secrets](#secrets).
+
+### Workload identity federation
+
+These keys apply when `auth_method` is `workloadIdentityFederation`. None of them accepts a `{{ path || fallback }}` template.
+
+```yaml
+config:
+  project_id: acme-analytics
+  auth_method: workloadIdentityFederation
+  workload_identity_project_number: "123456789012"
+  workload_identity_pool_id: rudderstack-pool
+  workload_identity_provider_id: rudderstack-provider
+  workload_identity_target_service_account: publisher@acme-analytics.iam.gserviceaccount.com
+```
+
+#### `workload_identity_project_number` — string, required when `auth_method` is `workloadIdentityFederation`
+
+Number of the GCP project that holds the workload identity pool.
+
+- 1 to 20 digits. Quote it, or YAML reads it as a number.
+
+#### `workload_identity_pool_id` — string, required when `auth_method` is `workloadIdentityFederation`
+
+ID of the workload identity pool.
+
+- 4 to 32 lowercase letters, digits or hyphens, and must not start with `gcp-`.
+
+#### `workload_identity_provider_id` — string, required when `auth_method` is `workloadIdentityFederation`
+
+ID of the provider in the workload identity pool.
+
+- 4 to 32 lowercase letters, digits or hyphens, and must not start with `gcp-`.
+
+#### `workload_identity_target_service_account` — string
+
+Email of a service account RudderStack impersonates to publish. Omit it to publish as the federated identity.
+
+- Must end in `.iam.gserviceaccount.com`.
 
 ### Topic mapping
 
@@ -173,7 +218,7 @@ A Reverse ETL connection reaches this destination as source type `warehouse`. It
 
 ## Secrets
 
-`credentials` is the only secret key. Write it as a `{{ .VAR }}` reference — [Secrets](../README.md#secrets) covers supplying the values and what `import` writes:
+`credentials` is the only secret key, and only the `serviceAccountKey` method uses it. Write it as a `{{ .VAR }}` reference — [Secrets](../README.md#secrets) covers supplying the values and what `import` writes:
 
 ```yaml
 config:

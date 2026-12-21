@@ -6,6 +6,62 @@ This document lists breaking changes between releases of `rudder-cli`. It is sep
 
 ## Upcoming (unreleased)
 
+### The `sourcesListen` experimental flag is gone
+
+**Scope:** workflow
+
+**Why:** `sources listen` and `sources events` are now generally available, so `rudder-cli experimental enable sourcesListen` fails with an unknown flag error. A script that runs it under `set -e` stops there.
+
+What to do: delete that command from scripts and CI jobs. `RUDDERSTACK_X_SOURCES_LISTEN` and the config key are ignored and can stay or go.
+
+### Failures exit 2, 3 or 4, not 1
+
+**Scope:** workflow
+
+**Why:** Every failure used to exit `1`, so a caller could not tell broken specs from an expired token or an unreachable API without reading the message. Failures are now classified:
+
+| Code | Meaning |
+| -- | -- |
+| 0 | success |
+| 1 | unclassified failure |
+| 2 | validation failed; correct the specs and retry |
+| 3 | not authenticated, or the token lacks permission |
+| 4 | the API rejected the request, could not serve it, or was unreachable |
+
+A script that tests for any non-zero code is unaffected. A script that tests for exactly `1` is: every classified case has moved off it, not only validation. `rudder-cli validate; if [ "$?" -eq 1 ]` no longer enters its handler when the specs are wrong, and neither does the equivalent check after an expired token (`3`), a rejected request (`4`) or an unreachable API (`4`). `1` now means only that the CLI could not say which of these it was.
+
+What to do: test for a non-zero code, or branch on the specific codes. `rudder-cli --help` lists them. A CI step that only needs pass or fail needs no change.
+
+### `auth login` without `--with-token` signs in through the browser
+
+**Scope:** workflow
+
+**Why:** `auth login` used to prompt for a token on a terminal and read one from stdin otherwise. It now runs the browser sign-in in both cases and stores the token in the OS keychain. A script that pipes a token into `rudder-cli auth login` without `--with-token` no longer stores it. It prints a sign-in URL and fails after 5 minutes.
+
+What to do: add `--with-token` to scripts and CI jobs, for example `echo "$TOKEN" | rudder-cli auth login --with-token`. `RUDDERSTACK_ACCESS_TOKEN` is unaffected.
+
+### A variant property cannot conflict with a base property
+
+**Scope:** spec
+
+**Why:** A case adds its properties to the base properties of the event rule or object custom type. A case or default that lists a different property with the same name as a base property makes one payload key follow two definitions, so events that hit it violate the Tracking Plan. `validate` and `apply` now report an error.
+
+What to do: remove the property from the case or default, or rename one of the two properties. Listing the base property itself again, to make it required in one case, is still valid.
+
+### A closed custom type cannot declare a property only in a variant
+
+**Scope:** spec
+
+**Why:** An object custom type with `additionalProperties: false` rejects every value that carries a property declared only by a case or default. `validate` and `apply` now report an error.
+
+What to do: add the property to the custom type's `properties`, remove it from the variant, or allow additional properties.
+
+### A variant discriminator must be required
+
+**Scope:** spec
+
+This was an error in 2.0.0. It is now a warning: `validate` and `apply` succeed, and no case or default applies to an event without the discriminator.
+
 ### Secret references in imported specs are single-quoted
 
 **Scope:** spec, var file

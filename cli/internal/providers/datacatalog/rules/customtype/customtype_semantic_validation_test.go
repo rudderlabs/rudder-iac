@@ -461,7 +461,7 @@ func TestCustomTypeSemanticValid_VariantDiscriminator(t *testing.T) {
 					Type:    "object",
 					Properties: []localcatalog.CustomTypeProperty{
 						{Ref: "#property:email"},
-						{Ref: "#property:signup_method"},
+						{Ref: "#property:signup_method", Required: true},
 					},
 					Variants: localcatalog.Variants{
 						{
@@ -483,6 +483,43 @@ func TestCustomTypeSemanticValid_VariantDiscriminator(t *testing.T) {
 		assert.Empty(t, results, "string discriminator in own properties — no errors expected")
 	})
 
+	t.Run("optional discriminator — allowed", func(t *testing.T) {
+		t.Parallel()
+
+		graph := resources.NewGraph()
+		graph.AddResource(propertyResourceWithType("email", "Email", "string"))
+		graph.AddResource(propertyResourceWithType("signup_method", "Signup Method", "string"))
+
+		spec := localcatalog.CustomTypeSpec{
+			Types: []localcatalog.CustomType{
+				{
+					LocalID: "contact_info",
+					Name:    "ContactInfo",
+					Type:    "object",
+					Properties: []localcatalog.CustomTypeProperty{
+						{Ref: "#property:email"},
+						{Ref: "#property:signup_method"},
+					},
+					Variants: localcatalog.Variants{
+						{
+							Type:          "discriminator",
+							Discriminator: "#property:signup_method",
+							Cases: []localcatalog.VariantCase{
+								{
+									DisplayName: "Email",
+									Properties:  []localcatalog.PropertyReference{{Ref: "#property:email"}},
+								},
+							},
+						},
+					},
+				},
+			},
+		}
+
+		results := validateCustomTypeSemantic(localcatalog.KindCustomTypes, specs.SpecVersionV0_1, nil, spec, graph)
+		assert.Empty(t, results)
+	})
+
 	t.Run("valid discriminator type — boolean", func(t *testing.T) {
 		t.Parallel()
 
@@ -498,7 +535,7 @@ func TestCustomTypeSemanticValid_VariantDiscriminator(t *testing.T) {
 					Type:    "object",
 					Properties: []localcatalog.CustomTypeProperty{
 						{Ref: "#property:email"},
-						{Ref: "#property:is_active"},
+						{Ref: "#property:is_active", Required: true},
 					},
 					Variants: localcatalog.Variants{
 						{
@@ -535,7 +572,7 @@ func TestCustomTypeSemanticValid_VariantDiscriminator(t *testing.T) {
 					Type:    "object",
 					Properties: []localcatalog.CustomTypeProperty{
 						{Ref: "#property:email"},
-						{Ref: "#property:address"},
+						{Ref: "#property:address", Required: true},
 					},
 					Variants: localcatalog.Variants{
 						{
@@ -580,7 +617,7 @@ func TestCustomTypeSemanticValid_VariantDiscriminator(t *testing.T) {
 					Type:    "object",
 					Properties: []localcatalog.CustomTypeProperty{
 						{Ref: "#property:email"},
-						{Ref: "#property:payment_method"},
+						{Ref: "#property:payment_method", Required: true},
 					},
 					Variants: localcatalog.Variants{
 						{
@@ -684,7 +721,7 @@ func TestCustomTypeSemanticValid_VariantDuplicateProperties(t *testing.T) {
 					Type:    "object",
 					Properties: []localcatalog.CustomTypeProperty{
 						{Ref: "#property:email"},
-						{Ref: "#property:method"},
+						{Ref: "#property:method", Required: true},
 					},
 					Variants: localcatalog.Variants{
 						{
@@ -738,7 +775,7 @@ func TestCustomTypeSemanticValid_VariantDuplicateProperties(t *testing.T) {
 					Type:    "object",
 					Properties: []localcatalog.CustomTypeProperty{
 						{Ref: "#property:email"},
-						{Ref: "#property:method"},
+						{Ref: "#property:method", Required: true},
 					},
 					Variants: localcatalog.Variants{
 						{

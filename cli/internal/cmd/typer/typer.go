@@ -17,6 +17,7 @@ import (
 )
 
 const (
+	platformGo         = "go"
 	platformKotlin     = "kotlin"
 	platformSwift      = "swift"
 	platformTypeScript = "typescript"
@@ -46,6 +47,7 @@ func newCmdGenerate() *cobra.Command {
 	var local bool
 	var location string
 	var snapshot string
+	var strict bool
 
 	cmd := &cobra.Command{
 		Use:   "generate",
@@ -56,6 +58,7 @@ func newCmdGenerate() *cobra.Command {
 			$ rudder-cli typer generate --local --location ./project --platform kotlin
 			$ rudder-cli typer generate --tracking-plan-id <id> --tracking-plan-version 3 --platform kotlin
 			$ rudder-cli typer generate --snapshot ./tracking-plan.snapshot.json --platform kotlin
+			$ rudder-cli typer generate --tracking-plan-id <id> --platform go -o internal/ruddertyper
 		`),
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			defer func() {
@@ -78,7 +81,7 @@ func newCmdGenerate() *cobra.Command {
 				return err
 			}
 
-			validPlatforms := map[string]bool{platformKotlin: true, platformSwift: true, platformTypeScript: true}
+			validPlatforms := map[string]bool{platformGo: true, platformKotlin: true, platformSwift: true, platformTypeScript: true}
 			if !validPlatforms[platform] {
 				supported := make([]string, 0, len(validPlatforms))
 				for p := range validPlatforms {
@@ -101,7 +104,7 @@ func newCmdGenerate() *cobra.Command {
 				return err
 			}
 
-			core.Warn = ui.PrintWarning
+			core.Warn = func(w core.Warning) { ui.PrintWarning(w.Message) }
 			rudderTyper := typer.NewRudderTyper(planProvider)
 
 			// Parse platform-specific options from key=value pairs
@@ -112,6 +115,7 @@ func newCmdGenerate() *cobra.Command {
 				Platform:         platform,
 				OutputPath:       outputDir,
 				PlatformOptions:  platformOptions,
+				Strict:           strict,
 			}
 
 			return rudderTyper.Generate(context.Background(), genOptions)
@@ -122,7 +126,7 @@ func newCmdGenerate() *cobra.Command {
 
 	cmd.Flags().IntVar(&trackingPlanVersion, "tracking-plan-version", 0, "Tracking plan version to generate code from (remote only). Defaults to the latest version")
 
-	cmd.Flags().StringVar(&platform, "platform", platformKotlin, fmt.Sprintf("Platform to generate code for (%s, %s, %s)", platformKotlin, platformSwift, platformTypeScript))
+	cmd.Flags().StringVar(&platform, "platform", platformKotlin, fmt.Sprintf("Platform to generate code for (%s, %s, %s, %s)", platformGo, platformKotlin, platformSwift, platformTypeScript))
 	cmd.MarkFlagRequired("platform")
 
 	cmd.Flags().StringVarP(&outputDir, "output", "o", ".", "Output directory for generated files")
@@ -131,6 +135,8 @@ func newCmdGenerate() *cobra.Command {
 	cmd.Flags().StringVarP(&location, "location", "l", ".", "Path to the project directory or spec file (used with --local)")
 
 	cmd.Flags().StringVar(&snapshot, "snapshot", "", "Generate from a snapshot file written by 'typer snapshot'. Needs no access token and makes no API calls")
+
+	cmd.Flags().BoolVar(&strict, "strict", false, "Fail without writing any files when an event cannot be generated and is skipped")
 
 	cmd.Flags().StringArrayVar(&options, "option", []string{},
 		"Platform-specific options in key=value format (use 'rudder-cli typer options <platform>' to see available options)")

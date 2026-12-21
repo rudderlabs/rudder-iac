@@ -30,6 +30,38 @@ match_behavior:
               name: My Transformation
               language: javascript
               code: "export function transformEvent(event) { return event; }"
+      - example_id: "destination-semantic-valid-account-of-the-type"
+        title: "Destination linked to an account of its own type"
+        files:
+          account.yaml: |
+            version: rudder/v1
+            kind: account
+            metadata:
+              name: cio-audience
+            spec:
+              id: cio-audience
+              name: Customer.io Audience
+              account_definition_name: DESTINATION_CUSTOMERIO_AUDIENCE_API_KEY
+              config:
+                siteId: cio-site-id
+                region: US
+                apiKey: "{{ .CIO_AUDIENCE_APIKEY }}"
+                appApiKey: "{{ .CIO_AUDIENCE_APPAPIKEY }}"
+          destination.yaml: |
+            version: rudder/v1
+            kind: destination
+            metadata:
+              name: cio-audience-prod
+            spec:
+              id: cio-audience-prod
+              display_name: Customer.io Audience
+              type: customerio_audience
+              enabled: true
+              definition_version: 2
+              config:
+                rudder_account_id: "#account:cio-audience"
+                connection_mode:
+                  warehouse: cloud
     invalid:
       - example_id: "destination-semantic-transformation-not-found"
         title: "Destination references a transformation that does not exist in the project"
@@ -88,3 +120,43 @@ match_behavior:
             reference: "/display_name"
             severity: "error"
             message_contains: "duplicate display_name"
+      - example_id: "destination-semantic-account-of-another-type"
+        title: "Destination linked to an account of another definition"
+        description: "rudder_account_id must name an account whose definition backs the destination's type. The backend checks only that the account exists, so a Postgres source account would pass apply and fail at delivery."
+        files:
+          account.yaml: |
+            version: rudder/v1
+            kind: account
+            metadata:
+              name: warehouse
+            spec:
+              id: warehouse
+              name: Warehouse
+              account_definition_name: SOURCE_POSTGRES
+              config:
+                host: db.example.com
+                dbname: app
+                user: rudder
+                port: 5432
+                sslMode: require
+                password: "{{ .PG_PASSWORD }}"
+          destination.yaml: |
+            version: rudder/v1
+            kind: destination
+            metadata:
+              name: cio-audience-prod
+            spec:
+              id: cio-audience-prod
+              display_name: Customer.io Audience
+              type: customerio_audience
+              enabled: true
+              definition_version: 2
+              config:
+                rudder_account_id: "#account:warehouse"
+                connection_mode:
+                  warehouse: cloud
+        expected_diagnostics:
+          - file: "destination.yaml"
+            reference: "/spec/config/rudder_account_id"
+            severity: "error"
+            message_contains: "cannot back a 'customerio_audience' destination"

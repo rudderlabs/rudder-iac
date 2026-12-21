@@ -6,11 +6,14 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
 )
 
-// Matcher returns the import --merge matcher for rETL connections. The backend
-// allows one connection per source–destination pair, so a remote connection
-// links to the local connection wired to the same endpoints. Listed after the
-// source matchers so endpoint lookups can rely on source matches being recorded
-// already.
+// Matcher returns the import --merge matcher for rETL connections. A remote
+// connection links to the local connection wired to the same endpoints. The
+// backend allows one connection per destination on the generic flows, and the
+// CLI holds a Customer.io or Customer.io Audience destination, which the
+// backend lets take several, to one connection per source–destination pair
+// (V-C3), so the endpoints identify a connection either way. Listed after the
+// source matchers so endpoint lookups can rely on source matches being
+// recorded already.
 func Matcher() importmatcher.Matcher {
 	return importmatcher.Matcher{
 		ResourceType: ResourceType,

@@ -55,7 +55,8 @@ func NewDefinition() *definitions.DestinationDefinition {
 		SourceTypes:     append([]string(nil), sourceTypes...),
 		ConnectionModes: connectionModes,
 		// db-config.json config.syncBehaviours; supportsVisualMapper is absent
-		// upstream. Destination-specific flows stay unsupported regardless.
+		// upstream. rETL connections run the destination-specific flow (retl
+		// ClassifyFlow), which takes mirror.
 		SyncBehaviours: []string{"mirror"},
 	}
 }

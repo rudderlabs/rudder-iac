@@ -86,6 +86,12 @@ func (h *HandlerImpl) ExtractResourcesFromSpec(_ string, spec *DestinationSpec) 
 	// backend persists (see ApplyDefaults).
 	config := registered.ApplyDefaults(spec.Config)
 
+	// A "#account:<id>" value becomes a PropertyRef the apply framework
+	// resolves; a literal account id is left as written.
+	if err := withAccountRef(spec.Type, config); err != nil {
+		return nil, fmt.Errorf("destination %q: %w", spec.ID, err)
+	}
+
 	resource := &DestinationResource{
 		ID:                spec.ID,
 		DisplayName:       spec.DisplayName,
@@ -237,6 +243,14 @@ func (h *HandlerImpl) MapRemoteToState(
 		return nil, nil, err
 	}
 
+	// Mirror the spec side: a remote account the CLI manages becomes the same
+	// PropertyRef the spec produces, so the two compare equal. Applied here
+	// rather than in remoteResource because the import preview shares that
+	// reader and resolves the account on the spec side instead.
+	if err := remoteAccountRef(registered.Type, resource.Config, urnResolver); err != nil {
+		return nil, nil, err
+	}
+
 	transformationRef, transformationID, err := h.transformationRef(remote, urnResolver)
 	if err != nil {
 		return nil, nil, fmt.Errorf("resolving transformation reference: %w", err)
@@ -305,8 +319,10 @@ func (h *HandlerImpl) LoadRemoteResources(ctx context.Context) ([]*RemoteDestina
 	result := make([]*RemoteDestination, 0, len(all))
 	for i := range all {
 		d := &all[i]
-		// Server-side hasExternalId is authoritative; this only stops an older
-		// control plane that ignores the param from failing every apply below.
+		// The server's hasExternalId filter is "not NULL", so a destination
+		// stored with externalId "" lists here, and an older control plane may
+		// ignore the param altogether. No spec can own an empty id, so either
+		// is unmanaged: LoadImportableResources offers it for import.
 		if d.ExternalID == "" {
 			continue
 		}
@@ -318,11 +334,13 @@ func (h *HandlerImpl) LoadRemoteResources(ctx context.Context) ([]*RemoteDestina
 	return result, nil
 }
 
-// LoadImportableResources returns unmanaged destinations (no ExternalID) and
+// LoadImportableResources returns unmanaged destinations (empty ExternalID) and
 // silently skips destinations whose (Type, Version) pair isn't registered —
-// import can only target definitions the CLI knows how to convert.
+// import can only target definitions the CLI knows how to convert. The list is
+// unfiltered because hasExternalId=false matches NULL only, and a destination
+// stored with externalId "" is just as unmanaged.
 func (h *HandlerImpl) LoadImportableResources(ctx context.Context) ([]*RemoteDestination, error) {
-	all, err := h.client.Destinations.GetAll(ctx, client.WithDestinationsHasExternalID(false))
+	all, err := h.client.Destinations.GetAll(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("listing destinations: %w", err)
 	}
@@ -330,6 +348,9 @@ func (h *HandlerImpl) LoadImportableResources(ctx context.Context) ([]*RemoteDes
 	result := make([]*RemoteDestination, 0, len(all))
 	for i := range all {
 		d := &all[i]
+		if d.ExternalID != "" {
+			continue
+		}
 		if _, err := h.registry.GetByAPIType(d.Type, d.Version); err != nil {
 			// Only destinations whose exact (apiType, version) is registered
 			// in the CLI are considered importable.
@@ -491,6 +512,13 @@ func (h *HandlerImpl) toExportSpecMap(externalID string, remote *RemoteDestinati
 		return nil, fmt.Errorf("masking destination %s secrets: %w", remote.ID, err)
 	}
 
+	// A type whose account the CLI can adopt names it by reference, so the
+	// written spec points at the account spec import writes beside it instead of
+	// carrying an opaque id.
+	if err := exportAccountRef(registered.Type, localConfig, inputResolver); err != nil {
+		return nil, fmt.Errorf("resolving account reference for destination %s: %w", remote.ID, err)
+	}
+
 	specMap := map[string]any{
 		"id":                 externalID,
 		"display_name":       remote.Name,
@@ -565,6 +593,13 @@ func (h *HandlerImpl) localConfigToAPI(destType string, version int64, local map
 	registered, err := h.registry.Get(destType, version)
 	if err != nil {
 		return nil, fmt.Errorf("getting destination definition: %w", err)
+	}
+
+	// An account reference is a PropertyRef in the graph; the API wants the
+	// remote id it resolved to.
+	local, err = flattenAccountRef(local)
+	if err != nil {
+		return nil, err
 	}
 
 	// Reveal before conversion: LocalToAPI json.Marshals the map, and a

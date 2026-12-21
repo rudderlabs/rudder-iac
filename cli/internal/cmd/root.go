@@ -4,10 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"runtime/debug"
 
+	"github.com/MakeNowJust/heredoc/v2"
 	"github.com/kyokomi/emoji/v2"
+	"github.com/rudderlabs/rudder-iac/api/client"
 	"github.com/rudderlabs/rudder-iac/cli/internal/app"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/auth"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/cmderrors"
@@ -64,7 +67,6 @@ func recovery() {
 var (
 	debugCmd        *cobra.Command
 	experimentalCmd *cobra.Command
-	devCmd          *cobra.Command
 	datagraphCmd    *cobra.Command
 )
 
@@ -101,8 +103,7 @@ func init() {
 	rootCmd.AddCommand(debugCmd)
 	rootCmd.AddCommand(experimentalCmd)
 
-	devCmd = sourcescmd.NewCmdSources()
-	rootCmd.AddCommand(devCmd)
+	rootCmd.AddCommand(sourcescmd.NewCmdSources())
 
 	rootCmd.AddCommand(typer.NewCmdTyper())
 	rootCmd.AddCommand(transformations.NewCmdTransformations())
@@ -129,8 +130,8 @@ func initConfig() {
 		experimentalCmd.Hidden = false
 	}
 
-	if config.GetConfig().ExperimentalFlags.SourcesListen {
-		devCmd.Hidden = false
+	if config.GetConfig().ExperimentalFlags.OAuthAccounts {
+		workspace.UnhideOAuthAccounts()
 	}
 }
 
@@ -158,6 +159,7 @@ func SetVersion(v string) {
 var trackedCommands = []string{
 	"apply",
 	"auth login",
+	"auth logout",
 	"data-graphs validate",
 	"destroy",
 	"docs destination",
@@ -172,7 +174,9 @@ var trackedCommands = []string{
 	"typer generate",
 	"typer snapshot",
 	"validate",
+	"workspace accounts create",
 	"workspace accounts list",
+	"workspace accounts reauthorize",
 	"workspace event-stream-sources list",
 	"workspace info",
 	"workspace retl-sources list",
@@ -180,9 +184,18 @@ var trackedCommands = []string{
 }
 
 var rootCmd = &cobra.Command{
-	Use:           "rudder-cli",
-	Short:         "Rudder CLI",
-	Long:          `Rudder is a CLI tool for managing your projects.`,
+	Use:   "rudder-cli",
+	Short: "Rudder CLI",
+	Long: heredoc.Doc(`
+		Rudder is a CLI tool for managing your projects.
+
+		Exit codes:
+		  0  success
+		  1  unclassified failure
+		  2  validation failed; correct the specs and retry
+		  3  not authenticated, or the token lacks permission
+		  4  the API rejected the request, could not serve it, or was unreachable
+	`),
 	SilenceUsage:  true,
 	SilenceErrors: true, // We will handle errors directly in Execute
 	Run: func(cmd *cobra.Command, args []string) {
@@ -191,9 +204,10 @@ var rootCmd = &cobra.Command{
 }
 
 // Execute runs the root command. If the command returns an error, it is printed
-// to stderr and the process exits with code 1. Errors wrapped in SilentError
-// skip the stderr output — the command is expected to have already communicated
-// the failure through its primary output (e.g., JSON to stdout).
+// to stderr and the process exits with a code classifying the failure. See
+// cmderrors.ExitCode. Errors wrapped in SilentError skip the stderr output; the
+// command is expected to have already communicated the failure through its
+// primary output (e.g., JSON to stdout).
 func Execute() {
 	defer recovery()
 
@@ -203,8 +217,21 @@ func Execute() {
 
 		var silent *cmderrors.SilentError
 		if !errors.As(err, &silent) {
-			ui.PrintError(err)
+			ui.PrintError(withLoginHint(err))
 		}
-		os.Exit(1)
+		os.Exit(cmderrors.ExitCode(err))
 	}
+}
+
+// withLoginHint points a user whose token was rejected at the fix.
+func withLoginHint(err error) error {
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) || apiErr.HTTPStatusCode != http.StatusUnauthorized {
+		return err
+	}
+	// The env var outranks a browser login, so a new login alone would not help.
+	if os.Getenv(config.AccessTokenEnvVar) != "" {
+		return fmt.Errorf("%w\nThe access token in %s was rejected. Unset it or replace it.", err, config.AccessTokenEnvVar)
+	}
+	return fmt.Errorf("%w\nThe access token was rejected. Run `rudder-cli auth login` to sign in again.", err)
 }

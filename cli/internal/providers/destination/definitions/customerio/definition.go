@@ -245,8 +245,10 @@ func NewDefinition() *definitions.DestinationDefinition {
 		SourceTypes:            append([]string(nil), sourceTypes...),
 		ConnectionModes:        connectionModes,
 		ConnectionRequiredKeys: connectionRequiredKeys,
-		// Declared as upstream narrows it, though rETL still refuses Customer.io:
-		// its connections run the destination-specific flow (retl ClassifyFlow).
+		// Declared as upstream narrows it. A connection the CLI creates runs the
+		// destination-specific flow (retl ClassifyFlow), which takes both. A
+		// legacy JSON mapper connection (no destination_config, no object) can
+		// only be imported and updated, and that flow takes upsert alone.
 		SyncBehaviours: []string{"upsert", "mirror"},
 	}
 }

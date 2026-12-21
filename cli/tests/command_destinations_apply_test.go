@@ -193,8 +193,8 @@ var destinationRawSecrets = []string{
 	"rudderCliE2eFullPartner",
 	"rudderCliE2eFullPartnerUpdated",
 	"marketo-client-id",
-	"rudderCliE2eFullProject",
-	"rudderCliE2eFullProjectUpdated",
+	"ZN_rudderCliE2eFullProject",
+	"ZN_rudderCliE2eFullProjectUpdated",
 	"rudder-cli-e2e@example.com",
 	"https://rudderclie2e@o0.ingest.sentry.io/0",
 	"https://rudderclie2eupdated@o0.ingest.sentry.io/1",
@@ -284,6 +284,7 @@ func verifyDestinationState(t *testing.T, dir string) {
 	apiClient, err := client.New(
 		config.GetConfig().Auth.AccessToken,
 		client.WithBaseURL(config.GetConfig().APIURL),
+		client.WithRegionDiscovery(),
 		client.WithUserAgent("rudder-cli-test"),
 	)
 	require.NoError(t, err)

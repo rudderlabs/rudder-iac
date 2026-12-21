@@ -59,8 +59,6 @@ func NewCmdRetlSource() *cobra.Command {
 				telemetry.TrackCommand(telemetry.CommandName(cmd), err, []telemetry.KV{
 					{K: "localID", V: localID},
 					{K: "remoteID", V: remoteID},
-					{K: "location", V: location},
-					{K: "sqlLocation", V: sqlLocation},
 				}...)
 			}()
 

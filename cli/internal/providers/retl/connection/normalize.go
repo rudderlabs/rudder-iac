@@ -14,10 +14,15 @@ import (
 // stores the merged object, so a spec that omits a setting and the response
 // that echoes the default describe the same connection.
 const (
-	defaultSyncLogsEnabled       = true
-	defaultSyncLogsRetentionDays = 30
-	defaultSnapshotsToRetain     = 5
-	defaultFailedKeysRetry       = true
+	defaultSyncLogsEnabled           = true
+	defaultSyncLogsRetentionDays     = 30
+	defaultSnapshotsToRetain         = 5
+	defaultFailedKeysRetry           = true
+	defaultErrorDetailsEnabled       = false
+	defaultErrorDetailsRetentionDays = 30
+	// Membership history retention has no numeric default: an absent value
+	// means "keep forever", on both sides.
+	defaultMembershipHistoryEnabled = false
 )
 
 // normalizeConfig rewrites a config into the single form the spec and the API
@@ -41,31 +46,86 @@ func normalizeConfig(config ConfigSpec) ConfigSpec {
 	return config
 }
 
-// normalizeSyncSettings mirrors the backend merge: every missing field takes
-// its default. Omitting the block produces exactly the fully defaulted object,
-// so that object collapses back to omission instead of reading as drift.
+// normalizeSyncSettings mirrors the backend merge inside each section the
+// spec names: a missing field takes its default. A section the spec leaves out
+// stays nil, because an absent section means "not managed here" and the backend
+// keeps whatever is stored for it. Explicit defaults therefore stay explicit.
 func normalizeSyncSettings(settings *SyncSettingsSpec) *SyncSettingsSpec {
 	if settings == nil {
 		return nil
 	}
 
 	filled := syncSettingsWithDefaults(settings)
+	normalized := &SyncSettingsSpec{}
+	if settings.SyncLogs != nil {
+		normalized.SyncLogs = filled.SyncLogs
+	}
+	if settings.FailedKeys != nil {
+		normalized.FailedKeys = filled.FailedKeys
+	}
+	if settings.ErrorDetails != nil {
+		normalized.ErrorDetails = filled.ErrorDetails
+	}
+	if settings.MembershipHistory != nil {
+		normalized.MembershipHistory = filled.MembershipHistory
+	}
+	return normalized
+}
+
+// collapseDefaultSyncSettings turns a fully defaulted remote object into nil,
+// so an export omits settings nobody changed. Only the read side uses it: in a
+// spec an explicit default is a managed value, not an omission.
+func collapseDefaultSyncSettings(settings *SyncSettingsSpec) *SyncSettingsSpec {
+	if settings == nil {
+		return nil
+	}
+	filled := syncSettingsWithDefaults(settings)
 	if *filled.SyncLogs.Enabled == defaultSyncLogsEnabled &&
 		*filled.SyncLogs.RetentionDays == defaultSyncLogsRetentionDays &&
 		*filled.SyncLogs.SnapshotsToRetain == defaultSnapshotsToRetain &&
-		*filled.FailedKeys.Retry == defaultFailedKeysRetry {
+		*filled.FailedKeys.Retry == defaultFailedKeysRetry &&
+		*filled.ErrorDetails.Enabled == defaultErrorDetailsEnabled &&
+		*filled.ErrorDetails.RetentionDays == defaultErrorDetailsRetentionDays &&
+		*filled.MembershipHistory.Enabled == defaultMembershipHistoryEnabled &&
+		filled.MembershipHistory.RetentionDays == nil {
 		return nil
 	}
 	return filled
 }
 
-// syncSettingsWithDefaults applies the backend's field-by-field defaulting. Every
-// field comes back in a fresh pointer, so the caller's nested objects are
-// neither shared nor written through.
+// managedSyncSettings keeps the remote sections the local spec names. The spec
+// is the source of truth only for what it declares: a remote section it does
+// not mention (enabled in the web app, say) must neither show as drift nor be
+// sent back, so state is built without it.
+func managedSyncSettings(local, remote *SyncSettingsSpec) *SyncSettingsSpec {
+	if local == nil || remote == nil {
+		return nil
+	}
+	managed := &SyncSettingsSpec{}
+	if local.SyncLogs != nil {
+		managed.SyncLogs = remote.SyncLogs
+	}
+	if local.FailedKeys != nil {
+		managed.FailedKeys = remote.FailedKeys
+	}
+	if local.ErrorDetails != nil {
+		managed.ErrorDetails = remote.ErrorDetails
+	}
+	if local.MembershipHistory != nil {
+		managed.MembershipHistory = remote.MembershipHistory
+	}
+	return managed
+}
+
+// syncSettingsWithDefaults applies the backend's field-by-field defaulting to
+// every section, named or not. Every field comes back in a fresh pointer, so
+// the caller's nested objects are neither shared nor written through.
 func syncSettingsWithDefaults(settings *SyncSettingsSpec) *SyncSettingsSpec {
 	var (
-		logs   SyncLogsSpec
-		failed FailedKeysSpec
+		logs       SyncLogsSpec
+		failed     FailedKeysSpec
+		details    ErrorDetailsSpec
+		membership MembershipHistorySpec
 	)
 	if settings != nil {
 		if settings.SyncLogs != nil {
@@ -74,6 +134,17 @@ func syncSettingsWithDefaults(settings *SyncSettingsSpec) *SyncSettingsSpec {
 		if settings.FailedKeys != nil {
 			failed = *settings.FailedKeys
 		}
+		if settings.ErrorDetails != nil {
+			details = *settings.ErrorDetails
+		}
+		if settings.MembershipHistory != nil {
+			membership = *settings.MembershipHistory
+		}
+	}
+
+	var membershipRetention *int
+	if membership.RetentionDays != nil {
+		membershipRetention = lo.ToPtr(*membership.RetentionDays)
 	}
 
 	return &SyncSettingsSpec{
@@ -83,6 +154,14 @@ func syncSettingsWithDefaults(settings *SyncSettingsSpec) *SyncSettingsSpec {
 			SnapshotsToRetain: lo.ToPtr(lo.FromPtrOr(logs.SnapshotsToRetain, defaultSnapshotsToRetain)),
 		},
 		FailedKeys: &FailedKeysSpec{Retry: lo.ToPtr(lo.FromPtrOr(failed.Retry, defaultFailedKeysRetry))},
+		ErrorDetails: &ErrorDetailsSpec{
+			Enabled:       lo.ToPtr(lo.FromPtrOr(details.Enabled, defaultErrorDetailsEnabled)),
+			RetentionDays: lo.ToPtr(lo.FromPtrOr(details.RetentionDays, defaultErrorDetailsRetentionDays)),
+		},
+		MembershipHistory: &MembershipHistorySpec{
+			Enabled:       lo.ToPtr(lo.FromPtrOr(membership.Enabled, defaultMembershipHistoryEnabled)),
+			RetentionDays: membershipRetention,
+		},
 	}
 }
 

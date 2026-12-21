@@ -13,6 +13,7 @@ const (
 	EnabledKey          = "enabled"
 	SourceDefinitionKey = "type"
 	ExternalIDKey       = "externalId"
+	WriteKeyKey         = "writeKey"
 
 	TrackKey              = "track"
 	IdentifyKey           = "identify"

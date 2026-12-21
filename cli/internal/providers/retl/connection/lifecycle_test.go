@@ -158,7 +158,7 @@ func TestCreate(t *testing.T) {
 		}
 		_, err := lifecycleHandler(t, mock).Create(context.Background(), localID, graphData(t, jsonMapperConfig()))
 
-		assert.EqualError(t, err, `rETL connection "users-to-webhook" was created but cannot be read back, so it was deleted again: connection "conn-remote-1": destination-specific configuration has no spec equivalent: connection config cannot be represented as a spec`)
+		assert.EqualError(t, err, `rETL connection "users-to-webhook" was created but cannot be read back, so it was deleted again: connection "conn-remote-1": destination api type "HTTP" has no destination-specific flow, so its destinationConfig has no spec equivalent: connection config cannot be represented as a spec`)
 		assert.Equal(t, []string{"conn-remote-1"}, mock.DeleteCalls)
 	})
 

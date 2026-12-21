@@ -61,6 +61,15 @@ func TestHandlerPolicyAllowsOnlyThisOrigin(t *testing.T) {
 		w.Header().Get("Content-Security-Policy"))
 }
 
+func TestPageOffersEveryEventType(t *testing.T) {
+	t.Parallel()
+	page := serve(http.MethodGet, "/_dev/ui/").Body.String()
+
+	for _, typ := range []string{"track", "page", "screen", "identify", "group", "alias", "merge", "audiencelist", "extract", "record"} {
+		require.Contains(t, page, `<input type="checkbox" name="type" value="`+typ+`">`)
+	}
+}
+
 func TestHandlerAnswersHeadWithoutABody(t *testing.T) {
 	t.Parallel()
 

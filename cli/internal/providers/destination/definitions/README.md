@@ -95,7 +95,7 @@ Or persist it in `~/.rudder/config.json`:
 | [Iterable Audience](iterable_audience/README.md) | `iterable_audience` |
 | [LinkedIn Ads](linkedin_ads/README.md) | `linkedin_ads` |
 
-Every unverified type takes `definition_version: 1`, and the [config key rules](#config-key-rules) apply to them as they do to verified types.
+Every unverified type takes `definition_version: 1`. `customerio_audience` also takes `definition_version: 2`, which links an account; its README covers both versions. The [config key rules](#config-key-rules) apply to unverified types as they do to verified types.
 
 ## Config key rules
 

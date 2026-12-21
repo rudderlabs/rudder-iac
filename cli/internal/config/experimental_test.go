@@ -152,6 +152,13 @@ func TestIsValidExperimentalFlag_AccountSupportRemoved(t *testing.T) {
 	assert.False(t, IsValidExperimentalFlag(removedFlag))
 }
 
+func TestIsValidExperimentalFlag_SourcesListenRemoved(t *testing.T) {
+	t.Parallel()
+
+	removedFlag := "sources" + "Listen"
+	assert.False(t, IsValidExperimentalFlag(removedFlag))
+}
+
 func TestGetAvailableExperimentalFlags(t *testing.T) {
 	t.Parallel()
 
@@ -162,9 +169,9 @@ func TestGetAvailableExperimentalFlags(t *testing.T) {
 		"every ExperimentalConfig field should produce a flag")
 }
 
-func TestIsValidExperimentalFlag_SourcesListen(t *testing.T) {
+func TestIsValidExperimentalFlag_OAuthAccounts(t *testing.T) {
 	t.Parallel()
 
-	assert.True(t, IsValidExperimentalFlag("sourcesListen"))
-	assert.Equal(t, "RUDDERSTACK_X_SOURCES_LISTEN", GetEnvironmentVariableName("sourcesListen"))
+	assert.True(t, IsValidExperimentalFlag("oauthAccounts"))
+	assert.Equal(t, "RUDDERSTACK_X_OAUTH_ACCOUNTS", GetEnvironmentVariableName("oauthAccounts"))
 }

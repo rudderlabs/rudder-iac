@@ -1,30 +1,171 @@
 version: 2
 updates:
   - package-ecosystem: "gomod"
-    directory: "/"
+    directories:
+      - "/"
+      - "/cli/tests/e2e-sdk/go"
     schedule:
-      interval: "daily"
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+      exclude:
+        - "github.com/rudderlabs/*"
     groups:
+      go-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
       go-deps:
         patterns:
           - "*"
         update-types:
           - "minor"
           - "patch"
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
+      exclude:
+        - "rudderlabs/*"
     groups:
+      actions-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
       actions:
         patterns:
           - "*"
+
   - package-ecosystem: "docker"
-    directory: "/"
+    directories:
+      - "**/*"
     schedule:
-      interval: "daily"
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+      exclude:
+        - "rudderstack/*"
+    ignore:
+      # Our ECR bases: Dependabot has no ECR credentials.
+      - dependency-name: "rudderstack/*"
     groups:
       docker-deps:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "docker-compose"
+    directories:
+      - "**/*"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+      exclude:
+        - "rudderstack/*"
+    ignore:
+      # Our ECR bases: Dependabot has no ECR credentials.
+      - dependency-name: "rudderstack/*"
+    groups:
+      compose-deps:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "npm"
+    directories:
+      - "/cli/tests/e2e-sdk"
+      - "/cli/tests/e2e-ui"
+      - "/typer/generator/platforms/typescript/testdata/validator"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+      exclude:
+        - "@rudderlabs/*"
+        - "@rudderstack/*"
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+      npm-playwright:
+        applies-to: version-updates
+        patterns:
+          - "playwright"
+          - "@playwright/*"
+      npm-production:
+        applies-to: version-updates
+        dependency-type: "production"
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+      npm-development:
+        applies-to: version-updates
+        dependency-type: "development"
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "pip"
+    directory: "/cli/tests/e2e-sdk"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+      exclude:
+        - "rudder-sdk-python"
+    groups:
+      pip-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+      pip-deps:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "gradle"
+    directory: "/typer/generator/platforms/kotlin/testdata/validator"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+      exclude:
+        - "com.rudderstack.*"
+    groups:
+      gradle-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+      gradle-deps:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "swift"
+    directory: "/typer/generator/platforms/swift/testdata/validator"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+      exclude:
+        - "github.com/rudderlabs/*"
+    groups:
+      swift-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+      swift-deps:
         patterns:
           - "*"
         update-types:

@@ -89,7 +89,7 @@ func TestAcceptedSyncBehavioursStayWithinTheSpecTag(t *testing.T) {
 
 	// Every warehouse the CLI knows, offered everything any destination could
 	// accept, on every flow: the widest set the helper can ever hand out.
-	for _, sourceDefinition := range []string{"bigquery", "clickhouse", "databricks", "mysql", "postgres", "redshift", "s3", "sftp", "snowflake", "trino"} {
+	for _, sourceDefinition := range []string{"bigquery", "clickhouse", "databricks", "maxcompute", "mysql", "postgres", "redshift", "s3", "sftp", "snowflake", "trino"} {
 		for _, flow := range []Flow{FlowJSONMapper, FlowObjectMapping} {
 			accepted, known := AcceptedSyncBehaviours(sourceDefinition, []string{"upsert", "mirror", "full"}, flow)
 			require.True(t, known, "source definition %q is in the metadata table", sourceDefinition)
@@ -170,7 +170,7 @@ func TestEligibleSkipsUnrepresentableSyncBehaviour(t *testing.T) {
 				ListFunc:     pagedList([]retlClient.RETLConnection{tc.conn}),
 			}
 
-			remotes, err := remoteHandler(mock, t).eligible(t.Context(), lo.ToPtr(false))
+			remotes, err := remoteHandler(mock, t).eligible(t.Context(), false)
 			require.NoError(t, err)
 
 			if tc.kept {
@@ -255,7 +255,7 @@ func TestUnknownSourceDefinitionGatesOnTheSpecContractOnly(t *testing.T) {
 				ListFunc:     pagedList([]retlClient.RETLConnection{conn}),
 			}
 
-			remotes, err := remoteHandler(mock, t).eligible(t.Context(), lo.ToPtr(false))
+			remotes, err := remoteHandler(mock, t).eligible(t.Context(), false)
 			require.NoError(t, err)
 
 			if !tc.kept {

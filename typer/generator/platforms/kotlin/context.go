@@ -17,6 +17,7 @@ type KotlinProperty struct {
 	Default    string // The default value for the property, e.g., "null"
 	Abstract   bool   // Whether this is an abstract property
 	Override   bool   // Whether this property overrides an abstract property
+	Flatten    bool   // Whether its serialized object is merged into the parent object instead of stored under SerialName
 }
 
 // KotlinDataClass represents a Kotlin data class declaration

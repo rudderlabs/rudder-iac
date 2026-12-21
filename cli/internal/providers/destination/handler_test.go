@@ -13,9 +13,11 @@ import (
 	"github.com/rudderlabs/rudder-iac/api/client"
 	"github.com/rudderlabs/rudder-iac/cli/internal/project/importmanifest"
 	"github.com/rudderlabs/rudder-iac/cli/internal/project/specs"
+	"github.com/rudderlabs/rudder-iac/cli/internal/providers/accounts"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/converter"
+	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/customerio"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/s3"
 	ttypes "github.com/rudderlabs/rudder-iac/cli/internal/providers/transformations/types"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
@@ -170,6 +172,7 @@ func resolvedRef(urn, value string) *resources.PropertyRef {
 // urnResolver is a minimal URNResolver for MapRemoteToState tests.
 type urnResolver struct {
 	transformationURNByID map[string]string // remote ID -> URN
+	accountURNByID        map[string]string // remote ID -> URN
 }
 
 func (r urnResolver) GetURNByID(resourceType string, remoteID string) (string, error) {
@@ -178,6 +181,17 @@ func (r urnResolver) GetURNByID(resourceType string, remoteID string) (string, e
 			return urn, nil
 		}
 		return "", resources.ErrRemoteResourceExternalIdNotFound
+	}
+	if resourceType == accounts.AccountResourceType {
+		if urn, ok := r.accountURNByID[remoteID]; ok {
+			return urn, nil
+		}
+		// The real collection holds only accounts that already carry an
+		// external ID (LoadRemoteResources lists with WithHasExternalID(true)),
+		// so an unadopted account is missing outright rather than present
+		// without one. Answering ErrRemoteResourceExternalIdNotFound here would
+		// hide that the remote mapping has to tolerate both.
+		return "", resources.ErrRemoteResourceNotFound
 	}
 	return "", resources.ErrRemoteResourceExternalIdNotFound
 }
@@ -1012,15 +1026,16 @@ func TestHandlerImpl_LoadImportableResourcesFiltersUnregisteredTypes(t *testing.
 	registry := testRegistry(t)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.Equal(t, "false", r.URL.Query().Get("hasExternalId"))
+		require.False(t, r.URL.Query().Has("hasExternalId"))
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{
 			"destinations": [
 				{"id":"dst-1","name":"GA4-unmanaged","type":"GA4","version":1,"config":{}},
+				{"id":"dst-2","externalId":"ga4-prod","name":"GA4-managed","type":"GA4","version":1,"config":{}},
 				{"id":"dst-3","name":"S3-unmanaged","type":"S3","config":{}},
 				{"id":"dst-4","name":"GA4-unregistered-version","type":"GA4","version":2,"config":{}}
 			],
-			"paging": {"total": 3}
+			"paging": {"total": 4}
 		}`))
 	}))
 	t.Cleanup(srv.Close)
@@ -1033,6 +1048,76 @@ func TestHandlerImpl_LoadImportableResourcesFiltersUnregisteredTypes(t *testing.
 	require.Len(t, remotes, 1, "only registered (type, version) pairs pass")
 	assert.Equal(t, "dst-1", remotes[0].ID)
 	assert.Equal(t, "", remotes[0].ExternalID)
+}
+
+// The server's hasExternalId filter is "not NULL", so a destination stored
+// with externalId "" lists as managed and never as importable. No spec can own
+// an empty id, so it must be offered for import like a NULL one.
+func TestHandlerImpl_LoadImportableResourcesIncludesBlankExternalID(t *testing.T) {
+	t.Parallel()
+
+	var (
+		blank = `{"id":"dst-blank","externalId":"","name":"GA4 blank","type":"GA4","version":1,"config":{}}`
+		null  = `{"id":"dst-null","name":"GA4 null","type":"GA4","version":1,"config":{}}`
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		page := blank + "," + null
+		switch r.URL.Query().Get("hasExternalId") {
+		case "true":
+			page = blank
+		case "false":
+			page = null
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"destinations": [` + page + `], "paging": {"total": 2}}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	h := destination.NewHandler(newTestClient(t, srv.URL), testRegistry(t))
+
+	managed, err := h.Impl.LoadRemoteResources(context.Background())
+	require.NoError(t, err)
+	assert.Empty(t, managed)
+
+	importable, err := h.Impl.LoadImportableResources(context.Background())
+	require.NoError(t, err)
+	ids := make([]string, 0, len(importable))
+	for _, r := range importable {
+		ids = append(ids, r.ID)
+	}
+	assert.Equal(t, []string{"dst-blank", "dst-null"}, ids)
+}
+
+// Destinations created before definitions were versioned report no version,
+// which the control plane resolves to major 1. Read as version 0 they match no
+// registered definition: import would skip them and a managed one would fail
+// every apply.
+func TestHandlerImpl_NullVersionResolvesToDefinitionVersion1(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{
+			"destinations": [
+				{"id":"dst-null","name":"CIO null","type":"CUSTOMERIO","version":null,"config":{"siteID":"site","apiKey":"key","datacenter":"US"}},
+				{"id":"dst-absent","name":"CIO absent","type":"CUSTOMERIO","config":{"siteID":"site","apiKey":"key","datacenter":"US"}}
+			],
+			"paging": {"total": 2}
+		}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	registry := definitions.NewRegistry()
+	require.NoError(t, registry.Register(customerio.NewDefinition()))
+	h := destination.NewHandler(newTestClient(t, srv.URL), registry)
+
+	importable, err := h.Impl.LoadImportableResources(context.Background())
+	require.NoError(t, err)
+	versions := make(map[string]int64, len(importable))
+	for _, r := range importable {
+		versions[r.ID] = r.Version
+	}
+	assert.Equal(t, map[string]int64{"dst-null": 1, "dst-absent": 1}, versions)
 }
 
 // --- Import ---

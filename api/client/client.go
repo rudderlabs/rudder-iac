@@ -10,22 +10,35 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 var ErrResourceNotFound = fmt.Errorf("resource not found")
+
+// ErrIncompleteResponse marks a success response the API began and did not
+// finish. The request is in the same position as one that never got a response
+// at all, so callers that pick an exit code treat it the same way. An error
+// status whose body breaks off comes back as an APIError instead, because there
+// the status is the more specific signal.
+var ErrIncompleteResponse = errors.New("reading response body")
 
 type HTTPClient interface {
 	Do(*http.Request) (*http.Response, error)
 }
 
 type Client struct {
-	baseURL     string
-	accessToken string
-	userAgent   string
-	httpClient  HTTPClient
+	baseURL             string
+	urlMu               sync.RWMutex
+	regionMu            sync.Mutex
+	discoverRegion      bool
+	discoveredWorkspace *Workspace
+	accessToken         string
+	userAgent           string
+	httpClient          HTTPClient
 
 	Sources      *sources
 	Destinations *destinations
@@ -34,11 +47,14 @@ type Client struct {
 	Workspaces   *workspaces
 }
 
-const BASE_URL = "https://api.rudderstack.com"
+const (
+	BASE_URL    = "https://api.rudderstack.com"
+	BASE_URL_EU = "https://api.eu.rudderstack.com"
+)
 
 var (
 	ErrEmptyAccessToken  = fmt.Errorf("access token cannot be empty")
-	ErrInvalidBaseURL    = fmt.Errorf("base url cannot be empty")
+	ErrInvalidBaseURL    = fmt.Errorf("invalid base url")
 	ErrInvalidHTTPClient = fmt.Errorf("http client cannot be nil")
 )
 
@@ -61,6 +77,12 @@ func New(accessToken string, options ...Option) (*Client, error) {
 			return nil, err
 		}
 	}
+	if client.discoverRegion {
+		client.discoverRegion = isDefaultBaseURL(client.baseURL)
+		if client.discoverRegion {
+			client.baseURL = BASE_URL
+		}
+	}
 
 	if client.accessToken == "" {
 		return nil, ErrEmptyAccessToken
@@ -70,6 +92,8 @@ func New(accessToken string, options ...Option) (*Client, error) {
 }
 
 func (c *Client) URL(path string) string {
+	c.urlMu.RLock()
+	defer c.urlMu.RUnlock()
 	if len(path) == 0 {
 		return c.baseURL
 	}
@@ -78,6 +102,15 @@ func (c *Client) URL(path string) string {
 }
 
 func (c *Client) Do(ctx context.Context, method, path string, body io.Reader) ([]byte, error) {
+	if c.discoverRegion {
+		if err := c.ensureRegion(ctx); err != nil {
+			return nil, fmt.Errorf("fetching workspace information: %w", err)
+		}
+	}
+	return c.do(ctx, method, path, body)
+}
+
+func (c *Client) do(ctx context.Context, method, path string, body io.Reader) ([]byte, error) {
 	res, err := c.doRequest(ctx, method, path, body)
 	if err != nil {
 		return nil, err
@@ -86,16 +119,31 @@ func (c *Client) Do(ctx context.Context, method, path string, body io.Reader) ([
 	defer res.Body.Close()
 	data, err := io.ReadAll(res.Body)
 	if err != nil {
-		return nil, err
+		// A body that breaks off loses what the API was saying, but not the status
+		// it said it with, and on an error status that status is the signal a
+		// complete body would have been classified on anyway: a 401 whose body
+		// broke off is still an auth failure. Same reasoning as the unparseable
+		// body below.
+		if res.StatusCode < 200 || res.StatusCode > 299 {
+			return nil, &APIError{
+				HTTPStatusCode: res.StatusCode,
+				Message:        fmt.Sprintf("could not read error response from API: %s", err),
+			}
+		}
+		return nil, fmt.Errorf("%w: %w", ErrIncompleteResponse, err)
 	}
 
 	// check if response has an error status code and parse API error accordingly
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		apiError := &APIError{HTTPStatusCode: res.StatusCode}
 		if len(data) > 0 {
-			err := json.Unmarshal(data, apiError)
-			if err != nil {
-				return nil, fmt.Errorf("could not parse error response from API: %w", err)
+			if err := json.Unmarshal(data, apiError); err != nil {
+				// Return the APIError anyway: the status is what callers classify on,
+				// and an unparseable body is exactly the case where it is all we have.
+				// A gateway or proxy answers 401 and 502 with an HTML page, and
+				// dropping the error here sent those back as unclassified.
+				apiError.Message = fmt.Sprintf("could not parse error response from API: %s", err)
+				return nil, apiError
 			}
 		}
 
@@ -103,6 +151,38 @@ func (c *Client) Do(ctx context.Context, method, path string, body io.Reader) ([
 	}
 
 	return data, nil
+}
+
+// Discovery runs on demand so local-only commands can construct providers
+// without requiring the workspace endpoint.
+func (c *Client) ensureRegion(ctx context.Context) error {
+	c.regionMu.Lock()
+	defer c.regionMu.Unlock()
+	if c.discoveredWorkspace != nil {
+		return nil
+	}
+
+	workspace, err := c.Workspaces.getByAuthToken(ctx)
+	if err != nil {
+		return err
+	}
+	if strings.EqualFold(strings.TrimSpace(workspace.Region), "EU") {
+		c.urlMu.Lock()
+		c.baseURL = BASE_URL_EU
+		c.urlMu.Unlock()
+	}
+	c.discoveredWorkspace = workspace
+	return nil
+}
+
+// isDefaultBaseURL accepts harmless spellings of the US endpoint while leaving
+// custom gateways and URL paths under explicit caller control.
+func isDefaultBaseURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return false
+	}
+	return strings.EqualFold(u.Hostname(), "api.rudderstack.com") && (u.Port() == "" || u.Port() == "443")
 }
 
 const (

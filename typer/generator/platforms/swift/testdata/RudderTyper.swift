@@ -1155,11 +1155,30 @@ public struct TrackEventWithNameCamelCaseProperties1 {
 /// ))
 /// let rudderTyper = RudderTyperAnalytics(analytics: analytics)
 /// ```
+///
+/// To use a different tracking plan, for example a separate plan per build configuration such as debug and release,
+/// pass its ID and version: `RudderTyperAnalytics(analytics: analytics, trackingPlanId: "...", trackingPlanVersion: 3)`.
+/// Pass both or neither: passing only one pairs it with the generated value of the other.
+/// The ID must be the tracking plan connected to the source that receives the events. Otherwise RudderStack ignores both values
+/// and uses that source's plan version, so a plan ID from another workspace, for example staging, has no effect in production.
+/// Use a version that exists for that plan. If the plan doesn't have it, RudderStack validates the event against the plan's
+/// latest version, whose rules may differ from the ones this code was generated from.
 public class RudderTyperAnalytics {
     private let analytics: Analytics
+    private let ruddertyper: [String: Any]
 
-    public init(analytics: Analytics) {
+    public init(
+        analytics: Analytics,
+        trackingPlanId: String = "plan_12345",
+        trackingPlanVersion: Int = 13
+    ) {
         self.analytics = analytics
+        self.ruddertyper = [
+            "platform": "swift",
+            "rudderCLIVersion": "1.0.0",
+            "trackingPlanId": trackingPlanId,
+            "trackingPlanVersion": trackingPlanVersion,
+        ]
     }
 
     // MARK: - Events
@@ -1336,14 +1355,7 @@ public class RudderTyperAnalytics {
     // MARK: - Private Helpers
 
     private func withRudderTyperContext(options: RudderOption?, contextTraits: [String: Any]? = nil) -> RudderOption {
-        var rudderTyperContext: [String: Any] = [
-            "ruddertyper": [
-                "platform": "swift",
-                "rudderCLIVersion": "1.0.0",
-                "trackingPlanId": "plan_12345",
-                "trackingPlanVersion": 13,
-            ] as [String: Any]
-        ]
+        var rudderTyperContext: [String: Any] = ["ruddertyper": ruddertyper]
         if let traits = contextTraits {
             rudderTyperContext["traits"] = traits
         }

@@ -51,7 +51,7 @@ RudderTyper 2.0 generates platform-specific RudderAnalytics bindings from tracki
 ### Platform Generators
 
 - **Purpose**: Platform-specific code generation implementations
-- **Current Implementation**: Kotlin generator in `typer/generator/platforms/kotlin/`
+- **Current Implementation**: one package per platform under `typer/generator/platforms/`: `golang/` (platform key `go`), `kotlin/`, `swift/` and `typescript/`
 - **Architecture**:
   - Direct function-based approach rather than full strategy pattern
   - Template-based code generation using Go embed
@@ -77,6 +77,23 @@ RudderTyper 2.0 generates platform-specific RudderAnalytics bindings from tracki
 
 - **Purpose**: Parses JSON Schema definitions into TrackingPlan domain models
 - **Current Implementation**: Located in `cli/internal/typer/plan/providers/jsonschema.go`
+
+### Variants
+
+An event rule or custom type has a list of variants. Each variant is a discriminator property with a set of cases and an optional default.
+
+- **One variant.** The rule is satisfied by choosing one case. TypeScript emits a union of case interfaces (`type X = CaseA | CaseB | Default`), Kotlin a sealed class with one subclass per case, Swift an enum with one payload struct per case. Each case holds the base properties.
+- **Several variants.** The variants are independent, so the rule is satisfied by choosing one case from each. The generators emit one type per variant, named after the type plus its discriminator, and combine them:
+  - TypeScript: `type X = XDeviceType & XPlanTier`, where each part is its own union. A case that is wrong for one variant fails to compile even when the other variant is right.
+  - Kotlin: a sealed class `XDeviceType` and `XPlanTier`, plus a data class `X` with the base properties and one field per variant, named after the discriminator.
+  - Swift: an enum `XDeviceType` and `XPlanTier`, plus a struct `X` with the base properties and one field per variant. Its `toProperties()` merges every enum's output.
+  - The event method signature is the same as for any other event: one `properties` (or `traits`) argument of type `X`. A custom type with several variants is used the same way as a property type.
+- **Key rules.** `core.CheckVariantKeys` runs when a rule or custom type has several variants. Two variants may list the same property, as Rudder CLI and the control plane allow. The plan carries no property ID, so "the same property" means the same key with the same types, item types and enum config; the description and `required` flag may differ. Generation fails, with an error naming the key and the variants, when two variants list one key with different definitions, and when a variant lists another variant's discriminator, because the later variant would overwrite the fixed value. A case that lists a base property that is not a discriminator generates: TypeScript case interfaces merge the base and case properties, and Kotlin and Swift write the base before the variants, so the case's value wins.
+  - TypeScript: each variant's case interfaces list the shared property with that case's requiredness. The event type is the intersection `A & B`, so the caller sets it once and the property is required when either selected case requires it.
+  - Kotlin and Swift: each variant keeps its own field for it, so each case enforces its own requiredness and the caller may set it in both. When both variants set a key, the serialized properties take the value of the later variant (the order of the rule's variants), and an absent value never overwrites a present one. The generated wrapper's doc comment says so (`core.WithSharedKeysNote`).
+- **Go.** The Go generator accepts one variant per rule only and is unchanged.
+- **Plan parsing.** `parseVariants` in `jsonschema.go` reads one variant per `allOf` entry and keeps their order.
+- **Fixture.** `GetMultiVariantPlan()` in `typer/plan/testutils/multi_variant_plan.go` holds the multi-variant rules and custom type, including "Device Registered", whose two variants share `os_version`. It is separate from the reference plan so the single-variant golden files do not change.
 
 ## Core Models
 
@@ -382,7 +399,10 @@ Add your generator to the platform registry in `typer/generator/platforms.go`:
 
 ```go
 var platforms = map[string]core.Generator{
-    "kotlin": &kotlin.Generator{},
+    "go":         &golang.Generator{},
+    "kotlin":     &kotlin.Generator{},
+    "swift":      &swift.Generator{},
+    "typescript": &typescript.Generator{},
     // Add new platforms here
 }
 ```
@@ -402,7 +422,7 @@ rudder typer options --platform kotlin
 
 ### Adding New Platforms
 
-1. Create a new package under `typer/generator/platforms/{platform}/`
+1. Create a new package under `typer/generator/platforms/{platform}/` (the Go generator lives in `golang/` because `go` is a keyword; its platform key is still `go`)
 2. Define platform-specific context types (like `KotlinContext`)
 3. Implement a `Generate` function following the current pattern
 4. **Use plan helper methods** (`ExtractAllCustomTypes`, `ExtractAllProperties`) for data extraction instead of implementing custom traversal logic
@@ -411,6 +431,7 @@ rudder typer options --platform kotlin
 7. Implement platform-specific collision handlers and naming functions
 8. Add template processing functions
 9. **Leverage the reference tracking plan** for comprehensive testing of your generator
+10. Register the platform in the generator dispatch map (`typer/generator/platforms.go`), the CLI allow-list and the `--platform` help of `typer generate` and `typer options` (`cli/internal/cmd/typer/`), and add a `typer-{platform}-update-testdata` Makefile target
 
 ### Extending TrackingPlan Model
 

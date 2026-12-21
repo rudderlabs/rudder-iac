@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -1210,12 +1211,14 @@ func TestEventStreamSourceHandler(t *testing.T) {
 						Name:       "Test Source 1",
 						Type:       "javascript",
 						Enabled:    true,
+						WriteKey:   "wk-123",
 					},
 					{
-						ID:      "remote456",
-						Name:    "Test Source 2",
-						Type:    "python",
-						Enabled: false,
+						ID:       "remote456",
+						Name:     "Test Source 2",
+						Type:     "python",
+						Enabled:  false,
+						WriteKey: "wk-456",
 					},
 				}, nil
 			})
@@ -1230,12 +1233,14 @@ func TestEventStreamSourceHandler(t *testing.T) {
 					"type":       "javascript",
 					"enabled":    true,
 					"externalId": "external-123",
+					"writeKey":   "wk-123",
 				},
 				{
-					"id":      "remote456",
-					"name":    "Test Source 2",
-					"type":    "python",
-					"enabled": false,
+					"id":       "remote456",
+					"name":     "Test Source 2",
+					"type":     "python",
+					"enabled":  false,
+					"writeKey": "wk-456",
 				},
 			}, listed)
 		})
@@ -1522,6 +1527,7 @@ func TestEventStreamSourceHandler(t *testing.T) {
 		mockClient.SetGetSourcesFunc(func(ctx context.Context) ([]sourceClient.EventStreamSource, error) {
 			return []sourceClient.EventStreamSource{
 				{ID: "remote123", ExternalID: "web-source", Name: "Web Source", Type: "javascript"},
+				{ID: "remote456", Name: "Unmanaged Source", Type: "python"},
 			}, nil
 		})
 		handler := source.NewHandler(mockClient, importDir)
@@ -1529,7 +1535,6 @@ func TestEventStreamSourceHandler(t *testing.T) {
 		collection, err := handler.LoadManaged(context.Background())
 
 		require.NoError(t, err)
-		assert.Equal(t, []sourceClient.ListSourcesOptions{{HasExternalID: boolPtr(true)}}, mockClient.GetSourcesCalls())
 		assert.Equal(t, map[string]*resources.RemoteResource{
 			"remote123": {
 				ID:         "remote123",
@@ -1566,7 +1571,9 @@ func TestEventStreamSourceHandler(t *testing.T) {
 		collection, err := handler.LoadImportable(context.Background(), &mockNamer{})
 
 		assert.NoError(t, err)
-		assert.Equal(t, []sourceClient.ListSourcesOptions{{HasExternalID: boolPtr(false)}}, mockClient.GetSourcesCalls())
+		// Unfiltered: the server's hasExternalId=false matches NULL only, and a
+		// source stored with externalId "" is just as importable.
+		assert.Equal(t, []sourceClient.ListSourcesOptions{{}}, mockClient.GetSourcesCalls())
 
 		esResources := collection.GetAll(source.ResourceType)
 		require.Len(t, esResources, 2)
@@ -1985,4 +1992,29 @@ func TestHandler_Delete_BlockedByConnections(t *testing.T) {
 		assert.Contains(t, err.Error(), "referenced by a running job")
 		assert.NotContains(t, err.Error(), "RUDDERSTACK_X_RETL_CONNECTION_SUPPORT")
 	})
+}
+
+// The server's hasExternalId filter is "not NULL", so a source stored with
+// externalId "" comes back from the managed listing. No spec can own an empty
+// id: it must stay out of the managed collection and be offered for import.
+func TestHandler_BlankExternalIDIsUnmanaged(t *testing.T) {
+	t.Parallel()
+
+	mockClient := source.NewMockSourceClient()
+	// The stub ignores the filter, as the server does for a '' row.
+	mockClient.SetGetSourcesFunc(func(_ context.Context) ([]sourceClient.EventStreamSource, error) {
+		return []sourceClient.EventStreamSource{
+			{ID: "src-managed", ExternalID: "web", Name: "Web", Type: "javascript"},
+			{ID: "src-blank", ExternalID: "", Name: "Test Source 2", Type: "python"},
+		}, nil
+	})
+	handler := source.NewHandler(mockClient, importDir)
+
+	remote, err := handler.LoadResourcesFromRemote(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"src-managed"}, lo.Keys(remote.GetAll(source.ResourceType)))
+
+	importable, err := handler.LoadImportable(context.Background(), &mockNamer{})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"src-blank"}, lo.Keys(importable.GetAll(source.ResourceType)))
 }

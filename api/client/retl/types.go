@@ -154,7 +154,7 @@ type RETLSourceCreateRequest struct {
 	SourceDefinitionName string     `json:"sourceDefinitionName"`
 	AccountID            string     `json:"accountId"`
 	Enabled              bool       `json:"enabled"`
-	ExternalID           string     `json:"externalId"`
+	ExternalID           string     `json:"externalId,omitempty"`
 }
 
 type RETLSourceUpdateRequest struct {

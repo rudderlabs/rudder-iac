@@ -12,6 +12,7 @@
     - [Linux](#linux)
   - [Docker](#docker)
   - [Build from Source](#build-from-source)
+- [Telemetry](#telemetry)
 
 ## ⚠️ Work in Progress
 
@@ -119,3 +120,38 @@ To build the Docker image locally:
 ```sh
 make docker-build
 ```
+
+## Telemetry
+
+`rudder-cli` collects usage data to help us understand how the CLI is used and where it fails. Telemetry is on by default, and the CLI tells you so the first time it runs.
+
+The installation id stays the same until you delete `~/.rudder/config.json`, so it links your runs together. The IP address that sends the data or the installation id can each identify you, so treat the data as personal.
+
+### What we collect
+
+- The command you run, the flags you pass, and whether the command failed.
+- A session id, which groups the commands you run close together. It is random, and a gap of 30 minutes without a command starts a new one.
+- A project id, which groups the commands you run against one project. It is a keyed hash of the git checkout you run in, or of the working directory outside a checkout. The key is random, kept in `~/.rudder/telemetry.json`, and never sent, so the id cannot be turned back into a path. No file path, and no `--location` value, is collected.
+- On `import retl-sources`, the local id and the remote id of the model.
+- The IP address of your machine. Every event reaches RudderStack with it, and RudderStack stores it.
+- The CLI version and a random installation id, kept in `~/.rudder/config.json`.
+- The CI service the CLI runs in, if any.
+- The coding agent running the CLI, such as Claude Code or Cursor, and the agent skill it follows, if any. API requests also name these two in their `User-Agent` header.
+- Your RudderStack workspace id, on commands that sign in to RudderStack. This associates your CLI usage with your workspace.
+
+### What we don't collect
+
+- The contents of your spec files
+- Your access token
+- The values in your variable files, or any other secret
+- Any file path, including the value you pass to `--location`
+
+### Opting out
+
+```sh
+rudder-cli telemetry disable
+```
+
+You can also set `RUDDERSTACK_CLI_TELEMETRY_DISABLED=true` or [`DO_NOT_TRACK=1`](https://donottrack.sh/) in the environment. Check the current setting with `rudder-cli telemetry status`.
+
+Binaries built without a telemetry write key, which includes builds from source, send no usage events and do not show the first-run notice.

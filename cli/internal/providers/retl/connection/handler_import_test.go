@@ -15,7 +15,6 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/retl/table"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
 	"github.com/rudderlabs/rudder-iac/cli/internal/validation/rules"
-	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -56,14 +55,16 @@ func TestLoadImportable(t *testing.T) {
 			conn,
 			remoteRow("conn-specific", "", "src-1", "dst-specific"),
 		})
-		config, err := configFromRemote(&conn)
+		config, err := configFromRemote(&conn, "HTTP")
 		require.NoError(t, err)
 
 		collection, err := remoteHandler(mock, t).LoadImportable(t.Context(), &mockNamer{})
 		require.NoError(t, err)
 
 		require.Len(t, mock.ListCalls, 1)
-		assert.Equal(t, lo.ToPtr(false), mock.ListCalls[0].HasExternalID, "must list only connections without an externalId")
+		// Unfiltered: the server's hasExternalId=false matches NULL only, and a
+		// row stored with externalId "" is just as importable.
+		assert.Nil(t, mock.ListCalls[0].HasExternalID)
 		assert.Equal(t, map[string]*resources.RemoteResource{
 			"conn-1": {
 				ID:         "conn-1",
@@ -92,7 +93,7 @@ func importableConnection(t *testing.T, remoteID, externalID, sourceID, destinat
 	t.Helper()
 
 	row := remoteRow(remoteID, "", sourceID, destinationID)
-	config, err := configFromRemote(&row)
+	config, err := configFromRemote(&row, "HTTP")
 	require.NoError(t, err)
 
 	return &resources.RemoteResource{
@@ -169,7 +170,7 @@ func TestRemoteMirrorRowClearsSpecSyntax(t *testing.T) {
 			row.SyncBehaviour = retlClient.SyncBehaviourMirror
 			shape(&row)
 
-			config, err := configFromRemote(&row)
+			config, err := configFromRemote(&row, "HTTP")
 			require.NoError(t, err, "a mirror row without a destination config is representable")
 			require.Equal(t, "mirror", config.SyncBehaviour)
 
@@ -574,9 +575,9 @@ func TestImport(t *testing.T) {
 			remote  retlClient.RETLConnection
 			wantErr string
 		}{
-			"a destination-specific flow": {
+			"a destination-specific flow without a destinationConfig": {
 				remote:  remoteRow("conn-remote-1", "", "src-1", "dst-specific"),
-				wantErr: "uses a destination-specific rETL flow",
+				wantErr: `connection "conn-remote-1": destinationConfig is missing`,
 			},
 			"a source that is not a rETL source": {
 				remote:  remoteRow("conn-remote-1", "", "src-gone", "dst-1"),

@@ -178,14 +178,14 @@ func TestConnectionsSpecDecodeUnknownField(t *testing.T) {
 				"destination": "#destination:amplitude",
 				"config": map[string]any{
 					"sync_behaviour":     "upsert",
-					"destination_config": map[string]any{"api_key": "secret"},
+					"destination_config": map[string]any{"audience_id": 12, "api_key": "secret"},
 				},
 			},
 		},
 	}
 
 	_, err := decode(t, raw)
-	assert.EqualError(t, err, "decoding failed due to the following error(s):\n\n'connections[0].config' has invalid keys: destination_config")
+	assert.EqualError(t, err, "decoding failed due to the following error(s):\n\n'connections[0].config.destination_config' has invalid keys: api_key")
 }
 
 // TestSpecValidateTags exercises the spec's validate tags through the rule

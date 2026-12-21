@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,52 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type httpClientFunc func(*http.Request) (*http.Response, error)
+
+func (f httpClientFunc) Do(r *http.Request) (*http.Response, error) { return f(r) }
+
+type bodyThatBreaksOff struct{}
+
+func (bodyThatBreaksOff) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
+func (bodyThatBreaksOff) Close() error             { return nil }
+
+// A response the API began and did not finish has no status to classify on, so
+// the read failure carries a mark instead. Returned bare, it reported as an
+// unclassified failure and the caller could not tell it from a bug of its own.
+func TestClientDoMarksAResponseThatBrokeOffMidRead(t *testing.T) {
+	c, err := client.New("some-access-token",
+		client.WithBaseURL("https://example.com"),
+		client.WithHTTPClient(httpClientFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Body: bodyThatBreaksOff{}}, nil
+		})))
+	require.NoError(t, err)
+
+	_, err = c.Do(t.Context(), http.MethodGet, "path", nil)
+
+	require.ErrorIs(t, err, client.ErrIncompleteResponse, "cmderrors.ExitCode classifies on this")
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF, "the cause still reaches the user")
+}
+
+// On an error status the status is the more specific signal, and the one a
+// complete body would have been classified on. Marked as a plain incomplete
+// response, a 401 whose body broke off exited as an unreachable API instead of
+// as the auth failure it is.
+func TestClientDoKeepsTheStatusWhenTheErrorBodyBreaksOffMidRead(t *testing.T) {
+	c, err := client.New("some-access-token",
+		client.WithBaseURL("https://example.com"),
+		client.WithHTTPClient(httpClientFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusUnauthorized, Body: bodyThatBreaksOff{}}, nil
+		})))
+	require.NoError(t, err)
+
+	_, err = c.Do(t.Context(), http.MethodGet, "path", nil)
+
+	assert.Equal(t, &client.APIError{
+		HTTPStatusCode: http.StatusUnauthorized,
+		Message:        "could not read error response from API: unexpected EOF",
+	}, err)
+}
+
 func TestClientEmptyAccessToken(t *testing.T) {
 	_, err := client.New("")
 	assert.Equal(t, client.ErrEmptyAccessToken, err, "error should be ErrEmptyAccessToken")
@@ -29,6 +76,147 @@ func TestClientURL(t *testing.T) {
 	assert.Equal(t, "https://api.rudderstack.com/path", c.URL("path"))
 	assert.Equal(t, "https://api.rudderstack.com/path", c.URL("/path"))
 	assert.Equal(t, "https://api.rudderstack.com/path/more", c.URL("/path/more"))
+}
+
+func TestRegionDiscoverySwitchesOnlyForEU(t *testing.T) {
+	for _, tc := range []struct{ region, wantURL string }{
+		{"EU", client.BASE_URL_EU},
+		{"eu", client.BASE_URL_EU},
+		{" EU ", client.BASE_URL_EU},
+		{"US", client.BASE_URL},
+		{"", client.BASE_URL},
+		{"eu-west", client.BASE_URL},
+	} {
+		t.Run(tc.region, func(t *testing.T) {
+			httpClient := testutils.NewMockHTTPClient(t, testutils.Call{
+				Validate: func(req *http.Request) bool {
+					return testutils.ValidateRequest(t, req, "GET", client.BASE_URL+"/v2/workspace", "")
+				},
+				ResponseStatus: http.StatusOK,
+				ResponseBody:   fmt.Sprintf(`{"workspace":{"id":"ws","region":%q}}`, tc.region),
+			})
+			c, err := client.New("test-token", client.WithHTTPClient(httpClient), client.WithRegionDiscovery())
+			require.NoError(t, err)
+			_, err = c.Workspaces.GetByAuthToken(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantURL, c.URL(""))
+		})
+	}
+}
+
+// A failed lookup must stop the request: sending it to the default host would
+// send an EU workspace's call to the US plane.
+func TestRegionDiscoveryStopsRequestWhenLookupFails(t *testing.T) {
+	for name, call := range map[string]testutils.Call{
+		"lookup error": {
+			Validate: func(req *http.Request) bool {
+				return testutils.ValidateRequest(t, req, "GET", client.BASE_URL+"/v2/workspace", "")
+			},
+			ResponseStatus: http.StatusForbidden,
+			ResponseBody:   `{"message":"forbidden"}`,
+		},
+		"missing workspace": {
+			Validate: func(req *http.Request) bool {
+				return testutils.ValidateRequest(t, req, "GET", client.BASE_URL+"/v2/workspace", "")
+			},
+			ResponseStatus: http.StatusOK,
+			ResponseBody:   `{}`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// One call is registered, so a request sent after the failed lookup fails the mock.
+			httpClient := testutils.NewMockHTTPClient(t, call)
+			c, err := client.New("test-token", client.WithHTTPClient(httpClient), client.WithRegionDiscovery())
+			require.NoError(t, err)
+
+			_, err = c.Do(t.Context(), http.MethodGet, "/v2/sources", nil)
+			require.ErrorContains(t, err, "fetching workspace information")
+			httpClient.AssertNumberOfCalls()
+		})
+	}
+}
+
+func TestRegionDiscoveryRoutesFirstRequestAndCachesWorkspace(t *testing.T) {
+	httpClient := testutils.NewMockHTTPClient(t,
+		testutils.Call{
+			Validate: func(req *http.Request) bool {
+				return testutils.ValidateRequest(t, req, "GET", client.BASE_URL+"/v2/workspace", "")
+			},
+			ResponseStatus: http.StatusOK,
+			ResponseBody:   `{"workspace":{"id":"ws-eu","region":"EU"}}`,
+		},
+		testutils.Call{
+			Validate: func(req *http.Request) bool {
+				return testutils.ValidateRequest(t, req, "GET", client.BASE_URL_EU+"/v2/sources", "")
+			},
+			ResponseStatus: http.StatusOK,
+			ResponseBody:   `{"sources":[]}`,
+		},
+	)
+	c, err := client.New("test-token", client.WithHTTPClient(httpClient), client.WithRegionDiscovery())
+	require.NoError(t, err)
+	assert.Equal(t, client.BASE_URL, c.URL(""))
+	_, err = c.Do(t.Context(), http.MethodGet, "/v2/sources", nil)
+	require.NoError(t, err)
+	workspace, err := c.Workspaces.GetByAuthToken(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, &client.Workspace{ID: "ws-eu", Region: "EU"}, workspace)
+	assert.Equal(t, client.BASE_URL_EU, c.URL(""))
+	httpClient.AssertNumberOfCalls()
+}
+
+func TestRegionDiscoveryRecognizesDefaultURLSpellings(t *testing.T) {
+	for _, rawURL := range []string{"https://api.rudderstack.com/", "HTTPS://API.RUDDERSTACK.COM", "https://api.rudderstack.com:443"} {
+		t.Run(rawURL, func(t *testing.T) {
+			httpClient := testutils.NewMockHTTPClient(t, testutils.Call{
+				Validate: func(req *http.Request) bool {
+					return testutils.ValidateRequest(t, req, "GET", client.BASE_URL+"/v2/workspace", "")
+				},
+				ResponseStatus: http.StatusOK,
+				ResponseBody:   `{"workspace":{"region":"EU"}}`,
+			})
+			c, err := client.New("test-token", client.WithBaseURL(rawURL), client.WithHTTPClient(httpClient), client.WithRegionDiscovery())
+			require.NoError(t, err)
+			_, err = c.Workspaces.GetByAuthToken(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, client.BASE_URL_EU, c.URL(""))
+			httpClient.AssertNumberOfCalls()
+		})
+	}
+}
+
+func TestRegionDiscoveryLeavesCustomPathUntouched(t *testing.T) {
+	const apiURL = "https://api.rudderstack.com/custom"
+	httpClient := testutils.NewMockHTTPClient(t, testutils.Call{
+		Validate: func(req *http.Request) bool {
+			return testutils.ValidateRequest(t, req, "GET", apiURL+"/v2/workspace", "")
+		},
+		ResponseStatus: http.StatusOK,
+		ResponseBody:   `{"workspace":{"region":"EU"}}`,
+	})
+	c, err := client.New("test-token", client.WithBaseURL(apiURL), client.WithHTTPClient(httpClient), client.WithRegionDiscovery())
+	require.NoError(t, err)
+	_, err = c.Workspaces.GetByAuthToken(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, apiURL, c.URL(""))
+	httpClient.AssertNumberOfCalls()
+}
+
+func TestRegionDiscoveryLeavesOverrideUntouchedRegardlessOfOptionOrder(t *testing.T) {
+	const apiURL = "https://api.custom.test"
+	httpClient := testutils.NewMockHTTPClient(t, testutils.Call{
+		Validate: func(req *http.Request) bool {
+			return testutils.ValidateRequest(t, req, "GET", apiURL+"/v2/workspace", "")
+		},
+		ResponseStatus: http.StatusOK,
+		ResponseBody:   `{"workspace":{"region":"EU"}}`,
+	})
+	c, err := client.New("test-token", client.WithRegionDiscovery(), client.WithBaseURL(apiURL), client.WithHTTPClient(httpClient))
+	require.NoError(t, err)
+	_, err = c.Workspaces.GetByAuthToken(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, apiURL, c.URL(""))
+	httpClient.AssertNumberOfCalls()
 }
 
 func TestClientDoRetriesSafeMethodTransportErrors(t *testing.T) {
@@ -149,6 +337,26 @@ func TestClientDoRateLimitWaitHonoursContext(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Nil(t, data)
 	assert.Less(t, time.Since(start), time.Second)
+}
+
+// See do(): an unparseable body must not cost us the status.
+func TestClientDoKeepsTheStatusWhenTheErrorBodyDoesNotParse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte("<html><body>401 Unauthorized</body></html>"))
+	}))
+	defer server.Close()
+
+	c, err := client.New("some-access-token", client.WithBaseURL(server.URL))
+	require.NoError(t, err)
+
+	data, err := c.Do(context.Background(), http.MethodGet, "path", nil)
+	assert.Nil(t, data)
+
+	assert.Equal(t, &client.APIError{
+		HTTPStatusCode: http.StatusUnauthorized,
+		Message:        "could not parse error response from API: invalid character '<' looking for beginning of value",
+	}, err)
 }
 
 func TestClientDoReturnsRateLimitErrorWhenWaitOutlastsDeadline(t *testing.T) {

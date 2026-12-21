@@ -24,7 +24,8 @@ var sqlWarehouse = WarehouseMetadata{
 
 // warehouseMetadataBySourceDefinition mirrors the options block of
 // rudder-integrations-config src/configurations/sources/<name>/db-config.json
-// at revision 9fa7b26, which is what the backend reads in
+// at revision 9fa7b26 (maxcompute: rudder-integrations-config#2913), which is
+// what the backend reads in
 // src/modules/retl/api-gateway/connection-config (constants.ts, assembler.ts,
 // connection-constraints.ts).
 var warehouseMetadataBySourceDefinition = map[string]WarehouseMetadata{
@@ -42,6 +43,10 @@ var warehouseMetadataBySourceDefinition = map[string]WarehouseMetadata{
 	// clickhouse declares no syncBehaviours upstream, so the backend default
 	// applies; it supports neither SQL models nor sync settings.
 	"clickhouse": {SyncBehaviours: []string{"upsert", "mirror", "full"}},
+
+	// maxcompute is upsert over SQL models and tables, behind a feature flag in
+	// v1; mirror and full come later.
+	"maxcompute": {SyncBehaviours: []string{"upsert"}, SupportsSQLModel: true, SupportsSyncSettings: true},
 }
 
 // SourceWarehouseMetadata returns the metadata for a source definition name. A
@@ -86,9 +91,10 @@ func AcceptedSyncBehaviours(sourceDefinition string, destinationAccepted []strin
 // to widen the other.
 //
 // Mirroring needs the destination's field set declared up front, which is what
-// the vdm-next destinations do through their own config. The JSON mapper and
-// object mapping declare no such set, so a spec cannot carry mirror there
-// however the two endpoints feel about it.
+// the vdm-next destinations do through their own config and the Customer.io
+// destinations through destination_config. The JSON mapper and object mapping
+// declare no such set, so a spec cannot carry mirror there however the two
+// endpoints feel about it.
 //
 // On object mapping that is stricter than the backend, deliberately. The
 // backend refuses mirror on the JSON mapper alone (FLOWS_DISALLOWING_MIRROR in
@@ -100,7 +106,7 @@ func AcceptedSyncBehaviours(sourceDefinition string, destinationAccepted []strin
 // connection that cannot do what its spec says.
 func specSupportsSyncBehaviour(behaviour string, flow Flow) bool {
 	if behaviour == string(retlClient.SyncBehaviourMirror) {
-		return flow == FlowVisualMapperV2
+		return flow == FlowVisualMapperV2 || flow == FlowDestinationSpecific
 	}
 	return true
 }

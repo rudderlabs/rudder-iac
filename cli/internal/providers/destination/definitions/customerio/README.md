@@ -280,11 +280,59 @@ destination 'customerio-prod' config is missing fields required to connect a 'cl
 
 What `web` needs in `device` mode depends on the other source types and on `sdk_version` — see [Key dependencies](#key-dependencies).
 
-Rudder CLI accepts `warehouse` in `connection_mode`, but refuses a Reverse ETL connection to Customer.io, which runs a destination-specific Reverse ETL flow the CLI doesn't support:
+## Reverse ETL connections
+
+A Reverse ETL connection to Customer.io runs Customer.io's own flow. The connection names the Customer.io object it syncs under `destination_config`:
+
+```yaml
+version: rudder/v1
+kind: retl-connections
+metadata:
+  name: retl-connections
+spec:
+  connections:
+    - id: users-to-customerio
+      source: "#retl-source-sql-model:users"
+      destination: "#destination:customerio-prod"
+      config:
+        sync_behaviour: upsert
+        schedule:
+          type: basic
+          every_minutes: 60
+        identifiers:
+          - from: user_id
+            to: id
+        mappings:
+          - from: first_name
+            to: first_name
+        destination_config:
+          object: person
+```
+
+- `destination_config.object` is required, and `destination_config.audience_id` is not allowed. Rudder CLI accepts any object name, because the backend checks it against your Customer.io workspace.
+- `identifiers` target Customer.io identifiers, such as `id` or `email`. No target is reserved.
+- `mappings` are the custom attributes the sync writes, one per column.
+- `sync_behaviour` is `upsert` or `mirror`.
+- `object`, `event`, `constants` and `cursor_column` are not allowed.
+- Several Reverse ETL sources can connect to the same Customer.io destination. A source and a destination still connect once per project.
+- `destination_config` can't change after the connection is created. Delete and recreate the connection to sync another object.
+
+### Legacy JSON mapper connections
+
+Connections made before Customer.io had its own flow use the JSON mapper: they carry `event`, `constants` and identifiers aimed at `user_id` or `anonymous_id`, and no `destination_config`. The backend still stores and syncs them. `rudder-cli import` writes one as a JSON mapper spec without `destination_config`, and `validate` checks it as a JSON mapper connection.
+
+Rudder CLI can update an imported legacy connection, but it can't create one:
+
+- `enabled`, `schedule`, `identifiers`, `mappings` and `sync_settings` can change.
+- `constants`, `event`, `cursor_column` and `sync_behaviour` are immutable. The backend refuses `constants` in any update to a Customer.io connection, so Rudder CLI never sends them, and refuses a change to them at `apply`.
+- `sync_behaviour` is `upsert`, because the JSON mapper doesn't support `mirror`.
+- The backend creates only destination-specific connections on Customer.io. `apply` refuses a new connection without `destination_config`, or a legacy connection moved to another source or destination, before calling the API:
 
 ```text
-destination api type "CUSTOMERIO" uses a destination-specific rETL flow, which is not supported
+destination api type "CUSTOMERIO": customerio destinations create destination-specific connections only; add destination_config.object
 ```
+
+A spec without `destination_config` that fails the JSON mapper checks also gets a `validate` error naming the missing `destination_config`, since a new connection that forgot the block is the likelier case.
 
 ## Secrets
 
