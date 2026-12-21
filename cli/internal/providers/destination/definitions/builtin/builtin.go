@@ -61,7 +61,6 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/vwo"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/webhook"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/zendesk"
-	zendeskv2 "github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/zendesk_v2"
 )
 
 // entry is one compiled destination definition.
@@ -129,7 +128,7 @@ var entries = []entry{
 	{NewDefinition: fbcustomaudience.NewDefinition},
 	{NewDefinition: googleadwordsremarketinglists.NewDefinition},
 	{NewDefinition: iterableaudience.NewDefinition},
-	{NewDefinition: zendeskv2.NewDefinition},
+	{NewDefinition: zendesk.NewDefinitionV2},
 }
 
 // NewRegistry registers the verified definitions and, with includeUnverified,

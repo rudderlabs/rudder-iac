@@ -1,4 +1,4 @@
-package zendeskv2_test
+package zendesk_test
 
 import (
 	"strings"
@@ -9,21 +9,21 @@ import (
 
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/testutil"
-	zendeskv2 "github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/zendesk_v2"
+	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/zendesk"
 )
 
-func registeredZendesk(t *testing.T) *definitions.RegisteredDefinition {
+func registeredZendeskV2(t *testing.T) *definitions.RegisteredDefinition {
 	t.Helper()
 	registry := definitions.NewRegistry()
-	require.NoError(t, registry.Register(zendeskv2.NewDefinition()))
+	require.NoError(t, registry.Register(zendesk.NewDefinitionV2()))
 	registered, err := registry.Get("zendesk", 2)
 	require.NoError(t, err)
 	return registered
 }
 
-func TestNewDefinitionMetadata(t *testing.T) {
+func TestNewDefinitionV2Metadata(t *testing.T) {
 	t.Parallel()
-	registered := registeredZendesk(t)
+	registered := registeredZendeskV2(t)
 
 	assert.Equal(t, "zendesk", registered.Type)
 	assert.Equal(t, "Zendesk", registered.DisplayName)
@@ -39,14 +39,14 @@ func TestNewDefinitionMetadata(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{"cloud"}, modes)
 	}
-	assert.Nil(t, zendeskv2.NewDefinition().SyncBehaviours)
+	assert.Nil(t, zendesk.NewDefinitionV2().SyncBehaviours)
 	assert.Equal(t, []string{"upsert", "mirror", "full"}, registered.SyncBehaviours())
 	assert.False(t, registered.SupportsVisualMapper())
 }
 
 func TestZendeskV2ConfigValidation(t *testing.T) {
 	t.Parallel()
-	registered := registeredZendesk(t)
+	registered := registeredZendeskV2(t)
 
 	cases := []struct {
 		name       string
@@ -95,7 +95,7 @@ func TestZendeskV2ConfigValidation(t *testing.T) {
 
 func TestZendeskV2DefaultsAndConversion(t *testing.T) {
 	t.Parallel()
-	registered := registeredZendesk(t)
+	registered := registeredZendeskV2(t)
 	assert.Equal(t, map[string]any{
 		"rudder_account_id":                "oauth-zendesk-account",
 		"create_users_as_verified":         false,
@@ -107,7 +107,7 @@ func TestZendeskV2DefaultsAndConversion(t *testing.T) {
 		"rudder_account_id": "oauth-zendesk-account", "search_by_external_id": true,
 	})["search_by_external_id"])
 
-	testutil.AssertConversion(t, zendeskv2.NewDefinition().Properties, []testutil.ConversionCase{
+	testutil.AssertConversion(t, zendesk.NewDefinitionV2().Properties, []testutil.ConversionCase{
 		{
 			Name:      "account and optional source",
 			LocalJSON: `{"rudder_account_id":"oauth-zendesk-account","source_name":"Acme Web"}`,

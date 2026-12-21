@@ -616,6 +616,7 @@ func TestListsAreNeverNull(t *testing.T) {
 		summary := d.(map[string]any)
 		assert.IsType(t, []any{}, summary["sourceTypes"], summary["type"])
 		assert.IsType(t, []any{}, summary["definitionVersions"], summary["type"])
+		assert.IsType(t, float64(1), summary["defaultVersion"], summary["type"])
 	}
 }
 
@@ -753,19 +754,55 @@ func TestZendeskVersionDocumentation(t *testing.T) {
 	}, v2.Enable)
 	assert.True(t, fieldsByKey(v2)["rudder_account_id"].Required)
 	assert.NotContains(t, fieldsByKey(v2), "api_token")
-	assert.Equal(t, v2, describe(t, docs, specdocs.DescribeOptions{Type: "zendesk"}))
+	defaultDoc := describe(t, docs, specdocs.DescribeOptions{Type: "zendesk", Source: ptr("javascript"), ID: ptr("zd")})
+	assert.Equal(t, int64(1), defaultDoc.DefinitionVersion)
+	assert.True(t, defaultDoc.Verified)
+	assert.Nil(t, defaultDoc.Enable)
+	verifiedRegistry, err := builtin.NewRegistry(false)
+	require.NoError(t, err)
+	defaultSpec := templateSpec(t, defaultDoc.SpecTemplate)
+	defaultSpec.config["email"] = "admin@example.com"
+	defaultSpec.config["api_token"] = "token"
+	defaultSpec.config["domain"] = "acme"
+	assert.Empty(t, validateSpec(destination.NewSpecSyntaxValidRule(verifiedRegistry), defaultSpec))
+	assert.Equal(t, v1, describe(t, docs, specdocs.DescribeOptions{Type: "zendesk"}))
 
 	list, err := docs.List(specdocs.ListOptions{})
 	require.NoError(t, err)
 	for _, summary := range list.Destinations {
 		if summary.Type == "zendesk" {
 			assert.Equal(t, []int64{1, 2}, summary.DefinitionVersions)
-			assert.False(t, summary.Verified, "type-level listing describes the latest version")
-			assert.Equal(t, v2.Enable, summary.Enable)
+			assert.Equal(t, int64(1), summary.DefaultVersion)
+			assert.True(t, summary.Verified, "type-level listing describes the default verified version")
+			assert.Nil(t, summary.Enable)
+			assert.Contains(t, summary.SourceTypes, "web")
 			return
 		}
 	}
 	require.Fail(t, "zendesk missing from destination listing")
+}
+
+func TestCustomerIOAudienceDefaultsToV2WhenNeitherVersionVerified(t *testing.T) {
+	t.Parallel()
+
+	docs, _ := newDestinations(t)
+	defaultDoc := describe(t, docs, specdocs.DescribeOptions{Type: "customerio_audience"})
+	assert.Equal(t, int64(2), defaultDoc.DefinitionVersion)
+	assert.False(t, defaultDoc.Verified)
+
+	list, err := docs.List(specdocs.ListOptions{})
+	require.NoError(t, err)
+	for _, summary := range list.Destinations {
+		if summary.Type == "customerio_audience" {
+			assert.Equal(t, []int64{1, 2}, summary.DefinitionVersions)
+			assert.Equal(t, int64(2), summary.DefaultVersion)
+			assert.False(t, summary.Verified)
+			assert.Equal(t, defaultDoc.Enable, summary.Enable)
+			assert.Equal(t, []string{"warehouse"}, summary.SourceTypes)
+			return
+		}
+	}
+	require.Fail(t, "customerio_audience missing from destination listing")
 }
 
 func TestListFiltersBySource(t *testing.T) {

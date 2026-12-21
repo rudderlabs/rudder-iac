@@ -12,7 +12,6 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/zendesk"
-	zendeskv2 "github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/zendesk_v2"
 	ttypes "github.com/rudderlabs/rudder-iac/cli/internal/providers/transformations/types"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
 	"github.com/samber/lo"
@@ -27,7 +26,7 @@ func TestHandlerImpl_ZendeskV2CreateUpdateRoundTrip(t *testing.T) {
 
 	registry := definitions.NewRegistry()
 	require.NoError(t, registry.Register(zendesk.NewDefinition()))
-	require.NoError(t, registry.Register(zendeskv2.NewDefinition()))
+	require.NoError(t, registry.Register(zendesk.NewDefinitionV2()))
 
 	var (
 		requests []client.Destination
@@ -132,7 +131,13 @@ func TestHandlerImpl_ZendeskV2CreateUpdateRoundTrip(t *testing.T) {
 	v1, err := registry.GetByAPIType("ZENDESK", 1)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"api_token", "email"}, v1.SecretKeys())
-	assert.NotEmpty(t, v1.ValidateConfig(map[string]any{"rudder_account_id": "account"}))
+	v1Errors := v1.ValidateConfig(map[string]any{
+		"api_token": "token", "email": "admin@example.com", "domain": "acme",
+		"rudder_account_id": "account",
+	})
+	require.Len(t, v1Errors, 1)
+	assert.Equal(t, "/rudder_account_id", v1Errors[0].Path)
+	assert.Contains(t, v1Errors[0].Message, "unknown")
 	assert.Empty(t, v1.ValidateConfig(map[string]any{
 		"api_token": "token", "email": "admin@example.com", "domain": "acme",
 	}))
