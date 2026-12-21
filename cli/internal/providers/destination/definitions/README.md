@@ -96,7 +96,7 @@ Or persist it in `~/.rudder/config.json`:
 | [LinkedIn Ads](linkedin_ads/README.md) | `linkedin_ads` |
 | [Zendesk OAuth](zendesk_v2/README.md) | `zendesk` |
 
-Every unverified type takes `definition_version: 1`. `customerio_audience` also takes `definition_version: 2`, which links an account; its README covers both versions. `zendesk` also takes `definition_version: 2` for OAuth. The [config key rules](#config-key-rules) apply to unverified types as they do to verified types.
+The unverified definitions above take `definition_version: 1`, except Zendesk OAuth, which takes `definition_version: 2`; Zendesk v1 is verified and listed above. `customerio_audience` also takes `definition_version: 2`, which links an account; its README covers both versions. The [config key rules](#config-key-rules) apply to unverified types as they do to verified types.
 
 ## Config key rules
 
