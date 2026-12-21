@@ -164,8 +164,8 @@ KAFKA_SSH_USER_UPDATED: rudderCliE2eKafkaSshUserUpdated
 LINKEDIN_INSIGHT_TAG_PARTNER_ID: rudderCliE2eFullPartner
 LINKEDIN_INSIGHT_TAG_PARTNER_ID_UPDATED: rudderCliE2eFullPartnerUpdated
 MARKETO_CLIENT_ID: marketo-client-id
-QUALTRICS_PROJECT_ID: rudderCliE2eFullProject
-QUALTRICS_PROJECT_ID_UPDATED: rudderCliE2eFullProjectUpdated
+QUALTRICS_PROJECT_ID: ZN_rudderCliE2eFullProject
+QUALTRICS_PROJECT_ID_UPDATED: ZN_rudderCliE2eFullProjectUpdated
 SALESFORCE_USER_NAME: rudder-cli-e2e@example.com
 SENTRY_DSN: https://rudderclie2e@o0.ingest.sentry.io/0
 SENTRY_DSN_UPDATED: https://rudderclie2eupdated@o0.ingest.sentry.io/1
