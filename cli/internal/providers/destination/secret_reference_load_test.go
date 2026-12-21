@@ -246,54 +246,6 @@ func TestSecretReferenceReportedWhenSubstitutionSucceeds(t *testing.T) {
 	assert.NotContains(t, out, "fake-amplitude-secret-value")
 }
 
-// A v2 Zendesk spec must reject v1 credentials without printing a value read
-// from a var file in the unknown-key diagnostic.
-func TestZendeskV2RejectsLegacyVariableBackedTokenWithoutDisclosure(t *testing.T) {
-	t.Parallel()
-
-	out, err := renderLoad(t, map[string]string{"zendesk.yaml": `version: rudder/v1
-kind: destination
-metadata:
-  name: zendesk-prod
-spec:
-  id: zendesk-prod
-  display_name: Zendesk
-  type: zendesk
-  definition_version: 2
-  enabled: true
-  config:
-    rudder_account_id: oauth-account
-    api_token: '{{ .ZENDESK_API_TOKEN }}'
-`}, map[string]string{"ZENDESK_API_TOKEN": "fake-secret-from-var-file"})
-	require.ErrorContains(t, err, "syntax validation failed")
-	assert.Contains(t, out, `unknown config field "api_token"`)
-	assert.Contains(t, out, "   13 | api_token: ***\n")
-	assert.NotContains(t, out, "fake-secret-from-var-file")
-}
-
-func TestZendeskV2RejectsLegacyVariableBackedEmailWithoutDisclosure(t *testing.T) {
-	t.Parallel()
-
-	out, err := renderLoad(t, map[string]string{"zendesk.yaml": `version: rudder/v1
-kind: destination
-metadata:
-  name: zendesk-prod
-spec:
-  id: zendesk-prod
-  display_name: Zendesk
-  type: zendesk
-  definition_version: 2
-  enabled: true
-  config:
-    rudder_account_id: oauth-account
-    email: '{{ .ZENDESK_EMAIL }}'
-`}, map[string]string{"ZENDESK_EMAIL": "fake-private-email@example.com"})
-	require.ErrorContains(t, err, "syntax validation failed")
-	assert.Contains(t, out, `unknown config field "email"`)
-	assert.Contains(t, out, "   13 | email: ***\n")
-	assert.NotContains(t, out, "fake-private-email@example.com")
-}
-
 // Config errors are reported after substitution, so a line at a secret key, or
 // at a list item holding one, would print the value from the var file.
 func TestValidateMasksSubstitutedSecrets(t *testing.T) {

@@ -1,6 +1,6 @@
 # Zendesk OAuth (`zendesk`, version 2)
 
-Zendesk v2 authenticates through a Zendesk OAuth account connected in the RudderStack dashboard. Use `type: zendesk` and `definition_version: 2`; [Zendesk v1](../zendesk/README.md) remains the verified API-token definition. Version 2 is unverified: set `RUDDERSTACK_CLI_EXPERIMENTAL=true` and `RUDDERSTACK_X_UNVERIFIED_DESTINATIONS=true` to register it. Your workspace must also be entitled to use Zendesk v2 (`AMP_enable-zendesk-v2-destination`).
+Zendesk v2 authenticates through a Zendesk OAuth account connected in the RudderStack dashboard. Use `type: zendesk` and `definition_version: 2`; [Zendesk v1](../zendesk/README.md) remains the verified API-token definition. Version 2 is unverified: set `RUDDERSTACK_CLI_EXPERIMENTAL=true` and `RUDDERSTACK_X_UNVERIFIED_DESTINATIONS=true` to register it.
 
 ## Sample configuration
 
