@@ -1,6 +1,7 @@
 package swift_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/rudderlabs/rudder-iac/typer/generator/platforms/swift"
@@ -127,7 +128,17 @@ func TestEscapeSwiftComment(t *testing.T) {
 		{
 			name:     "carriage return and newline both replaced",
 			input:    "Windows\r\nLine",
-			expected: "Windows\r Line",
+			expected: "Windows  Line",
+		},
+		{
+			name:     "lone carriage return replaced with space",
+			input:    "First line\rSecond line",
+			expected: "First line Second line",
+		},
+		{
+			name:     "unicode line separators are not Swift line breaks",
+			input:    "First\u2028Second\u2029Third",
+			expected: "First\u2028Second\u2029Third",
 		},
 		{
 			name:     "unicode in comment",
@@ -253,6 +264,31 @@ func TestFormatSwiftLiteral(t *testing.T) {
 			name:     "boolean false",
 			input:    false,
 			expected: "false",
+		},
+		{
+			name:     "uint64",
+			input:    uint64(18446744073709551615),
+			expected: "18446744073709551615",
+		},
+		{
+			name:     "json number keeps its text",
+			input:    json.Number("9007199254740993"),
+			expected: "9007199254740993",
+		},
+		{
+			name:     "json number that is not a number is quoted",
+			input:    json.Number("1; f()"),
+			expected: `"1; f()"`,
+		},
+		{
+			name:     "list is quoted",
+			input:    []any{`a"; b()`},
+			expected: `"[a\"; b()]"`,
+		},
+		{
+			name:     "map is quoted",
+			input:    map[string]any{"k": "v()"},
+			expected: `"map[k:v()]"`,
 		},
 	}
 
