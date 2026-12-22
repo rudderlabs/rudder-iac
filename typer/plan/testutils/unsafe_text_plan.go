@@ -35,6 +35,24 @@ func GetUnsafeTextPlan() *plan.TrackingPlan {
 								Types: []plan.PropertyType{plan.PrimitiveTypeString},
 							},
 						},
+						// Not an identifier, so TypeScript quotes it. Its nested field is
+						// renamed, so it also gets a key map entry.
+						"k:keyName()": {
+							Property: plan.Property{
+								Name:  "k:keyName()",
+								Types: []plan.PropertyType{plan.PrimitiveTypeObject},
+							},
+							Schema: &plan.ObjectSchema{
+								Properties: map[string]plan.PropertySchema{
+									"first_name": {
+										Property: plan.Property{
+											Name:  "first_name",
+											Types: []plan.PropertyType{plan.PrimitiveTypeString},
+										},
+									},
+								},
+							},
+						},
 						"mode": {
 							Required: true,
 							Property: plan.Property{

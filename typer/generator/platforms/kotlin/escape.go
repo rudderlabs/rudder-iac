@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/rudderlabs/rudder-iac/typer/generator/core"
 )
 
 // EscapeKotlinStringLiteral escapes a string for use in Kotlin string literals.
@@ -97,8 +99,8 @@ func FormatKotlinLiteral(value any) string {
 	case bool:
 		return fmt.Sprintf("%t", v)
 	case json.Number:
-		if f, err := v.Float64(); err == nil {
-			return fmt.Sprintf("%g", f)
+		if core.IsJSONNumber(string(v)) {
+			return string(v)
 		}
 	}
 	// Enum and match values arrive as []any from plan files, so a list or a map

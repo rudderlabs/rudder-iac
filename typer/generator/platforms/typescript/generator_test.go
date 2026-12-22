@@ -175,4 +175,7 @@ func TestGenerateEscapesUnsafePlanText(t *testing.T) {
 		assert.NotContains(t, content, leaked)
 	}
 	assert.Contains(t, content, `"[enumValue()]"`)
+	// The key map quotes a name the interface quotes.
+	assert.NotContains(t, content, "    k:keyName():")
+	assert.Contains(t, content, `    "k:keyName()": { key: "k:keyName()", map: `)
 }

@@ -278,9 +278,14 @@ func TestFormatKotlinLiteral(t *testing.T) {
 			expected: "18446744073709551615",
 		},
 		{
-			name:     "json number",
-			input:    json.Number("2.5"),
-			expected: "2.5",
+			name:     "json number keeps its text",
+			input:    json.Number("9007199254740993"),
+			expected: "9007199254740993",
+		},
+		{
+			name:     "json number that is not a number is quoted",
+			input:    json.Number("1; f()"),
+			expected: `"1; f()"`,
 		},
 		{
 			name:     "list is quoted",

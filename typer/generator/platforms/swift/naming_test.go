@@ -88,6 +88,9 @@ func TestFormatPropertyName(t *testing.T) {
 		{"slash in middle splits words", "path/to/file", "pathToFile"},
 		{"colon in middle splits words", "key:value", "keyValue"},
 		{"punctuation without spaces splits words", "p:Int=f();var/**/y", "pIntFVarY"},
+		// a combining mark cannot start an identifier
+		{"leading combining mark trimmed", "\u0301foo", "foo"},
+		{"combining mark inside a word stays", "cafe\u0301", "cafe\u0301"},
 		// "$" is the one symbol Swift accepts inside an identifier
 		{"dollar in middle stays", "price$amount", "price$amount"},
 		// complex multi-separator
@@ -202,6 +205,7 @@ func TestFormatEnumCaseName(t *testing.T) {
 		// emoji / symbol-only → unicode escape
 		{"single emoji", "🎯", "u1F3AF"},
 		{"multi-emoji", "🎯🚀", "u1F3AF1F680"},
+		{"emoji with variation selector", "\u26a0\ufe0f", "u26A0FE0F"},
 		// empty string: no tokens → unicodeEscape("") → "u" (prefix with no runes)
 		{"empty string yields unicode prefix", "", "u"},
 		// reserved word → backtick-escaped

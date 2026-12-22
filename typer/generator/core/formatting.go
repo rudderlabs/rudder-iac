@@ -122,3 +122,12 @@ func ReplaceSpecialCharacters(input, replacement string) string {
 	// Replace special characters with the specified replacement string
 	return re.ReplaceAllString(input, replacement)
 }
+
+var jsonNumberRegex = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
+
+// IsJSONNumber reports whether s is a number in JSON syntax. A json.Number
+// from a decoder always is, but one built in code can hold any text, so the
+// literal formatters check before they write its text as a number.
+func IsJSONNumber(s string) bool {
+	return jsonNumberRegex.MatchString(s)
+}

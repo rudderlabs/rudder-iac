@@ -40,7 +40,12 @@ func tokenize(s string) []string {
 	var tokens []string
 	for _, word := range strings.Fields(spaced.String()) {
 		// "$" stays inside a word, where Swift accepts it, but not at its edges.
-		word = strings.Trim(word, "$")
+		// A word must also start with a letter or digit: an identifier cannot
+		// start with a combining mark, and a word of marks alone is no word.
+		word = strings.TrimRight(word, "$")
+		word = strings.TrimLeftFunc(word, func(r rune) bool {
+			return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+		})
 		if word != "" {
 			tokens = append(tokens, strings.ToLower(word))
 		}
