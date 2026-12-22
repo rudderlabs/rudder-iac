@@ -72,3 +72,19 @@ func TestGenerateMultiVariantRejectsConflictingProperty(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `event "Checkout Started": property "os_version" is defined by variant "device_type" and variant "plan_tier" with different types`)
 }
+
+func TestGenerateEscapesUnsafePlanText(t *testing.T) {
+	files, err := (&swift.Generator{}).Generate(testutils.GetUnsafeTextPlan(), core.GenerateOptions{
+		RudderCLIVersion: "1.0.0",
+	}, swift.SwiftOptions{})
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+
+	content := files[0].Content
+	// A raw carriage return ends a /// comment; string literals hold it as \r.
+	assert.NotContains(t, content, "\r")
+	for _, leaked := range []string{"= [enumValue()]", "= map[k:enumMap()]", "trackEvt{", "p:int=", "case v="} {
+		assert.NotContains(t, content, leaked)
+	}
+	assert.Contains(t, content, "/// Tracking Plan: Plan */ planName(); /* planTail()")
+}

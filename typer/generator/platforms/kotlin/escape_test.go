@@ -1,6 +1,7 @@
 package kotlin
 
 import (
+	"encoding/json"
 	"testing"
 )
 
@@ -270,6 +271,26 @@ func TestFormatKotlinLiteral(t *testing.T) {
 			name:     "zero integer",
 			input:    0,
 			expected: "0",
+		},
+		{
+			name:     "uint64",
+			input:    uint64(18446744073709551615),
+			expected: "18446744073709551615",
+		},
+		{
+			name:     "json number",
+			input:    json.Number("2.5"),
+			expected: "2.5",
+		},
+		{
+			name:     "list is quoted",
+			input:    []any{`a"); ${b()}`},
+			expected: `"[a\"); \${b()}]"`,
+		},
+		{
+			name:     "map is quoted",
+			input:    map[string]any{"k": "v()"},
+			expected: `"map[k:v()]"`,
 		},
 		{
 			name:     "unicode string",

@@ -1,8 +1,8 @@
 /**
  * Type-safe wrappers for RudderStack tracking based on your Tracking Plan.
  *
- * Tracking Plan: {{ if .TrackingPlanURL }}{{ .TrackingPlanName }} ({{ .TrackingPlanURL }}){{ else }}{{ .TrackingPlanName }}{{ end }}
- * - ID: {{ .TrackingPlanID }}
+ * Tracking Plan: {{ if .TrackingPlanURL }}{{ escapeComment .TrackingPlanName }} ({{ escapeComment .TrackingPlanURL }}){{ else }}{{ escapeComment .TrackingPlanName }}{{ end }}
+ * - ID: {{ escapeComment .TrackingPlanID }}
  * - Version: {{ .TrackingPlanVersion }}
  *
  * The constructor takes a resolver function that returns the current

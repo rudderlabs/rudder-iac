@@ -6,9 +6,8 @@ import (
 	"unicode"
 )
 
-// tokenize splits a string into words by spaces, underscores, hyphens, dots,
-// and camelCase boundaries. Non-letter/digit characters are stripped from word
-// edges (but not from the middle of a token), and all tokens are lowercased.
+// tokenize splits a string into lowercased words at camelCase boundaries and
+// at every character that is not a letter, digit, combining mark or "$".
 //
 // This is intentionally separate from core.SplitIntoWords for two reasons:
 //  1. Acronym splitting: core.SplitIntoWords splits runs of uppercase letters
@@ -16,14 +15,17 @@ import (
 //     output for any plan names that include acronyms. Swift conventions also
 //     capitalise only the first letter of acronyms in identifiers (XmlParser),
 //     so the core behaviour would be semantically wrong here anyway.
-//  2. Special-character handling: core does not strip special chars — Kotlin
-//     pre-processes with core.SanitizeForIdentifier (replacing them with spaces) so
-//     they become word boundaries. Swift instead trims them from token edges;
-//     characters in the middle of a token (e.g. "@") are preserved as-is, which
-//     can produce invalid identifiers for unusual inputs.
+//  2. Special-character handling: core does not strip special chars, so
+//     tokenize turns them into word boundaries itself.
 func tokenize(s string) []string {
-	// Replace common separators (including dots for decimal numbers) with spaces
-	s = strings.NewReplacer("_", " ", "-", " ", ".", " ").Replace(s)
+	// Every other character is a word separator. Tokens go into identifiers,
+	// so punctuation kept inside one would be written as code.
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r) || r == '$' {
+			return r
+		}
+		return ' '
+	}, s)
 
 	// Insert space before uppercase letters that follow lowercase (camelCase split)
 	var spaced strings.Builder
@@ -37,9 +39,8 @@ func tokenize(s string) []string {
 
 	var tokens []string
 	for _, word := range strings.Fields(spaced.String()) {
-		word = strings.TrimFunc(word, func(r rune) bool {
-			return !unicode.IsLetter(r) && !unicode.IsDigit(r)
-		})
+		// "$" stays inside a word, where Swift accepts it, but not at its edges.
+		word = strings.Trim(word, "$")
 		if word != "" {
 			tokens = append(tokens, strings.ToLower(word))
 		}

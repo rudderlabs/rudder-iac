@@ -53,8 +53,8 @@ interface RudderTyperTransport {
  * It depends on no SDK, so it compiles in Kotlin Multiplatform common code and in pure JVM modules.
  *
  * ## Tracking Plan
- {{ if .TrackingPlanURL }}* - **Name**: [{{ .TrackingPlanName }}]({{ .TrackingPlanURL }}){{ else }}* - **Name**: {{ .TrackingPlanName }}{{ end }}
- * - **ID**: {{ .TrackingPlanID }}
+ {{ if .TrackingPlanURL }}* - **Name**: [{{ escapeComment .TrackingPlanName }}]({{ escapeComment .TrackingPlanURL }}){{ else }}* - **Name**: {{ escapeComment .TrackingPlanName }}{{ end }}
+ * - **ID**: {{ escapeComment .TrackingPlanID }}
  * - **Version**: {{ .TrackingPlanVersion }}
  *
  * ## Quick Start

@@ -37,8 +37,8 @@ func TestFormatTypeName(t *testing.T) {
 		// special chars: only stripped from token edges, not from the middle
 		{"leading dollar in name", "", "$variable", "Variable"},
 		{"quotes around word", "", `"premium"`, "Premium"},
-		// @ in the middle stays — tokenizer only trims edge non-letter/digit chars
-		{"at in middle passes through", "", "user@event", "User@event"},
+		{"at in middle splits words", "", "user@event", "UserEvent"},
+		{"punctuation without spaces splits words", "", "a{};b();c/**/d", "ABCD"},
 		// PascalCase reserved words must be backtick-escaped
 		{"reserved word Any", "", "any", "`Any`"},
 		{"reserved word Self", "", "self", "`Self`"},
@@ -82,13 +82,15 @@ func TestFormatPropertyName(t *testing.T) {
 		{"trailing exclamation trimmed", "event!", "event"},
 		{"leading and trailing non-ident trimmed", "!event!", "event"},
 		{"quotes stripped from edges", `"premium"`, "premium"},
-		// mid-token special chars are NOT stripped — they remain in the output
-		{"percent in middle stays", "user%status", "user%status"},
+		// mid-token punctuation splits words, so none reaches the identifier
+		{"percent in middle splits words", "user%status", "userStatus"},
+		{"at in middle splits words", "user@email", "userEmail"},
+		{"slash in middle splits words", "path/to/file", "pathToFile"},
+		{"colon in middle splits words", "key:value", "keyValue"},
+		{"punctuation without spaces splits words", "p:Int=f();var/**/y", "pIntFVarY"},
+		// "$" is the one symbol Swift accepts inside an identifier
 		{"dollar in middle stays", "price$amount", "price$amount"},
-		{"at in middle stays", "user@email", "user@email"},
-		{"slash in middle stays", "path/to/file", "path/to/file"},
-		{"colon in middle stays", "key:value", "key:value"},
-		// complex multi-separator (only _ - . and spaces split tokens)
+		// complex multi-separator
 		{"mixed separators", "user_email-address.type", "userEmailAddressType"},
 	}
 

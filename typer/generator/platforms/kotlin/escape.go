@@ -1,6 +1,7 @@
 package kotlin
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 )
@@ -64,10 +65,11 @@ func EscapeKotlinComment(s string) string {
 //
 // Supported types:
 //   - string: formats as escaped string literal "value"
-//   - int, int32, int64: formats as integer literal
+//   - signed and unsigned integers: formats as integer literal
 //   - float32, float64: formats as floating point literal (trailing zeros removed)
 //   - bool: formats as boolean literal (true/false)
 //   - nil: returns empty string
+//   - anything else: formats its text as an escaped string literal
 //
 // Examples:
 //   - `"Hello"` (string) → `"Hello"`
@@ -84,11 +86,7 @@ func FormatKotlinLiteral(value any) string {
 	case string:
 		// String literal: escape and wrap in quotes
 		return fmt.Sprintf(`"%s"`, EscapeKotlinStringLiteral(v))
-	case int:
-		return fmt.Sprintf("%d", v)
-	case int32:
-		return fmt.Sprintf("%d", v)
-	case int64:
+	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
 		return fmt.Sprintf("%d", v)
 	case float32:
 		// Format with %g to remove trailing zeros
@@ -98,8 +96,12 @@ func FormatKotlinLiteral(value any) string {
 		return fmt.Sprintf("%g", v)
 	case bool:
 		return fmt.Sprintf("%t", v)
-	default:
-		// Fallback: convert to string
-		return fmt.Sprintf("%v", v)
+	case json.Number:
+		if f, err := v.Float64(); err == nil {
+			return fmt.Sprintf("%g", f)
+		}
 	}
+	// Enum and match values arrive as []any from plan files, so a list or a map
+	// can get here. Quoting its text keeps it from being written as code.
+	return FormatKotlinLiteral(fmt.Sprintf("%v", value))
 }
