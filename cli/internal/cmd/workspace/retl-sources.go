@@ -1,12 +1,43 @@
 package workspace
 
 import (
+	"context"
+
 	"github.com/rudderlabs/rudder-iac/cli/internal/app"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/telemetry"
 	"github.com/rudderlabs/rudder-iac/cli/internal/lister"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/retl/sqlmodel"
+	"github.com/rudderlabs/rudder-iac/cli/internal/providers/retl/table"
+	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
 	"github.com/spf13/cobra"
 )
+
+// sourceKinds are the rETL source resource types this command lists, in the
+// order they are printed.
+var sourceKinds = []string{sqlmodel.ResourceType, table.ResourceType}
+
+// allKinds lists several resource types as one set, tagging every row with the
+// kind it came from. Without the tag the --json output and the details pane
+// cannot say which rows are SQL models and which are tables.
+type allKinds struct {
+	provider lister.ListProvider
+	kinds    []string
+}
+
+func (a allKinds) List(ctx context.Context, _ string, filters lister.Filters) ([]resources.ResourceData, error) {
+	var all []resources.ResourceData
+	for _, kind := range a.kinds {
+		rs, err := a.provider.List(ctx, kind, filters)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rs {
+			r["kind"] = kind
+			all = append(all, r)
+		}
+	}
+	return all, nil
+}
 
 func NewCmdRetlSource() *cobra.Command {
 	cmd := &cobra.Command{
@@ -39,16 +70,15 @@ func newCmdListRetlSources() *cobra.Command {
 				return err
 			}
 
-			// Cast the RETL provider to access the List method
 			retlProvider := d.Providers().RETL
 
 			format := lister.TableFormat
 			if jsonOutput {
 				format = lister.JSONFormat
 			}
-			l := lister.New(retlProvider, lister.WithFormat(format))
+			l := lister.New(allKinds{provider: retlProvider, kinds: sourceKinds}, lister.WithFormat(format))
 
-			return l.List(cmd.Context(), sqlmodel.ResourceType, nil)
+			return l.List(cmd.Context(), "retl-sources", nil)
 		},
 	}
 	cmd.Flags().Bool("json", false, "Output as JSON")
