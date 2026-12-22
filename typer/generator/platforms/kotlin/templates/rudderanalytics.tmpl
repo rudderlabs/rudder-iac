@@ -23,8 +23,8 @@ private fun mergeRudderContext(userOptions: RudderOption?, ruddertyperContext: J
  * This file provides type-safe wrappers for tracking events with RudderStack based on your tracking plan.
  *
  * ## Tracking Plan
- {{ if .TrackingPlanURL }}* - **Name**: [{{ .TrackingPlanName }}]({{ .TrackingPlanURL }}){{ else }}* - **Name**: {{ .TrackingPlanName }}{{ end }}
- * - **ID**: {{ .TrackingPlanID }}
+ {{ if .TrackingPlanURL }}* - **Name**: [{{ escapeComment .TrackingPlanName }}]({{ escapeComment .TrackingPlanURL }}){{ else }}* - **Name**: {{ escapeComment .TrackingPlanName }}{{ end }}
+ * - **ID**: {{ escapeComment .TrackingPlanID }}
  * - **Version**: {{ .TrackingPlanVersion }}
  *
  * ## Quick Start

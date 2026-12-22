@@ -5,10 +5,10 @@
      *
      * Event:
 {{- if .EventName }}
-     *   Name: "{{ .EventName }}"
+     *   Name: "{{ escapeComment .EventName }}"
 {{- end }}
 {{- if .IdentitySection }}
-     *   Identity Section: "{{ .IdentitySection }}"
+     *   Identity Section: "{{ escapeComment .IdentitySection }}"
 {{- end }}
 {{- if .MethodArguments }}
      *

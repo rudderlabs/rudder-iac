@@ -1,8 +1,11 @@
 package typescript
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/rudderlabs/rudder-iac/typer/generator/core"
 )
 
 // EscapeTSStringLiteral escapes a string for use inside TypeScript double-quoted
@@ -38,13 +41,18 @@ func FormatTSLiteral(value any) string {
 	switch v := value.(type) {
 	case string:
 		return fmt.Sprintf(`"%s"`, EscapeTSStringLiteral(v))
-	case int, int32, int64:
+	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
 		return fmt.Sprintf("%d", v)
 	case float32, float64:
 		return fmt.Sprintf("%g", v)
 	case bool:
 		return fmt.Sprintf("%t", v)
-	default:
-		return fmt.Sprintf("%v", v)
+	case json.Number:
+		if core.IsJSONNumber(string(v)) {
+			return string(v)
+		}
 	}
+	// Enum and match values arrive as []any from plan files, so a list or a map
+	// can get here. Quoting its text keeps it from being written as code.
+	return FormatTSLiteral(fmt.Sprintf("%v", value))
 }

@@ -748,7 +748,14 @@ func buildVariantEnum(name, comment string, baseSchema *plan.ObjectSchema, varia
 	var cases []SwiftVariantCase
 	var payloadStructs []SwiftStruct
 
-	for _, vc := range variant.Cases {
+	// Two match values or display names can format to one name. The fixed
+	// "other" and "Default" cannot clash: plan names get a "case" prefix.
+	var (
+		caseScope    = "variant:" + name + ":cases"
+		payloadScope = "variant:" + name + ":payloads"
+	)
+
+	for ci, vc := range variant.Cases {
 		vc.Match = plan.Float64Numbers(vc.Match) // vc is a copy; the plan is unchanged
 		// All match values in a case share the same schema, so one struct covers them all.
 		// Use DisplayName for the struct; fall back to the first match value if unset.
@@ -756,7 +763,10 @@ func buildVariantEnum(name, comment string, baseSchema *plan.ObjectSchema, varia
 		if structLabel == "" {
 			structLabel = fmt.Sprintf("%v", vc.Match[0])
 		}
-		payloadName := FormatTypeName("Case", structLabel)
+		payloadName, err := nr.RegisterName(fmt.Sprintf("case:%d", ci), payloadScope, FormatTypeName("Case", structLabel))
+		if err != nil {
+			return nil, err
+		}
 
 		merged := mergeSchemas(baseSchema, &vc.Schema)
 		s, err := createSwiftStruct(payloadName, vc.Description, "toProperties", merged, nr, typeSerializeSuffix)
@@ -789,8 +799,11 @@ func buildVariantEnum(name, comment string, baseSchema *plan.ObjectSchema, varia
 		payloadStructs = append(payloadStructs, *s)
 
 		// One enum case per match value, all pointing to the shared struct.
-		for _, matchValue := range vc.Match {
-			caseName := FormatPropertyName(fmt.Sprintf("case %v", matchValue))
+		for mi, matchValue := range vc.Match {
+			caseName, err := nr.RegisterName(fmt.Sprintf("case:%d:%d", ci, mi), caseScope, FormatPropertyName(fmt.Sprintf("case %v", matchValue)))
+			if err != nil {
+				return nil, err
+			}
 			cases = append(cases, SwiftVariantCase{
 				Name:               caseName,
 				Comment:            vc.Description,

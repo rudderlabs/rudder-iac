@@ -33,6 +33,9 @@ type TSKeyMapEntry struct {
 	// FieldName is the camelCase interface property name used as the object key
 	// at runtime (the left-hand side of the generated map literal).
 	FieldName string
+	// QuotedName is true when FieldName is not a valid identifier and must be
+	// written as a quoted key, as the interface writes it.
+	QuotedName bool
 	// SerialName is the original tracking-plan key emitted on the wire.
 	SerialName string
 	// NestedMapName, when non-empty, is the name of another generated key map

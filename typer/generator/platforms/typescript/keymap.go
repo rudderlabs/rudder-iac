@@ -305,6 +305,7 @@ func (r *keyMapResolver) buildKeyMap(name string, iface *TSInterface) (TSKeyMap,
 		}
 		km.Entries = append(km.Entries, TSKeyMapEntry{
 			FieldName:     p.Name,
+			QuotedName:    p.QuotedName,
 			SerialName:    p.SerialName,
 			NestedMapName: nested,
 		})

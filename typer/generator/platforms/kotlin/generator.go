@@ -74,9 +74,9 @@ func (k *Generator) Generate(plan *plan.TrackingPlan, options core.GenerateOptio
 
 func formatEventContext(ec plan.PlanMetadata, rudderCLIVersion string) map[string]string {
 	return map[string]string{
-		"platform":            fmt.Sprintf("%q", Platform),
-		"rudderCLIVersion":    fmt.Sprintf("%q", rudderCLIVersion),
-		"trackingPlanId":      fmt.Sprintf("%q", ec.TrackingPlanID),
+		"platform":            FormatKotlinLiteral(Platform),
+		"rudderCLIVersion":    FormatKotlinLiteral(rudderCLIVersion),
+		"trackingPlanId":      FormatKotlinLiteral(ec.TrackingPlanID),
 		"trackingPlanVersion": fmt.Sprintf("%d", ec.TrackingPlanVersion),
 	}
 }

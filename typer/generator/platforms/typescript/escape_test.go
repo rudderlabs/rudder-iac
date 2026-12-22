@@ -1,6 +1,7 @@
 package typescript_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/rudderlabs/rudder-iac/typer/generator/platforms/typescript"
@@ -85,6 +86,11 @@ func TestFormatTSLiteral(t *testing.T) {
 		{"whole-number float", float64(1.0), "1"},
 		{"boolean true", true, "true"},
 		{"boolean false", false, "false"},
+		{"uint64", uint64(18446744073709551615), "18446744073709551615"},
+		{"json number keeps its text", json.Number("9007199254740993"), "9007199254740993"},
+		{"json number that is not a number is quoted", json.Number("1; f()"), `"1; f()"`},
+		{"list is quoted", []any{`a" | b()`}, `"[a\" | b()]"`},
+		{"map is quoted", map[string]any{"k": "v()"}, `"map[k:v()]"`},
 	}
 
 	for _, tt := range tests {

@@ -1,3 +1,4 @@
+{{- define "keymapfield" }}{{ if .QuotedName }}"{{ escapeString .FieldName }}"{{ else }}{{ .FieldName }}{{ end }}{{ end -}}
 {{ template "disclaimer.tmpl" . }}
 import type {
     ApiOptions,
@@ -120,9 +121,9 @@ function applyKeyMapNested(value: unknown, map: KeyMap): unknown {
 const {{ .Name }}: KeyMap = {
 {{- range .Entries }}
 {{- if .NestedMapName }}
-    {{ .FieldName }}: { key: {{ printf "%q" .SerialName }}, map: {{ .NestedMapName }} },
+    {{ template "keymapfield" . }}: { key: {{ printf "%q" .SerialName }}, map: {{ .NestedMapName }} },
 {{- else }}
-    {{ .FieldName }}: {{ printf "%q" .SerialName }},
+    {{ template "keymapfield" . }}: {{ printf "%q" .SerialName }},
 {{- end }}
 {{- end }}
 };

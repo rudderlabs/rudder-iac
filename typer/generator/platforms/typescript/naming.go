@@ -41,6 +41,20 @@ func tokenize(s string) []string {
 	return tokens
 }
 
+// identifierWords turns every character that cannot be part of a word into a
+// space. Type and method names are written as bare identifiers, with no quoted
+// form to fall back on, so punctuation kept inside a token would be written as
+// code. Property names keep the plain tokenize: an invalid one is emitted as a
+// quoted key.
+func identifierWords(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r) {
+			return r
+		}
+		return ' '
+	}, s)
+}
+
 // FormatTypeName converts prefix and name to PascalCase for use as a TypeScript
 // type/interface/class name. e.g. ("Identify", "Traits") → "IdentifyTraits".
 // prefix may be empty.
@@ -52,7 +66,7 @@ func FormatTypeName(prefix, name string) string {
 	if prefix != "" {
 		combined = prefix + " " + name
 	}
-	tokens := tokenize(combined)
+	tokens := tokenize(identifierWords(combined))
 	var b strings.Builder
 	for _, t := range tokens {
 		r := []rune(t)
@@ -102,5 +116,5 @@ func FormatMethodName(prefix, name string) string {
 	if prefix != "" {
 		combined = prefix + " " + name
 	}
-	return FormatPropertyName(combined)
+	return FormatPropertyName(identifierWords(combined))
 }

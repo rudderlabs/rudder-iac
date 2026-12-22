@@ -169,3 +169,23 @@ func TestGenerateMultiVariantRejectsConflictingProperty(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `event "Checkout Started": property "os_version" is defined by variant "device_type" and variant "plan_tier" with different types`)
 }
+
+func TestGenerateEscapesUnsafePlanText(t *testing.T) {
+	files, err := (&kotlin.Generator{}).Generate(testutils.GetUnsafeTextPlan(), core.GenerateOptions{
+		RudderCLIVersion: "1.0.0",
+	}, kotlin.KotlinOptions{})
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+
+	content := files[0].Content
+	for _, leaked := range []string{
+		"*/ planName()", "*/ planURL()", "ID**: tp_*/", "*/ eventDesc()", "*/ propDesc()",
+		`Name: "Event */`, "JsonPrimitive([", "JsonPrimitive(map[", `"tp_*/ planID(); /* ${`,
+	} {
+		assert.NotContains(t, content, leaked)
+	}
+	assert.Contains(t, content, `Name: "Event *\/ eventName(); /\*`)
+	assert.Contains(t, content, `"[enumValue()]"`)
+	// "$" starts a string template in Kotlin, so it is escaped in every literal.
+	assert.Contains(t, content, `"tp_*/ planID(); /* \${planTemplate()}"`)
+}

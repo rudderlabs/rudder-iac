@@ -33,6 +33,7 @@ func TestFormatTypeName(t *testing.T) {
 		// special chars: only stripped from token edges, not from the middle
 		{"leading dollar in name", "", "$variable", "Variable"},
 		{"quotes around word", "", `"premium"`, "Premium"},
+		{"punctuation without spaces splits words", "", "a{};b();c/**/d", "ABCD"},
 		// PascalCase output cannot collide with TS keywords (they're all-lowercase)
 		{"PascalCase reserved word not escaped", "", "string", "String"},
 		{"PascalCase 'class' not escaped", "", "class", "Class"},
@@ -128,6 +129,7 @@ func TestFormatMethodName(t *testing.T) {
 		{"empty prefix camelCase", "", "firstName", "firstName"},
 		{"empty prefix PascalCase", "", "FirstName", "firstName"},
 		{"leading dollar trimmed", "track", "$variable", "trackVariable"},
+		{"punctuation without spaces splits words", "track", "a{};b();c/**/d", "trackABCD"},
 		{"empty prefix and name", "", "", ""},
 		// reserved word with prefix is no longer reserved after concatenation
 		{"reserved word with prefix", "track", "function", "trackFunction"},
