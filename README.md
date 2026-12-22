@@ -2,7 +2,6 @@
 
 ## Table of Contents
 
-- [⚠️ Work in Progress](#️-work-in-progress)
 - [Installation](#installation)
   - [Install script](#install-script)
   - [Manual download](#manual-download)
@@ -13,12 +12,6 @@
   - [Docker](#docker)
   - [Build from Source](#build-from-source)
 - [Telemetry](#telemetry)
-
-## ⚠️ Work in Progress
-
-> **Warning**
->
-> Please note that this tool is currently a work in progress. We are actively developing and improving it, and as such, there may be frequent changes and updates. We do not guarantee backwards compatibility at this stage.
 
 ## Installation
 
