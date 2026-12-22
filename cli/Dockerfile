@@ -1,5 +1,5 @@
 # Build stage
-FROM golang:1.25.11-alpine@sha256:523c3effe300580ed375e43f43b1c9b091b68e935a7c3a92bfcc4e7ed55b18c2 AS builder
+FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS builder
 ARG VERSION=0.0.0
 ARG TELEMETRY_WRITE_KEY=""
 ARG TELEMETRY_DATAPLANE_URL=""
