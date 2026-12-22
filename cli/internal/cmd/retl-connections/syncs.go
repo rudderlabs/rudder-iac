@@ -61,6 +61,10 @@ func newCmdSyncsList() *cobra.Command {
 				}...)
 			}()
 
+			if err = validateListFlags(status, limit, page, since); err != nil {
+				return err
+			}
+
 			d, err := app.NewDeps()
 			if err != nil {
 				return err
@@ -86,10 +90,14 @@ func newCmdSyncsList() *cobra.Command {
 				return printJSON(cmd, syncs)
 			}
 
-			// A connection that has never run is an empty history, not an
-			// error, and an empty table says nothing — so say it.
+			// An empty table says nothing, so say why it is empty. Only an
+			// unfiltered first page shows that the connection never ran.
 			if len(syncs.Syncs) == 0 {
-				fmt.Fprintf(cmd.OutOrStdout(), "%s has no runs yet\n", args[0])
+				if status == "" && since == 0 && page == 1 {
+					fmt.Fprintf(cmd.OutOrStdout(), "%s has no runs yet\n", args[0])
+					return nil
+				}
+				fmt.Fprintln(cmd.OutOrStdout(), "no runs match")
 				return nil
 			}
 
@@ -104,7 +112,7 @@ func newCmdSyncsList() *cobra.Command {
 	cmd.Flags().IntVar(&limit, "limit", 20, "How many runs to show")
 	cmd.Flags().IntVar(&page, "page", 1, "Page of the history to show")
 	cmd.Flags().StringVar(&status, "status", "", "Filter on the API run status: running, succeeded or failed")
-	cmd.Flags().DurationVar(&since, "since", 0, "Only runs started within this window, e.g. 24h")
+	cmd.Flags().DurationVar(&since, "since", 0, "Only runs started within this window, as a Go duration in hours, for example 168h")
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 
 	return cmd
@@ -149,9 +157,16 @@ func newCmdSyncsView() *cobra.Command {
 				// a typo is indistinguishable from an outage. Checking the
 				// history turns the common case into something actionable and
 				// leaves a genuine server error alone. DEX-923.
-				if absent, listErr := runAbsent(cmd, store, connectionID, args[1]); listErr == nil && absent {
-					err = fmt.Errorf("no run %q on rETL connection %q", args[1], args[0])
+				absent, complete, listErr := runAbsent(cmd, store, connectionID, args[1])
+				if listErr != nil || !absent {
+					return err
 				}
+				if complete {
+					err = fmt.Errorf("no run %q on rETL connection %q", args[1], args[0])
+					return err
+				}
+				// An older run may exist, so the server's error is kept.
+				err = fmt.Errorf("run %q is not among the latest %d runs of rETL connection %q: %w", args[1], historyWindow, args[0], err)
 				return err
 			}
 
@@ -168,17 +183,38 @@ func newCmdSyncsView() *cobra.Command {
 	return cmd
 }
 
-// runAbsent reports whether the connection's recent history really lacks the
-// run, used only to tell a typo apart from a failing server.
-func runAbsent(cmd *cobra.Command, store retlClient.RETLStore, connectionID, syncID string) (bool, error) {
-	page, err := store.ListSyncs(cmd.Context(), connectionID, retlClient.ListSyncsRequest{PerPage: 100})
+const historyWindow = 100
+
+func validateListFlags(status string, limit, page int, since time.Duration) error {
+	switch retlClient.SyncStatus(status) {
+	case "", retlClient.SyncRunning, retlClient.SyncSucceeded, retlClient.SyncFailed:
+	default:
+		return fmt.Errorf("invalid --status %q: must be running, succeeded or failed", status)
+	}
+	if limit < 1 || limit > historyWindow {
+		return fmt.Errorf("invalid --limit %d: must be between 1 and %d", limit, historyWindow)
+	}
+	if page < 1 {
+		return fmt.Errorf("invalid --page %d: must be at least 1", page)
+	}
+	if since < 0 {
+		return fmt.Errorf("invalid --since %s: must not be negative", since)
+	}
+	return nil
+}
+
+// runAbsent reports whether the connection's recent history lacks the run, used
+// only to tell a typo apart from a failing server. complete says whether that
+// history is all of it.
+func runAbsent(cmd *cobra.Command, store retlClient.RETLStore, connectionID, syncID string) (absent, complete bool, err error) {
+	page, err := store.ListSyncs(cmd.Context(), connectionID, retlClient.ListSyncsRequest{PerPage: historyWindow})
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	for _, sync := range page.Syncs {
 		if sync.ID == syncID {
-			return false, nil
+			return false, false, nil
 		}
 	}
-	return true, nil
+	return true, page.Paging.Total <= len(page.Syncs), nil
 }
