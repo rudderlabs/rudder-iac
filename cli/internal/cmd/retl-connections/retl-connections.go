@@ -7,8 +7,10 @@ package retlconnection
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/rudderlabs/rudder-iac/cli/internal/app"
+	"github.com/rudderlabs/rudder-iac/cli/internal/lister"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/retl/connection"
 	"github.com/spf13/cobra"
 )
@@ -29,8 +31,13 @@ func NewCmdRetlConnections() *cobra.Command {
 // remote id the API addresses. Every other command takes the spec id, and
 // making this one take an opaque 3JYY… id would be the odd one out.
 func resolveConnection(ctx context.Context, d app.Deps, externalID string) (string, error) {
-	retlProvider := d.Providers().RETL
-	rows, err := retlProvider.List(ctx, connection.ResourceType, nil)
+	// A connection the CLI does not manage has a blank external id, so a blank
+	// argument would match one of those.
+	if strings.TrimSpace(externalID) == "" {
+		return "", fmt.Errorf("external ID cannot be empty")
+	}
+
+	rows, err := d.Providers().RETL.List(ctx, connection.ResourceType, lister.Filters{"hasExternalId": "true"})
 	if err != nil {
 		return "", fmt.Errorf("listing rETL connections: %w", err)
 	}

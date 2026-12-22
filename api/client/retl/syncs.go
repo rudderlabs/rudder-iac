@@ -81,9 +81,7 @@ type ListSyncsRequest struct {
 	StartedBefore time.Time
 }
 
-// StartSync queues a run and returns its id. The data plane registers a newly
-// created source asynchronously, so a source the CLI has just applied can
-// answer "source not found" for a short while — that is a retry, not a failure.
+// StartSync queues a run and returns its id.
 func (r *RudderRETLStore) StartSync(ctx context.Context, connectionID string, syncType SyncType) (*StartSyncResponse, error) {
 	if connectionID == "" {
 		return nil, fmt.Errorf("connection ID cannot be empty")
@@ -165,7 +163,7 @@ func (r *RudderRETLStore) ListSyncs(ctx context.Context, connectionID string, re
 }
 
 // GetSync returns one run. The API resolves it by filtering the history, and
-// answers 404 rather than an empty page when the id is unknown.
+// answers 500, not 404, for a well-formed id that is not there.
 func (r *RudderRETLStore) GetSync(ctx context.Context, connectionID, syncID string) (*Sync, error) {
 	if connectionID == "" {
 		return nil, fmt.Errorf("connection ID cannot be empty")
