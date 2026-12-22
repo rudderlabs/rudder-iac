@@ -24,6 +24,9 @@ type LoginOptions struct {
 	UserAgent  string
 	Stdout     io.Writer
 	Stderr     io.Writer
+	// SessionID is sent in client.SessionIDHeader on the workspace lookup.
+	// Empty sends no header.
+	SessionID string
 }
 
 // Login signs in through the browser, stores the token in the keychain and
@@ -64,7 +67,7 @@ func Login(ctx context.Context, opts LoginOptions) error {
 		revokeBestEffort(ctx, httpClient, opts.Stderr, cfg.APIURL, previous.workspaceID, previous.name, previous.token)
 	}
 
-	c, err := client.New(grant.AccessToken, client.WithBaseURL(cfg.APIURL), client.WithUserAgent(opts.UserAgent))
+	c, err := client.New(grant.AccessToken, client.WithBaseURL(cfg.APIURL), client.WithUserAgent(opts.UserAgent), client.WithSessionID(opts.SessionID))
 	if err != nil {
 		return fmt.Errorf("creating API client: %w", err)
 	}

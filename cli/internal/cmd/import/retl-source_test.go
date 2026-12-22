@@ -6,7 +6,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/telemetry"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/telemetry/telemetrytest"
 	"github.com/rudderlabs/rudder-iac/cli/internal/testutils"
 )
@@ -21,9 +20,5 @@ func TestRetlSourceImportTracksRunFailureAsErrored(t *testing.T) {
 	assert.Equal(t, []telemetrytest.Call{{
 		Command: "import retl-sources",
 		Errored: true,
-		Extras: []telemetry.KV{
-			{K: "localID", V: "my-model"},
-			{K: "remoteID", V: "remote-1"},
-		},
 	}}, *calls)
 }
