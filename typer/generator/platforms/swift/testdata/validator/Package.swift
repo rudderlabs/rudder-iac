@@ -8,7 +8,7 @@ let package = Package(
         .iOS(.v13),
     ],
     dependencies: [
-        .package(url: "https://github.com/rudderlabs/rudder-sdk-swift.git", exact: "1.2.1"),
+        .package(url: "https://github.com/rudderlabs/rudder-sdk-swift.git", exact: "2.3.1"),
     ],
     targets: [
         .target(
