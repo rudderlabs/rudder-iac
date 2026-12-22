@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"github.com/MakeNowJust/heredoc/v2"
 	"github.com/rudderlabs/rudder-iac/cli/internal/app"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/telemetry"
 	"github.com/rudderlabs/rudder-iac/cli/internal/lister"
@@ -16,6 +17,7 @@ func NewCmdAccounts() *cobra.Command {
 	}
 
 	cmd.AddCommand(newCmdListAccounts())
+	cmd.AddCommand(newCmdViewAccount())
 
 	// Both browser-handoff commands are hidden until the experimental flag is
 	// on, like the sources group: the surface is still experimental.
@@ -37,6 +39,46 @@ func UnhideOAuthAccounts() {
 	for _, cmd := range oauthAccountCmds {
 		cmd.Hidden = false
 	}
+}
+
+func newCmdViewAccount() *cobra.Command {
+	var jsonOutput bool
+
+	cmd := &cobra.Command{
+		Use:   "view <external-id>",
+		Short: "Show one account in full",
+		Long: heredoc.Doc(`
+			Shows an account's definition and its non-secret options.
+
+			Secret values are never shown. The API does not return them, and
+			printing a placeholder where a password would be only suggests the
+			CLI could read it.
+		`),
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) (err error) {
+			defer func() {
+				telemetry.TrackCommand(telemetry.CommandName(cmd), err, []telemetry.KV{
+					{K: "json", V: jsonOutput},
+				}...)
+			}()
+
+			d, err := app.NewDeps()
+			if err != nil {
+				return err
+			}
+
+			row, err := findByExternalID(cmd.Context(), d.Providers().Workspace, workspace.AccountResourceType, args[0], "account")
+			if err != nil {
+				return err
+			}
+
+			return lister.New(oneResource(row), lister.WithFormat(viewFormat(jsonOutput))).
+				List(cmd.Context(), workspace.AccountResourceType, nil)
+		},
+	}
+
+	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
+	return cmd
 }
 
 func newCmdListAccounts() *cobra.Command {

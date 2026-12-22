@@ -16,7 +16,43 @@ func NewCmdRetlConnections() *cobra.Command {
 	}
 
 	cmd.AddCommand(newCmdListRetlConnections())
+	cmd.AddCommand(newCmdViewRetlConnection())
 
+	return cmd
+}
+
+func newCmdViewRetlConnection() *cobra.Command {
+	var jsonOutput bool
+
+	cmd := &cobra.Command{
+		Use:   "view <external-id>",
+		Short: "Show one RETL connection's endpoints and state",
+		Long:  "Shows the connection's ID, external ID, enabled state, and both endpoints by ID and name. Sync settings and mappings are not shown. A connection whose endpoints are missing from the catalog still renders, with the names blank.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) (err error) {
+			defer func() {
+				telemetry.TrackCommand(telemetry.CommandName(cmd), err, []telemetry.KV{
+					{K: "json", V: jsonOutput},
+				}...)
+			}()
+
+			d, err := app.NewDeps()
+			if err != nil {
+				return err
+			}
+
+			retlProvider := d.Providers().RETL
+			row, err := findByExternalID(cmd.Context(), retlProvider, connection.ResourceType, args[0], "rETL connection")
+			if err != nil {
+				return err
+			}
+
+			return lister.New(oneResource(row), lister.WithFormat(viewFormat(jsonOutput))).
+				List(cmd.Context(), connection.ResourceType, nil)
+		},
+	}
+
+	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	return cmd
 }
 

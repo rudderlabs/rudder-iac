@@ -3,6 +3,7 @@ package lister
 import (
 	"bytes"
 	"testing"
+	"time"
 
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
 	"github.com/rudderlabs/rudder-iac/cli/internal/ui"
@@ -42,4 +43,10 @@ func TestPrintTableWithDetails_WhenNotATerminal_PrintsRowsInsteadOfFailing(t *te
 	require.Contains(t, out, "3MYZ9Yl1gHm2sUfbPH8KtIesEEX")
 	require.Contains(t, out, "google ads prod")
 	require.Contains(t, out, "ID")
+}
+
+func TestDetailValue_WhenNilPointer_IsEmpty(t *testing.T) {
+	var createdAt *time.Time
+
+	require.Equal(t, "", detailValue(createdAt))
 }

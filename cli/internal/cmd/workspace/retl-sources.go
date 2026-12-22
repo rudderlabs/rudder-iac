@@ -47,7 +47,43 @@ func NewCmdRetlSource() *cobra.Command {
 	}
 
 	cmd.AddCommand(newCmdListRetlSources())
+	cmd.AddCommand(newCmdViewRetlSource())
 
+	return cmd
+}
+
+func newCmdViewRetlSource() *cobra.Command {
+	var jsonOutput bool
+
+	cmd := &cobra.Command{
+		Use:   "view <external-id>",
+		Short: "Show one RETL source in full",
+		Long:  "Shows what a source actually reads — its query or table, its primary key and the account it reads through — which is the part a list cannot show.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) (err error) {
+			defer func() {
+				telemetry.TrackCommand(telemetry.CommandName(cmd), err, []telemetry.KV{
+					{K: "json", V: jsonOutput},
+				}...)
+			}()
+
+			d, err := app.NewDeps()
+			if err != nil {
+				return err
+			}
+
+			retlProvider := d.Providers().RETL
+			row, err := findByExternalID(cmd.Context(), allKinds{provider: retlProvider, kinds: sourceKinds}, "retl-sources", args[0], "rETL source")
+			if err != nil {
+				return err
+			}
+
+			return lister.New(oneResource(row), lister.WithFormat(viewFormat(jsonOutput))).
+				List(cmd.Context(), "retl-source", nil)
+		},
+	}
+
+	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	return cmd
 }
 

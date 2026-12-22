@@ -1184,6 +1184,7 @@ func TestSQLModelHandler(t *testing.T) {
 				})
 			source1.CreatedAt = &createdAt
 			source1.UpdatedAt = &updatedAt
+			source1.ExternalID = "users-model"
 
 			source2 := createTestRETLSourceWithConfig("source-2", "Test Source 2", "mysql", "account-2", false,
 				retlClient.RETLSQLModelConfig{
@@ -1207,6 +1208,7 @@ func TestSQLModelHandler(t *testing.T) {
 			// Verify first source
 			result1 := results[0]
 			assert.Equal(t, "source-1", result1[sqlmodel.IDKey])
+			assert.Equal(t, "users-model", result1[sqlmodel.ExternalIDKey])
 			assert.Equal(t, "Test Source 1", result1["name"]) // Handler uses "name" not DisplayNameKey
 			// Note: EnabledKey and SourceTypeKey are not set by the current List implementation
 			assert.Equal(t, "postgres", result1[sqlmodel.SourceDefinitionKey])
