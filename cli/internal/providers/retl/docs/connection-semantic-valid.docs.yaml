@@ -224,11 +224,6 @@ match_behavior:
         files:
           model.yaml: *users-model
           destination.yaml: &customerio-audience-destination |
-            # customerio_audience is unverified: validate this project with
-            # RUDDERSTACK_CLI_EXPERIMENTAL=true and
-            # RUDDERSTACK_X_UNVERIFIED_DESTINATIONS=true, or its type is
-            # unknown. The umbrella switch is required too: without it
-            # config.GetConfig clears every experimental flag.
             version: rudder/v1
             kind: destination
             metadata:

@@ -36,6 +36,18 @@ func TestNewRegistryRegistersTheTable(t *testing.T) {
 	assert.False(t, IsVerified("not_a_type", 1))
 }
 
+// rudder-cli v2.4.0 ships customerio_audience without the experimental flag.
+func TestDefaultRegistryHasBothCustomerioAudienceVersions(t *testing.T) {
+	t.Parallel()
+
+	registry, err := NewRegistry(false)
+	require.NoError(t, err)
+
+	versions, err := registry.Versions("customerio_audience")
+	require.NoError(t, err)
+	assert.Equal(t, []int64{1, 2}, versions)
+}
+
 // Registration describes every config model, so a definition whose tags the
 // docs command cannot read fails here, with the flag off and on, rather than
 // in front of a user. Every secret key must come out as a secret field.

@@ -38,13 +38,12 @@ import (
 // fragments cover their rules too; without them those fragments would be
 // orphans, which is exactly what the gen-rule-docs workflow sets the flags for.
 func TestProviderRuleDocs(t *testing.T) {
-	// http, Amplitude, Google Ads, Facebook Pixel and Customer.io are verified,
-	// so a default CLI registers them and the examples using them run as
-	// written. Bing and
-	// Customer.io Audience are unverified and registered only behind a flag; the
-	// examples use them for Bing's mirror-only object mapping, Customer.io
-	// Audience's own rETL flow and Facebook Custom Audience's visual mapper v2
-	// flow, their fragments name the flag, and it is registered
+	// http, Amplitude, Google Ads, Facebook Pixel, Customer.io and Customer.io
+	// Audience are verified, so a default CLI registers them and the examples
+	// using them run as written. Bing and Facebook Custom Audience are
+	// unverified and registered only behind a flag; the examples use them for
+	// Bing's mirror-only object mapping and Facebook Custom Audience's visual
+	// mapper v2 flow, their fragments name the flag, and they are registered
 	// unconditionally here.
 	registry := definitions.NewRegistry()
 	for _, definition := range []*definitions.DestinationDefinition{
