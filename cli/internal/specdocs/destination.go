@@ -118,14 +118,17 @@ type DestinationList struct {
 	Destinations  []DestinationSummary `json:"destinations"`
 }
 
-// DestinationSummary is one type in the listing. SourceTypes holds source
-// tokens, the keys of connectionModes, not the source spec types --source
-// takes; `docs source` maps one to the other.
+// DestinationSummary is one type in the listing. Verified, Enable and
+// SourceTypes describe its default definition version: the latest verified
+// version, or the latest version if none is verified. Other versions can have
+// different verification status or source tokens. SourceTypes holds connection
+// tokens, not source spec types; `docs source` maps one to the other.
 type DestinationSummary struct {
 	Type               string            `json:"type"`
 	DisplayName        string            `json:"displayName"`
 	APIType            string            `json:"apiType"`
 	DefinitionVersions []int64           `json:"definitionVersions"`
+	DefaultVersion     int64             `json:"defaultVersion"`
 	Verified           bool              `json:"verified"`
 	SourceTypes        []string          `json:"sourceTypes"`
 	Enable             map[string]string `json:"enable,omitempty"`
@@ -152,7 +155,7 @@ type ListOptions struct {
 	Source *string
 }
 
-// List lists every type, at its latest definition version.
+// List lists every type, describing its default definition version.
 func (d *Destinations) List(opts ListOptions) (DestinationList, error) {
 	var token string
 	if opts.Source != nil {
@@ -173,23 +176,24 @@ func (d *Destinations) List(opts ListOptions) (DestinationList, error) {
 		if err != nil {
 			return DestinationList{}, fmt.Errorf("listing versions of %s: %w", destType, err)
 		}
-		latest, err := d.registry.Get(destType, versions[len(versions)-1])
+		selected, err := d.registry.Get(destType, defaultVersion(destType, versions))
 		if err != nil {
 			return DestinationList{}, fmt.Errorf("reading %s: %w", destType, err)
 		}
 
-		sourceTypes := latest.SupportedSourceTypes()
+		sourceTypes := selected.SupportedSourceTypes()
 		if token != "" && !slices.Contains(sourceTypes, token) {
 			continue
 		}
 		slices.Sort(sourceTypes)
 
 		summary := DestinationSummary{
-			Type:               latest.Type,
-			DisplayName:        latest.DisplayName,
-			APIType:            latest.APIType,
+			Type:               selected.Type,
+			DisplayName:        selected.DisplayName,
+			APIType:            selected.APIType,
 			DefinitionVersions: versions,
-			Verified:           builtin.IsVerified(latest.Type, latest.Version),
+			DefaultVersion:     selected.Version,
+			Verified:           builtin.IsVerified(selected.Type, selected.Version),
 			SourceTypes:        sourceTypes,
 		}
 		if summary.SourceTypes == nil {
@@ -210,7 +214,7 @@ func (d *Destinations) List(opts ListOptions) (DestinationList, error) {
 type DescribeOptions struct {
 	CLIVersion string
 	Type       string
-	// Version is the definition version; nil means the latest.
+	// Version is the definition version; nil means the default version.
 	Version *int64
 	// Source narrows the document to the keys and connection modes of one
 	// source spec type.
@@ -294,7 +298,7 @@ func (d *Destinations) Describe(opts DescribeOptions) (DestinationDoc, error) {
 	return doc, nil
 }
 
-// lookup finds the definition, at its latest version when version is nil.
+// lookup finds the definition, at its default version when version is nil.
 func (d *Destinations) lookup(destType string, version *int64) (*definitions.RegisteredDefinition, error) {
 	versions, err := d.registry.Versions(destType)
 	if err != nil {
@@ -305,7 +309,7 @@ func (d *Destinations) lookup(destType string, version *int64) (*definitions.Reg
 			ValidTypes:  d.registry.SupportedTypes(),
 		}
 	}
-	want := versions[len(versions)-1]
+	want := defaultVersion(destType, versions)
 	if version != nil {
 		want = *version
 	}
@@ -318,6 +322,17 @@ func (d *Destinations) lookup(destType string, version *int64) (*definitions.Reg
 		}
 	}
 	return registered, nil
+}
+
+// defaultVersion prefers the newest verified version so the default docs
+// describe a definition available without experimental flags.
+func defaultVersion(destType string, versions []int64) int64 {
+	for i := len(versions) - 1; i >= 0; i-- {
+		if builtin.IsVerified(destType, versions[i]) {
+			return versions[i]
+		}
+	}
+	return versions[len(versions)-1]
 }
 
 func (d *Destinations) suggestTypes(input string) []string {

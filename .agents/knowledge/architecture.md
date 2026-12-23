@@ -358,3 +358,8 @@
 - Online `cli/internal/app/dependencies.go::newDeps` configures `client.WithRegionDiscovery` but makes no requests while composing providers. The shared `*client.Client` resolves and caches the workspace on its first API request, switches from the default US URL to EU when the workspace region is EU, and then issues provider requests against the final URL. Explicit custom URLs skip discovery.
 - `api/client/client.go::ensureRegion` looks up the workspace on the first API request when the base URL is the default and switches to the EU host for an EU workspace. A custom `RUDDERSTACK_API_URL` skips discovery. `Workspaces.GetByAuthToken` returns the workspace that lookup cached and rejects a missing workspace. `NewOfflineDeps` sends no request, so it never discovers a region.
 - `cli/pkg/exp/project/project.go::Load` uses `app.NewOfflineDeps` for read-only graph loading and validation rather than `app.NewDeps`, so callers without credentials do not acquire a remote workspace lookup as a side effect.
+
+## INT-7760 — Zendesk Dual-Version Definition
+
+- Zendesk v2 is a separate `cli/internal/providers/destination/definitions/zendesk_v2` definition with CLI type `zendesk` and version `2`; leave the existing verified v1 definition unchanged. The built-in table registers v2 as unverified alongside v1, and the existing destination registry distinguishes definitions by `(Type, Version)` without changing its implementation or duplicating `SupportedTypes`.
+- `cli/internal/specdocs` lists each destination type once: its type-level `Verified` and `Enable` values describe the latest version (Zendesk v2), while `definitionVersions` and version-specific `Describe` preserve visibility into both v1 and v2, including their different verification gates.

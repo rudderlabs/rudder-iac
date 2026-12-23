@@ -100,10 +100,10 @@ func RenderDestinationListMarkdown(w io.Writer, list DestinationList) error {
 	p := &printer{w: w}
 	p.linef("# Destination types, rudder-cli %s", list.CLIVersion)
 	p.line("")
-	p.line("Run `rudder-cli docs destination <type>` for the keys a type accepts.")
+	p.line("Run `rudder-cli docs destination <type>` for the default version: the latest verified version, or the latest version if none is verified. Use `--definition-version` to select another version. Verification and source tokens below describe the default version.")
 	p.line("")
-	p.line("| type | display name | API type | definition versions | verified | source tokens |")
-	p.line("| --- | --- | --- | --- | --- | --- |")
+	p.line("| type | display name | API type | definition versions | default version | verified | source tokens |")
+	p.line("| --- | --- | --- | --- | --- | --- | --- |")
 
 	var enable map[string]string
 	for _, d := range list.Destinations {
@@ -116,12 +116,12 @@ func RenderDestinationListMarkdown(w io.Writer, list DestinationList) error {
 			verified = "no"
 			enable = d.Enable
 		}
-		p.row(code(d.Type), d.DisplayName, d.APIType, strings.Join(versions, ", "), verified, strings.Join(d.SourceTypes, ", "))
+		p.row(code(d.Type), d.DisplayName, d.APIType, strings.Join(versions, ", "), fmt.Sprint(d.DefaultVersion), verified, strings.Join(d.SourceTypes, ", "))
 	}
 
 	if enable != nil {
 		p.line("")
-		p.line("An unverified type registers only with " + envAssignments(enable) + ".")
+		p.line("An unverified default definition registers only with " + envAssignments(enable) + ". Other versions may have a different status; check `rudder-cli docs destination <type> --definition-version <version>` before assuming they need those flags.")
 	}
 	return p.err
 }

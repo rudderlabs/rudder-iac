@@ -93,6 +93,28 @@ func TestDestinationGolden(t *testing.T) {
 	}
 }
 
+func TestZendeskCommandDefaultsToVerifiedV1(t *testing.T) {
+	telemetrytest.Record(t)
+	t.Setenv("RUDDERSTACK_CLI_EXPERIMENTAL", "false")
+	t.Setenv("RUDDERSTACK_X_UNVERIFIED_DESTINATIONS", "false")
+
+	stdout, stderr, err := run(t, "docs", "destination", "zendesk", "--source", "javascript", "--id", "zd", "--json")
+	require.NoError(t, err)
+	assert.Empty(t, stderr)
+	var doc specdocs.DestinationDoc
+	require.NoError(t, json.Unmarshal([]byte(stdout), &doc))
+	assert.Equal(t, int64(1), doc.DefinitionVersion)
+	assert.True(t, doc.Verified)
+	assert.Contains(t, doc.SpecTemplate, "definition_version: 1")
+	assert.Contains(t, doc.SpecTemplate, "api_token:")
+	assert.NotContains(t, doc.SpecTemplate, "rudder_account_id:")
+
+	markdown, stderr, err := run(t, "docs", "destination", "zendesk", "--source", "javascript", "--id", "zd")
+	require.NoError(t, err)
+	assert.Empty(t, stderr)
+	assert.Contains(t, markdown, doc.SpecTemplate)
+}
+
 // The output may depend only on the binary and the flags.
 func TestOutputIsByteIdenticalAcrossRuns(t *testing.T) {
 	telemetrytest.Record(t)

@@ -27,6 +27,28 @@ func TestMarkdownRowEscapesPipes(t *testing.T) {
 	assert.Equal(t, "| `a\\|b` | c |\n", buf.String())
 }
 
+func TestDestinationListMarkdownDescribesDefaultVersion(t *testing.T) {
+	t.Parallel()
+
+	var buf bytes.Buffer
+	err := RenderDestinationListMarkdown(&buf, DestinationList{
+		Destinations: []DestinationSummary{
+			{Type: "zendesk", DisplayName: "Zendesk", APIType: "ZENDESK", DefinitionVersions: []int64{1, 2}, DefaultVersion: 1, Verified: true, SourceTypes: []string{"web"}},
+			{Type: "customerio_audience", DisplayName: "Customer.io Audience", APIType: "CUSTOMERIO_AUDIENCE", DefinitionVersions: []int64{1, 2}, DefaultVersion: 2, Verified: false,
+				Enable: map[string]string{
+					"RUDDERSTACK_CLI_EXPERIMENTAL":          "true",
+					"RUDDERSTACK_X_UNVERIFIED_DESTINATIONS": "true",
+				},
+			},
+		},
+	})
+	require.NoError(t, err)
+	assert.Contains(t, buf.String(), "| `zendesk` | Zendesk | ZENDESK | 1, 2 | 1 | yes | web |")
+	assert.Contains(t, buf.String(), "| `customerio_audience` | Customer.io Audience | CUSTOMERIO_AUDIENCE | 1, 2 | 2 | no |")
+	assert.Contains(t, buf.String(), "latest verified version, or the latest version if none is verified")
+	assert.Contains(t, buf.String(), "Other versions may have a different status")
+}
+
 func TestRequiredCellReadsEveryRule(t *testing.T) {
 	t.Parallel()
 

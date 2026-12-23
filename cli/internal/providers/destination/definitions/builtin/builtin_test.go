@@ -9,6 +9,33 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestZendeskVersionsCoexist(t *testing.T) {
+	t.Parallel()
+
+	registry, err := NewRegistry(true)
+	require.NoError(t, err)
+	versions, err := registry.Versions("zendesk")
+	require.NoError(t, err)
+	assert.Equal(t, []int64{1, 2}, versions)
+	for _, version := range versions {
+		byType, err := registry.Get("zendesk", version)
+		require.NoError(t, err)
+		byAPI, err := registry.GetByAPIType("ZENDESK", version)
+		require.NoError(t, err)
+		assert.Same(t, byType, byAPI)
+	}
+	assert.True(t, IsVerified("zendesk", 1))
+	assert.False(t, IsVerified("zendesk", 2))
+
+	verified, err := NewRegistry(false)
+	require.NoError(t, err)
+	assert.Contains(t, verified.SupportedTypes(), "zendesk")
+	_, err = verified.Get("zendesk", 1)
+	assert.NoError(t, err)
+	_, err = verified.Get("zendesk", 2)
+	assert.Error(t, err)
+}
+
 func TestNewRegistryRegistersTheTable(t *testing.T) {
 	t.Parallel()
 

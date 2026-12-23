@@ -1,8 +1,8 @@
 # Destination types
 
-Every destination spec names a `type`, and that type decides which `config` keys the spec accepts. Each verified type documents those keys in a README in its own directory.
+Every destination spec names a `type` and a `definition_version`; together they select a definition and the `config` keys it accepts. Each verified definition documents those keys in its destination's README.
 
-The rules in this file apply to every type. The per-type READMEs cover only what's specific to that destination. Breaking changes between releases are listed in [BREAKING_CHANGES.md](BREAKING_CHANGES.md).
+The rules in this file apply to every definition. The destination READMEs cover only what's specific to each destination and version. Breaking changes between releases are listed in [BREAKING_CHANGES.md](BREAKING_CHANGES.md).
 
 ## Supported destination types
 
@@ -57,13 +57,13 @@ Use the `type` value in YAML. Every type below takes `definition_version: 1`.
 | [Webhook](webhook/README.md) | `webhook` |
 | [Zendesk](zendesk/README.md) | `zendesk` |
 
-These are the verified definitions, which Rudder CLI always registers. The [unverified destination types](#unverified-destination-types) register only behind an experimental flag. Any other `type` fails validation.
+These are the verified definitions, which Rudder CLI always registers. The [unverified destination definitions](#unverified-destination-definitions) register only behind an experimental flag. A spec selecting an unregistered `(type, definition_version)` pair fails validation.
 
 To start from a destination already configured in the dashboard, run `rudder-cli import workspace` — the imported YAML uses the same keys the READMEs document.
 
-## Unverified destination types
+## Unverified destination definitions
 
-The types below have definitions in Rudder CLI that aren't verified yet. Rudder CLI registers them only when the `unverifiedDestinations` experimental flag is on; without it, a spec using one of these types fails validation.
+The definitions below aren't verified yet. Rudder CLI registers them only when the `unverifiedDestinations` experimental flag is on; without it, a spec using one of these definitions (the `type` at the `definition_version` noted after the table) fails validation.
 
 Turn the flag on with environment variables:
 
@@ -94,8 +94,9 @@ Or persist it in `~/.rudder/config.json`:
 | [Google Ads Remarketing Lists](google_adwords_remarketing_lists/README.md) | `google_adwords_remarketing_lists` |
 | [Iterable Audience](iterable_audience/README.md) | `iterable_audience` |
 | [LinkedIn Ads](linkedin_ads/README.md) | `linkedin_ads` |
+| [Zendesk OAuth](zendesk/README.md#version-2-oauth) | `zendesk` |
 
-Every unverified type takes `definition_version: 1`. `customerio_audience` also takes `definition_version: 2`, which links an account; its README covers both versions. The [config key rules](#config-key-rules) apply to unverified types as they do to verified types.
+The unverified definitions above take `definition_version: 1`, except Zendesk OAuth (`definition_version: 2`) and Customer.io Audience (versions 1 and 2). Zendesk v1 is verified and listed above. Customer.io Audience v2 links an account; its README covers both versions. The [config key rules](#config-key-rules) apply to unverified definitions as they do to verified definitions.
 
 ## Config key rules
 

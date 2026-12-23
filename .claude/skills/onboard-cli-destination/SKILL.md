@@ -105,7 +105,8 @@ to extract from each file.
 Check the builtin table in
 `cli/internal/providers/destination/definitions/builtin/builtin.go`, which
 `newDestinationRegistry` and `rudder-cli docs destination` both read. If the
-`(APIType, Version)` pair is already registered, stop and report.
+`(APIType, Version)` pair is already registered, stop and report. A new version
+of an existing destination type is allowed; only the exact pair is a duplicate.
 
 ### Step 4: Write definition.go
 
@@ -122,7 +123,7 @@ Mechanical rules:
   other value filters, even where terraform does. Enforce presence via
   validation (`required` / `required_if`), not by skipping empty values (see
   converter-mapping.md "Do not skip zero values").
-- `Version` = terraform's registered `Version` (currently 1 everywhere).
+- `Version` = the version from the Terraform resource for that version (for example, a `_v2` resource maps to version 2).
 - `schema.json` constraints → `validate` struct tags (see source-extraction.md
   for the constraint translation table). Real regex patterns → a named
   pattern: reuse an existing `NewPattern` registration, or register a minimal
@@ -217,13 +218,35 @@ Then update the flag-matrix expectation in
 `cli/internal/app/dependencies_test.go`: add the new type to the
 `wantTypes` list of the unverified-destinations-enabled case only (`SupportedTypes()` is
 sorted, so insert alphabetically). The unverified-disabled case must keep only
-verified destinations; if adding the type there makes a test
-pass, the entry was marked verified by mistake.
+verified destinations. For an additional version of an existing type, the type
+may already appear in both cases: assert the `(type, version)` flag matrix by
+looking up each version, not by adding a duplicate to `SupportedTypes()`.
 
 Registration itself validates the definition (source types mapped, connection
 modes complete for every source type, consent field type, and every validate
 rule one `rudder-cli docs destination` can describe). A broken definition
 fails every test that builds the registry — good early signal.
+
+### Adding a definition version to an existing destination
+
+Follow `definitions/customerio_audience/` when a destination already has a
+version. Add `definition_vN.go` and `definition_vN_test.go` in the existing
+package and expose `NewDefinitionVN`; reuse shared `sourceTypes` and
+`connectionModes` rather than copying capability maps. Keep one README for the
+destination, with separate per-version sections and a validated example for each.
+
+Add a separate entry in `builtin.go` for the new constructor. Start that entry
+**unverified** even when an older version is verified: verification belongs to
+the `(type, definition_version)` pair, not the destination type. In
+`cli/internal/app/dependencies_test.go`, check the flag matrix for each version:
+the verified version remains available with the flag off and the new version
+requires both experimental and unverified-destinations flags. Check for a
+duplicate exact `(APIType, Version)` pair in Step 3, not an existing type alone.
+
+In `definitions/README.md`, describe and link the new definition in the
+unverified table, targeting its version section in the shared README. Word
+verification and availability in terms of definitions rather than types; a
+verified v1 does not make an unverified v2 available without the flag.
 
 ### Step 6: Write definition_test.go
 
