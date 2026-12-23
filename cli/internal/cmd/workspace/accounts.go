@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/telemetry"
 	"github.com/rudderlabs/rudder-iac/cli/internal/lister"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/accounts"
+	"github.com/rudderlabs/rudder-iac/cli/internal/providers/retl/sqlmodel"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/workspace"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
 	"github.com/spf13/cobra"
@@ -53,7 +55,8 @@ func newCmdViewAccount() *cobra.Command {
 		Use:   "view <external-id>",
 		Short: "Show one account in full",
 		Long: heredoc.Doc(`
-			Shows an account's definition and its non-secret options.
+			Shows an account's definition, its non-secret options and the rETL sources
+			that use it.
 
 			Secret values are never shown. A known secret key that the API sends
 			back in the options is masked.
@@ -80,6 +83,14 @@ func newCmdViewAccount() *cobra.Command {
 				return err
 			}
 
+			id, _ := row[0]["id"].(string)
+			sources, err := sourcesUsing(cmd.Context(), allKinds{provider: d.Providers().RETL, kinds: sourceKinds}, id)
+			if err != nil {
+				warnLookup("list the rETL sources that use this account", err)
+			} else {
+				row[0]["sources"] = sources
+			}
+
 			return lister.New(oneResource(row), lister.WithFormat(viewFormat(jsonOutput))).
 				List(cmd.Context(), workspace.AccountResourceType, nil)
 		},
@@ -87,6 +98,28 @@ func newCmdViewAccount() *cobra.Command {
 
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	return cmd
+}
+
+// sourcesUsing names the rETL sources that read through an account, managed or
+// not.
+func sourcesUsing(ctx context.Context, p lister.ListProvider, accountID string) ([]map[string]any, error) {
+	rows, err := p.List(ctx, "retl-sources", nil)
+	if err != nil {
+		return nil, err
+	}
+
+	used := []map[string]any{}
+	for _, row := range rows {
+		if row[sqlmodel.AccountIDKey] != accountID {
+			continue
+		}
+		source := map[string]any{"name": row["name"], "kind": row["kind"]}
+		if externalID, _ := row[externalIDKey].(string); externalID != "" {
+			source[externalIDKey] = externalID
+		}
+		used = append(used, source)
+	}
+	return used, nil
 }
 
 // maskOptions replaces an account row's raw options with a copy that is safe to

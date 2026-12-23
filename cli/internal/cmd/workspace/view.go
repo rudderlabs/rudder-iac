@@ -3,10 +3,12 @@ package workspace
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/rudderlabs/rudder-iac/cli/internal/lister"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
+	"github.com/rudderlabs/rudder-iac/cli/internal/ui"
 )
 
 // externalIDKey is the field every managed resource carries to name itself in a
@@ -69,6 +71,12 @@ type oneResource []resources.ResourceData
 
 func (o oneResource) List(context.Context, string, lister.Filters) ([]resources.ResourceData, error) {
 	return o, nil
+}
+
+// warnLookup reports a failed lookup of something a view only adds to what it
+// was asked for, so the view still prints.
+func warnLookup(what string, err error) {
+	fmt.Fprintln(os.Stderr, ui.Warning(fmt.Sprintf("could not %s: %s", what, err)))
 }
 
 // viewFormat maps the --json flag onto the detailed renderer, which unlike the

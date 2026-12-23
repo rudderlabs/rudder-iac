@@ -119,18 +119,33 @@ func TestOneResourceIgnoresTheQuery(t *testing.T) {
 	assert.Equal(t, []resources.ResourceData{row}, got)
 }
 
-// useViewAPI serves one SQL model source and one account that the API echoes a
-// secret back for. It returns the queries the fake API answered.
-func useViewAPI(t *testing.T) *[]string {
+const (
+	accountBody = `{"id":"acc-1","externalId":"analytics-pg","name":"Analytics PG","definition":{"name":"SOURCE_POSTGRES","type":"postgres","category":"source"},"options":{"host":"db.internal","password":"hunter2-secret"}}`
+	// The second source is unmanaged and the third reads through another account.
+	modelSourcesBody = `{"data":[` +
+		`{"id":"src-1","externalId":"users","name":"Users","accountId":"acc-1","sourceType":"model","sourceDefinitionName":"postgres","config":{"primaryKey":"id","sql":"SELECT id -- key\nFROM users WHERE age > 18"}},` +
+		`{"id":"src-2","name":"Scratch","accountId":"acc-1","sourceType":"model","sourceDefinitionName":"postgres","config":{"primaryKey":"id","sql":"select 1"}},` +
+		`{"id":"src-3","externalId":"other","name":"Other","accountId":"acc-2","sourceType":"model","sourceDefinitionName":"postgres","config":{"primaryKey":"id","sql":"select 1"}}]}`
+)
+
+// useViewAPI serves the sources and one account that the API echoes a secret
+// back for. A path left out of the answers fails. It returns the queries the
+// fake API answered.
+func useViewAPI(t *testing.T, without ...string) *[]string {
 	t.Helper()
 
 	testutils.UseFakeAPI(t)
 	telemetrytest.Record(t)
-	return serveBySourceType(t, map[string]string{
-		"/v2/accounts?":          `{"data":[{"id":"acc-1","externalId":"analytics-pg","name":"analytics-pg","definition":{"name":"SOURCE_POSTGRES","type":"postgres","category":"source"},"options":{"host":"db.internal","password":"hunter2-secret"}}],"paging":{}}`,
-		"/v2/retl-sources?model": `{"data":[{"id":"src-1","externalId":"users","name":"Users","sourceType":"model","sourceDefinitionName":"postgres","config":{"primaryKey":"id","sql":"SELECT id -- key\nFROM users WHERE age > 18"}}]}`,
+	bodies := map[string]string{
+		"/v2/accounts?":          `{"data":[` + accountBody + `],"paging":{}}`,
+		"/v2/accounts/acc-1?":    accountBody,
+		"/v2/retl-sources?model": modelSourcesBody,
 		"/v2/retl-sources?table": `{"data":[]}`,
-	})
+	}
+	for _, path := range without {
+		delete(bodies, path)
+	}
+	return serveBySourceType(t, bodies)
 }
 
 // printed runs cmd and returns what it wrote, as text and as --json: the lister
@@ -159,8 +174,11 @@ func TestViewRetlSourcePrintsTheSQLThatRuns(t *testing.T) {
 	queries := useViewAPI(t)
 
 	text, jsonText := printed(t, NewCmdRetlSource, "view", "users")
+	// The source listings are filtered; the account is read by ID, with no query.
 	for _, q := range *queries {
-		assert.Contains(t, q, "hasExternalId=true")
+		if q != "" {
+			assert.Contains(t, q, "hasExternalId=true")
+		}
 	}
 
 	assert.Contains(t, text, "SELECT id -- key\nFROM users WHERE age > 18")
@@ -184,4 +202,74 @@ func TestViewAccountMasksSecretsInOptions(t *testing.T) {
 		assert.Contains(t, out, "(unknown)")
 		assert.NotContains(t, out, "hunter2-secret")
 	}
+}
+
+func TestViewRetlSourceNamesItsAccount(t *testing.T) {
+	useViewAPI(t)
+
+	text, jsonText := printed(t, NewCmdRetlSource, "view", "users")
+
+	assert.Contains(t, text, "Analytics PG")
+	assert.Contains(t, jsonText, `"account_id":"acc-1"`)
+	assert.Contains(t, jsonText, `"accountName":"Analytics PG"`)
+}
+
+func TestViewRetlSourceStillPrintsWhenTheAccountLookupFails(t *testing.T) {
+	useViewAPI(t, "/v2/accounts/acc-1?")
+
+	var text, jsonText string
+	stderr := captureStderr(t, func() {
+		text, jsonText = printed(t, NewCmdRetlSource, "view", "users")
+	})
+
+	assert.Contains(t, text, "acc-1")
+	assert.Contains(t, jsonText, `"account_id":"acc-1"`)
+	assert.NotContains(t, jsonText, "accountName")
+	assert.Contains(t, stderr, "could not get the source's account")
+}
+
+func TestViewAccountListsTheSourcesThatUseIt(t *testing.T) {
+	useViewAPI(t)
+
+	text, jsonText := printed(t, NewCmdAccounts, "view", "analytics-pg")
+
+	assert.Contains(t, text, "externalId: users, kind: retl-source-sql-model, name: Users")
+	var got struct {
+		Sources []map[string]string `json:"sources"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(jsonText), &got))
+	assert.Equal(t, []map[string]string{
+		{"name": "Users", "kind": "retl-source-sql-model", "externalId": "users"},
+		{"name": "Scratch", "kind": "retl-source-sql-model"},
+	}, got.Sources)
+}
+
+func TestViewAccountStillPrintsWhenTheSourceLookupFails(t *testing.T) {
+	useViewAPI(t, "/v2/retl-sources?table")
+
+	var text, jsonText string
+	stderr := captureStderr(t, func() {
+		text, jsonText = printed(t, NewCmdAccounts, "view", "analytics-pg")
+	})
+
+	assert.Contains(t, text, "Analytics PG")
+	assert.NotContains(t, jsonText, `"sources"`)
+	assert.Contains(t, stderr, "could not list the rETL sources that use this account")
+}
+
+// captureStderr swaps the process stderr, so its callers must not run in parallel.
+func captureStderr(t *testing.T, run func()) string {
+	t.Helper()
+
+	f, err := os.CreateTemp(t.TempDir(), "stderr")
+	require.NoError(t, err)
+	original := os.Stderr
+	os.Stderr = f
+	defer func() { os.Stderr = original }()
+
+	run()
+
+	out, err := os.ReadFile(f.Name())
+	require.NoError(t, err)
+	return string(out)
 }

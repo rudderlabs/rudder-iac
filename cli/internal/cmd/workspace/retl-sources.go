@@ -72,7 +72,7 @@ func newCmdViewRetlSource() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "view <external-id>",
 		Short: "Show one RETL source",
-		Long:  "Shows a source's definition: the query or table it reads and the ID of the account it reads through. The fields depend on the kind of source.",
+		Long:  "Shows a source's definition: the query or table it reads, and the account it reads through by name and ID. The fields depend on the kind of source.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			defer func() {
@@ -90,6 +90,15 @@ func newCmdViewRetlSource() *cobra.Command {
 			row, err := findByExternalID(cmd.Context(), allKinds{provider: retlProvider, kinds: sourceKinds}, "retl-sources", args[0], "rETL source")
 			if err != nil {
 				return err
+			}
+
+			if accountID, ok := row[0][sqlmodel.AccountIDKey].(string); ok && accountID != "" {
+				account, err := d.Client().Accounts.Get(cmd.Context(), accountID)
+				if err != nil {
+					warnLookup("get the source's account, so only its ID is shown", err)
+				} else {
+					row[0]["accountName"] = account.Name
+				}
 			}
 
 			return lister.New(oneResource(row), lister.WithFormat(viewFormat(jsonOutput))).
