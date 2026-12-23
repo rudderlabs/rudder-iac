@@ -173,7 +173,10 @@ jobs:
         uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00 # v6.0.0
         with:
           check-latest: true
-          cache: true
+          # Avoid caching compiled Go objects on push to main/release/* (zizmor
+          # cache-poisoning). This job is already serialized behind a shared
+          # workspace mutex with a 30m timeout; matches gen-rule-docs.yml.
+          cache: false
           go-version: "~1.25"
 
       - name: checking go version
