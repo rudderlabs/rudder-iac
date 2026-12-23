@@ -150,6 +150,23 @@ func TestSyncJSONOutput(t *testing.T) {
 	assert.JSONEq(t, cleanRun, stdout)
 }
 
+func TestSyncReportsStatusWhileWaiting(t *testing.T) {
+	running := `{"id":"run-1","status":"running","startedAt":"2026-09-20T10:00:00Z"}`
+	useAPI(t, map[string][]reply{
+		listPath:  ok(listBody),
+		startPath: ok(startBody),
+		runPath:   {{http.StatusOK, running}, {http.StatusOK, cleanRun}},
+	})
+	previous := statusInterval
+	statusInterval = 0
+	t.Cleanup(func() { statusInterval = previous })
+
+	stdout, stderr, err := execute(newCmdSync(), "crm", "--json")
+	require.NoError(t, err)
+	assert.JSONEq(t, cleanRun, stdout)
+	assert.Contains(t, stderr, "sync run-1: running, 0s elapsed\n")
+}
+
 func TestSyncStopsWaitingOnClientError(t *testing.T) {
 	api := useAPI(t, map[string][]reply{
 		listPath:  ok(listBody),
@@ -268,7 +285,7 @@ func TestAwaitSyncRetries(t *testing.T) {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			store := &failingStore{status: status}
 
-			_, err := awaitSync(context.Background(), store, "conn-1", "run-1", time.Minute)
+			_, err := awaitSync(context.Background(), store, "conn-1", "run-1", time.Minute, io.Discard)
 			assert.Equal(t, reads, store.reads)
 			assert.Equal(t, reads == 1, err != nil)
 		})
@@ -285,7 +302,7 @@ func TestAwaitSyncInterrupted(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := awaitSync(ctx, runningStore{}, "conn-1", "run-1", time.Minute)
+	_, err := awaitSync(ctx, runningStore{}, "conn-1", "run-1", time.Minute, io.Discard)
 	assert.ErrorIs(t, err, context.Canceled)
 	assert.ErrorContains(t, err, "keeps running remotely")
 }

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
@@ -100,6 +101,24 @@ func TestRETLConnectionsApply(t *testing.T) {
 		applyRETLProject(t, executor, filepath.Join(projectDir, "update"), credentials)
 		assert.Equal(t, modelID, assertRETLConnection(t, model), "the model connection was re-created")
 		assert.Equal(t, tableID, assertRETLConnection(t, table), "the table connection was re-created")
+	})
+
+	// The fixture's warehouse host does not resolve, so the run delivers
+	// nothing. Only the start and stop calls are under test.
+	t.Run("start and stop a sync", func(t *testing.T) {
+		var (
+			out []byte
+			err error
+		)
+		// The data plane registers a new source some time after apply.
+		require.Eventually(t, func() bool {
+			out, err = executor.Execute(cliBinPath, "retl-connections", "sync", model.externalID, "--wait=false")
+			return err == nil
+		}, 2*time.Minute, 10*time.Second, "sync did not start")
+
+		stopOut, stopErr := executor.Execute(cliBinPath, "retl-connections", "stop", model.externalID)
+		require.NoError(t, stopErr, "stop failed: %s", stopOut)
+		assert.Regexp(t, `sync \S+ started`, string(out))
 	})
 }
 

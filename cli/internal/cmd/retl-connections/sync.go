@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/signal"
@@ -23,6 +24,10 @@ import (
 // measured in minutes, so anything tighter only adds load. A variable so tests
 // can shorten it.
 var pollInterval = 5 * time.Second
+
+// statusInterval is how often a waiting sync says it is still waiting, so a
+// long run does not look hung.
+var statusInterval = 30 * time.Second
 
 func newCmdSync() *cobra.Command {
 	var (
@@ -99,7 +104,7 @@ func newCmdSync() *cobra.Command {
 			// stderr, so --json output stays clean.
 			fmt.Fprintf(cmd.ErrOrStderr(), "sync %s started\n", started.SyncID)
 
-			sync, err := awaitSync(ctx, store, connectionID, started.SyncID, timeout)
+			sync, err := awaitSync(ctx, store, connectionID, started.SyncID, timeout, cmd.ErrOrStderr())
 			if err != nil {
 				return err
 			}
@@ -166,14 +171,20 @@ func newCmdStop() *cobra.Command {
 	return cmd
 }
 
-// awaitSync polls until the run reaches a verdict.
-func awaitSync(ctx context.Context, store retlClient.RETLStore, connectionID, syncID string, timeout time.Duration) (*retlClient.Sync, error) {
+// awaitSync polls until the run reaches a verdict, reporting to progress while
+// it waits.
+func awaitSync(ctx context.Context, store retlClient.RETLStore, connectionID, syncID string, timeout time.Duration, progress io.Writer) (*retlClient.Sync, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
 
-	var lastErr error
+	var (
+		lastErr    error
+		status     = retlClient.SyncStatus("status unknown")
+		started    = time.Now()
+		reportedAt = started
+	)
 	for {
 		sync, err := store.GetSync(ctx, connectionID, syncID)
 		if err == nil && sync.Status != retlClient.SyncRunning {
@@ -186,6 +197,13 @@ func awaitSync(ctx context.Context, store retlClient.RETLStore, connectionID, sy
 		// A request cut short by our own deadline says nothing about the API.
 		if ctx.Err() == nil {
 			lastErr = err
+		}
+		if err == nil {
+			status = sync.Status
+		}
+		if ctx.Err() == nil && time.Since(reportedAt) >= statusInterval {
+			reportedAt = time.Now()
+			fmt.Fprintf(progress, "sync %s: %s, %s elapsed\n", syncID, status, compactDuration(time.Since(started)))
 		}
 
 		select {
