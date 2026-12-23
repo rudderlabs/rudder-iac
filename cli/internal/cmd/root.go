@@ -171,6 +171,8 @@ var trackedCommands = []string{
 	"migrate",
 	"retl-connections stop",
 	"retl-connections sync",
+	"retl-connections syncs list",
+	"retl-connections syncs view",
 	"retl-sources preview",
 	"retl-sources validate",
 	"transformations show-default-events",

@@ -57,7 +57,7 @@ type Sync struct {
 	ID         string      `json:"id"`
 	Status     SyncStatus  `json:"status"`
 	StartedAt  time.Time   `json:"startedAt"`
-	FinishedAt time.Time   `json:"finishedAt"`
+	FinishedAt time.Time   `json:"finishedAt,omitzero"`
 	Error      string      `json:"error,omitempty"`
 	Metrics    SyncMetrics `json:"metrics"`
 }
