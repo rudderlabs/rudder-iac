@@ -51,3 +51,16 @@ func TestTableData_WhenRowsCarryKind_AddsKindColumn(t *testing.T) {
 	require.Equal(t, "Kind", columns[len(columns)-1].Title)
 	require.Equal(t, table.Row{"1", "src-1", "Users", "retl-source-table"}, rows[0])
 }
+
+func TestTableData_WhenARowIsSkipped_AddsTheReason(t *testing.T) {
+	columns, rows := tableData([]resources.ResourceData{
+		{"id": "conn-1", "name": "a"},
+		{"id": "conn-2", "name": "b", "skipped": "destination \"dst-gone\" was not found in this workspace"},
+	}, nil)
+
+	require.Equal(t, table.Column{Title: "Skipped", Width: 54}, columns[len(columns)-1])
+	require.Equal(t, []table.Row{
+		{"1", "conn-1", "a", "-"},
+		{"2", "conn-2", "b", `destination "dst-gone" was not found in this workspace`},
+	}, rows)
+}

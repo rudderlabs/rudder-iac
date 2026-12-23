@@ -284,6 +284,34 @@ func TestList(t *testing.T) {
 	}, rows)
 }
 
+// apply skips a connection it cannot express, so the list is the only place a
+// user sees it. It must be there, and say why.
+func TestListAccountsForSkippedConnections(t *testing.T) {
+	t.Parallel()
+
+	mock := remoteClient([]retlClient.RETLConnection{
+		remoteRow("conn-1", "users-to-webhook", "src-1", "dst-1"),
+		remoteRow("conn-2", "users-to-gone", "src-1", "dst-gone"),
+	})
+	h := remoteHandler(mock, t)
+
+	managed, err := h.LoadResourcesFromRemote(t.Context())
+	require.NoError(t, err)
+	require.NotContains(t, managed.GetAll(ResourceType), "conn-2")
+
+	rows, err := h.List(t.Context(), nil)
+
+	require.NoError(t, err)
+	skipped := map[any]any{}
+	for _, row := range rows {
+		skipped[row[IDKey]] = row[SkippedKey]
+	}
+	assert.Equal(t, map[any]any{
+		"conn-1": nil,
+		"conn-2": `destination "dst-gone" was not found in this workspace`,
+	}, skipped)
+}
+
 // A list is a report of the workspace. Names make each row say what it
 // connects, the way the webapp does, but they are decoration: losing them must
 // never cost a row, and an endpoint the catalog does not carry is not an error.
@@ -327,6 +355,7 @@ func TestListNamesAreBestEffort(t *testing.T) {
 		require.Len(t, rows, 1)
 		assert.Equal(t, "Users -> dst-1", rows[0]["name"])
 		assert.Equal(t, "Users", rows[0][SourceNameKey])
+		assert.NotContains(t, rows[0], SkippedKey, "the reason cannot be known without both catalogs")
 		assert.Contains(t, stderr, "could not list destinations, so their names are missing: forbidden")
 		assert.NotContains(t, stderr, "rETL sources")
 	})

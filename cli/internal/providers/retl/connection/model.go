@@ -71,6 +71,9 @@ const (
 	// lookups to learn what the row connects.
 	SourceNameKey      = "sourceName"
 	DestinationNameKey = "destinationName"
+	// SkippedKey is set, for List only, on a row apply and import pass over, and
+	// holds the reason.
+	SkippedKey = "skipped"
 )
 
 // RemoteConnection carries a remote connection through import and export
