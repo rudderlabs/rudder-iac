@@ -78,6 +78,24 @@ func TestSyncDuration(t *testing.T) {
 	})
 }
 
+func TestSyncRequestsEscapeIDs(t *testing.T) {
+	t.Parallel()
+
+	httpClient := testutils.NewMockHTTPClient(t, testutils.Call{
+		Validate: func(req *http.Request) bool {
+			return assertCall(t, req, "GET", "https://api.rudderstack.com/v2/retl-connections/a%2Fb/syncs/%23x%3Fy", "")
+		},
+		ResponseStatus: 200,
+		ResponseBody:   `{"id":"#x?y"}`,
+	})
+	c, err := client.New("test-token", client.WithHTTPClient(httpClient))
+	require.NoError(t, err)
+
+	_, err = retl.NewRudderRETLStore(c).GetSync(context.Background(), "a/b", "#x?y")
+	require.NoError(t, err)
+	httpClient.AssertNumberOfCalls()
+}
+
 func TestSyncRequests(t *testing.T) {
 	t.Parallel()
 

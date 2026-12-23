@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -12,15 +13,18 @@ import (
 	"github.com/rudderlabs/rudder-iac/api/client"
 )
 
-// SyncType selects how much of the source a run reads. The API defaults to
-// full when the field is absent; the CLI sends it explicitly so the recorded
-// intent matches what ran.
+// SyncType selects how much of the source a run reads. The API runs an
+// incremental sync when the field is absent, so an empty SyncType leaves it out.
 type SyncType string
 
 const (
 	SyncTypeFull        SyncType = "full"
 	SyncTypeIncremental SyncType = "incremental"
 )
+
+// ErrInvalidResponse marks a successful response the client cannot use, which
+// asking again will not fix.
+var ErrInvalidResponse = errors.New("invalid response from API")
 
 // SyncStatus is the API's verdict on the run itself, which is not the same as a
 // verdict on the data: a run that finished with failed rows still reports
@@ -86,16 +90,17 @@ func (r *RudderRETLStore) StartSync(ctx context.Context, connectionID string, sy
 	if connectionID == "" {
 		return nil, fmt.Errorf("connection ID cannot be empty")
 	}
-	if syncType == "" {
-		syncType = SyncTypeFull
+	body := map[string]string{}
+	if syncType != "" {
+		body["syncType"] = string(syncType)
 	}
 
-	data, err := json.Marshal(map[string]string{"syncType": string(syncType)})
+	data, err := json.Marshal(body)
 	if err != nil {
 		return nil, fmt.Errorf("marshalling sync request: %w", err)
 	}
 
-	path := fmt.Sprintf("%s/%s/start", retlConnectionsBasePath, connectionID)
+	path := fmt.Sprintf("%s/%s/start", retlConnectionsBasePath, url.PathEscape(connectionID))
 	resp, err := r.client.Do(ctx, "POST", path, bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("starting sync for connection %q: %w", connectionID, err)
@@ -103,7 +108,10 @@ func (r *RudderRETLStore) StartSync(ctx context.Context, connectionID string, sy
 
 	var result StartSyncResponse
 	if err := json.Unmarshal(resp, &result); err != nil {
-		return nil, fmt.Errorf("unmarshalling response: %w", err)
+		return nil, fmt.Errorf("unmarshalling response: %w: %w", ErrInvalidResponse, err)
+	}
+	if result.SyncID == "" {
+		return nil, fmt.Errorf("starting sync for connection %q: %w: no run ID", connectionID, ErrInvalidResponse)
 	}
 	return &result, nil
 }
@@ -115,7 +123,7 @@ func (r *RudderRETLStore) StopSync(ctx context.Context, connectionID string) err
 		return fmt.Errorf("connection ID cannot be empty")
 	}
 
-	path := fmt.Sprintf("%s/%s/stop", retlConnectionsBasePath, connectionID)
+	path := fmt.Sprintf("%s/%s/stop", retlConnectionsBasePath, url.PathEscape(connectionID))
 	if _, err := r.client.Do(ctx, "POST", path, bytes.NewReader([]byte("{}"))); err != nil {
 		return fmt.Errorf("stopping sync for connection %q: %w", connectionID, err)
 	}
@@ -145,7 +153,7 @@ func (r *RudderRETLStore) ListSyncs(ctx context.Context, connectionID string, re
 		query.Set("started_before", req.StartedBefore.UTC().Format(time.RFC3339))
 	}
 
-	path := fmt.Sprintf("%s/%s/syncs", retlConnectionsBasePath, connectionID)
+	path := fmt.Sprintf("%s/%s/syncs", retlConnectionsBasePath, url.PathEscape(connectionID))
 	if encoded := query.Encode(); encoded != "" {
 		path = path + "?" + encoded
 	}
@@ -172,7 +180,7 @@ func (r *RudderRETLStore) GetSync(ctx context.Context, connectionID, syncID stri
 		return nil, fmt.Errorf("sync ID cannot be empty")
 	}
 
-	path := fmt.Sprintf("%s/%s/syncs/%s", retlConnectionsBasePath, connectionID, syncID)
+	path := fmt.Sprintf("%s/%s/syncs/%s", retlConnectionsBasePath, url.PathEscape(connectionID), url.PathEscape(syncID))
 	resp, err := r.client.Do(ctx, "GET", path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("getting sync %q for connection %q: %w", syncID, connectionID, err)
@@ -180,7 +188,7 @@ func (r *RudderRETLStore) GetSync(ctx context.Context, connectionID, syncID stri
 
 	var sync Sync
 	if err := json.Unmarshal(resp, &sync); err != nil {
-		return nil, fmt.Errorf("unmarshalling response: %w", err)
+		return nil, fmt.Errorf("unmarshalling response: %w: %w", ErrInvalidResponse, err)
 	}
 	return &sync, nil
 }

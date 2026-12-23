@@ -25,11 +25,13 @@ var telemetryCmd = &cobra.Command{
 		- The CI service, coding agent or agent skill running the CLI, if any
 		- Your RudderStack workspace, when the command signs in
 		- A session id: random, and replaced after 30 minutes without a command
+		  and on auth login and logout. API requests carry it in a header, so
+		  RudderStack can match these events to the account of the access token
 		- A project id: a keyed hash of your project directory, where the key
 		  stays on this machine. The directory itself is never collected
 
-		The contents of your spec files, your access token and your secrets
-		are never collected.
+		The contents of your spec files, error messages, resource and workspace
+		names, your access token and your secrets are never collected.
 		Learn more: https://github.com/rudderlabs/rudder-iac#telemetry
 		
 		Use 'status' to check current telemetry settings

@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/rudderlabs/rudder-iac/api/client"
 	retlClient "github.com/rudderlabs/rudder-iac/api/client/retl"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/telemetry/telemetrytest"
 	"github.com/rudderlabs/rudder-iac/cli/internal/testutils"
@@ -22,6 +23,7 @@ import (
 const (
 	listPath  = "/v2/retl-connections"
 	startPath = "/v2/retl-connections/conn-1/start"
+	stopPath  = "/v2/retl-connections/conn-1/stop"
 	runPath   = "/v2/retl-connections/conn-1/syncs/run-1"
 
 	listBody  = `{"data":[{"id":"conn-1","externalId":"crm"}],"paging":{"total":1}}`
@@ -39,6 +41,7 @@ type fakeAPI struct {
 	mu       sync.Mutex
 	replies  map[string][]reply
 	requests []string
+	bodies   []string
 }
 
 // useAPI serves each path's replies in order, repeating the last one.
@@ -58,7 +61,9 @@ func useAPI(t *testing.T, replies map[string][]reply) *fakeAPI {
 		api.mu.Lock()
 		defer api.mu.Unlock()
 
+		body, _ := io.ReadAll(r.Body)
 		api.requests = append(api.requests, r.Method+" "+r.URL.String())
+		api.bodies = append(api.bodies, string(body))
 		queue := api.replies[r.URL.Path]
 		if len(queue) == 0 {
 			w.WriteHeader(http.StatusNotFound)
@@ -101,6 +106,8 @@ func TestSyncRejectsBadArguments(t *testing.T) {
 	}{
 		"blank external id": {[]string{"  "}, "external ID cannot be empty"},
 		"unknown type":      {[]string{"crm", "--type", "partial"}, `invalid --type "partial": must be full or incremental`},
+		"zero timeout":      {[]string{"crm", "--timeout", "0"}, "--timeout must be greater than zero"},
+		"negative timeout":  {[]string{"crm", "--timeout=-1s"}, "--timeout must be greater than zero"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			api := useAPI(t, nil)
@@ -166,6 +173,106 @@ func TestSyncTimeoutReportsLastError(t *testing.T) {
 	_, _, err := execute(newCmdSync(), "crm", "--timeout", "100ms")
 	assert.ErrorContains(t, err, "did not finish within 100ms")
 	assert.ErrorContains(t, err, "run service down")
+}
+
+func TestSyncWithoutWaiting(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args []string
+		body string
+	}{
+		"the API picks the type": {[]string{"crm", "--wait=false"}, `{}`},
+		"the type is sent":       {[]string{"crm", "--wait=false", "--type", "full"}, `{"syncType":"full"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := useAPI(t, map[string][]reply{listPath: ok(listBody), startPath: ok(startBody)})
+
+			stdout, _, err := execute(newCmdSync(), tc.args...)
+			require.NoError(t, err)
+			assert.Equal(t, "sync run-1 started\n", stdout)
+			require.Len(t, api.seen(), 2, "list and start, no status read")
+			assert.JSONEq(t, tc.body, api.bodies[1])
+		})
+	}
+}
+
+func TestSyncAbortedRunReturnsItsReason(t *testing.T) {
+	useAPI(t, map[string][]reply{
+		listPath:  ok(listBody),
+		startPath: ok(startBody),
+		runPath:   ok(`{"id":"run-1","status":"failed","error":"warehouse refused the login","startedAt":"2026-09-20T10:00:00Z","finishedAt":"2026-09-20T10:00:30Z"}`),
+	})
+
+	stdout, _, err := execute(newCmdSync(), "crm")
+	assert.EqualError(t, err, "sync run-1 aborted: warehouse refused the login")
+	assert.Contains(t, stdout, "warehouse refused the login")
+}
+
+func TestSyncStopsAtOnceOnUnusableResponse(t *testing.T) {
+	for name, tc := range map[string]struct {
+		start, run string
+		requests   int
+	}{
+		"status does not parse": {startBody, `<html>`, 3},
+		"start has no run ID":   {`{}`, cleanRun, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := useAPI(t, map[string][]reply{listPath: ok(listBody), startPath: ok(tc.start), runPath: ok(tc.run)})
+
+			_, _, err := execute(newCmdSync(), "crm")
+			assert.ErrorIs(t, err, retlClient.ErrInvalidResponse)
+			assert.Len(t, api.seen(), tc.requests)
+		})
+	}
+}
+
+func TestStop(t *testing.T) {
+	api := useAPI(t, map[string][]reply{listPath: ok(listBody), stopPath: {{http.StatusNoContent, ""}}})
+
+	stdout, _, err := execute(newCmdStop(), "crm")
+	require.NoError(t, err)
+	assert.Equal(t, "stop requested for crm\n", stdout)
+	require.Len(t, api.seen(), 2)
+	assert.Equal(t, "POST "+stopPath, api.seen()[1])
+}
+
+// failingStore fails the first status read and succeeds after it.
+type failingStore struct {
+	retlClient.RETLStore
+	status int
+	reads  int
+}
+
+func (s *failingStore) GetSync(context.Context, string, string) (*retlClient.Sync, error) {
+	s.reads++
+	if s.reads == 1 {
+		return nil, &client.APIError{HTTPStatusCode: s.status}
+	}
+	return &retlClient.Sync{ID: "run-1", Status: retlClient.SyncSucceeded}, nil
+}
+
+func TestAwaitSyncRetries(t *testing.T) {
+	previous := pollInterval
+	pollInterval = time.Millisecond
+	t.Cleanup(func() { pollInterval = previous })
+
+	for status, reads := range map[int]int{
+		http.StatusBadRequest:          1,
+		http.StatusUnauthorized:        1,
+		http.StatusForbidden:           1,
+		http.StatusNotFound:            2,
+		http.StatusRequestTimeout:      2,
+		http.StatusTooManyRequests:     2,
+		http.StatusInternalServerError: 2,
+		http.StatusBadGateway:          2,
+	} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			store := &failingStore{status: status}
+
+			_, err := awaitSync(context.Background(), store, "conn-1", "run-1", time.Minute)
+			assert.Equal(t, reads, store.reads)
+			assert.Equal(t, reads == 1, err != nil)
+		})
+	}
 }
 
 type runningStore struct{ retlClient.RETLStore }

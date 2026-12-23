@@ -110,7 +110,7 @@ func TestCommandWiring(t *testing.T) {
 	require.NotNil(t, sync.Flags().Lookup("wait"))
 	assert.Equal(t, "true", sync.Flags().Lookup("wait").DefValue, "following the run to a verdict is the useful default")
 	require.NotNil(t, sync.Flags().Lookup("type"))
-	assert.Equal(t, "full", sync.Flags().Lookup("type").DefValue)
+	assert.Equal(t, "", sync.Flags().Lookup("type").DefValue, "the API picks the sync type when it is not set")
 	require.NotNil(t, sync.Flags().Lookup("timeout"))
 	require.NotNil(t, sync.Flags().Lookup("json"))
 }
