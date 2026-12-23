@@ -279,6 +279,22 @@ func TestServerDefaultedSyncSettingsCollapse(t *testing.T) {
 	}
 }
 
+// toAPISyncSettings never sends a default membership history, so a connection
+// stored without the section never gains one. A spec that spells the default
+// out, as an import does, must not plan an update on every apply.
+func TestDefaultMembershipHistoryMatchesAnAbsentRemoteSection(t *testing.T) {
+	t.Parallel()
+
+	var (
+		absent    = &SyncSettingsSpec{FailedKeys: &FailedKeysSpec{Retry: ptr(false)}}
+		isDefault = &SyncSettingsSpec{MembershipHistory: &MembershipHistorySpec{Enabled: ptr(false)}}
+		changed   = &SyncSettingsSpec{MembershipHistory: &MembershipHistorySpec{RetentionDays: ptr(90)}}
+	)
+
+	assert.Equal(t, normalizeSyncSettings(isDefault), normalizeSyncSettings(managedSyncSettings(isDefault, absent)))
+	assert.NotEqual(t, normalizeSyncSettings(changed), normalizeSyncSettings(managedSyncSettings(changed, absent)))
+}
+
 // What the spec sets for the two sections survives the trip to the API and
 // back unchanged, so a non-default setting does not re-diff either.
 func TestErrorDetailsAndMembershipHistoryRoundTrip(t *testing.T) {
