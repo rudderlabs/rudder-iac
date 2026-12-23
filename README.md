@@ -2,7 +2,6 @@
 
 ## Table of Contents
 
-- [⚠️ Work in Progress](#️-work-in-progress)
 - [Installation](#installation)
   - [Install script](#install-script)
   - [Manual download](#manual-download)
@@ -13,12 +12,6 @@
   - [Docker](#docker)
   - [Build from Source](#build-from-source)
 - [Telemetry](#telemetry)
-
-## ⚠️ Work in Progress
-
-> **Warning**
->
-> Please note that this tool is currently a work in progress. We are actively developing and improving it, and as such, there may be frequent changes and updates. We do not guarantee backwards compatibility at this stage.
 
 ## Installation
 
@@ -130,9 +123,9 @@ The installation id stays the same until you delete `~/.rudder/config.json`, so 
 ### What we collect
 
 - The command you run, the flags you pass, and whether the command failed.
-- A session id, which groups the commands you run close together. It is random, and a gap of 30 minutes without a command starts a new one.
+- A session id, which groups the commands you run close together. It is random, and a gap of 30 minutes without a command starts a new one, as do `auth login` and `auth logout`.
+- The same session id in the `X-Rudder-Client-Session-Id` header of every API request. The RudderStack API knows your user, organization and workspace from your access token, and records the session id next to them. That is how your CLI events are matched to your account: the CLI itself never sends a user id or an email. With telemetry off, the header is not sent.
 - A project id, which groups the commands you run against one project. It is a keyed hash of the git checkout you run in, or of the working directory outside a checkout. The key is random, kept in `~/.rudder/telemetry.json`, and never sent, so the id cannot be turned back into a path. No file path, and no `--location` value, is collected.
-- On `import retl-sources`, the local id and the remote id of the model.
 - The IP address of your machine. Every event reaches RudderStack with it, and RudderStack stores it.
 - The CLI version and a random installation id, kept in `~/.rudder/config.json`.
 - The CI service the CLI runs in, if any.
@@ -145,6 +138,9 @@ The installation id stays the same until you delete `~/.rudder/config.json`, so 
 - Your access token
 - The values in your variable files, or any other secret
 - Any file path, including the value you pass to `--location`
+- Error messages, resource names such as a model's local id, and workspace names
+
+The CLI drops any property that is not on its list of collected fields (`cli/internal/cmd/telemetry/fields.go`), and a test fails when a command passes one that is not on the list.
 
 ### Opting out
 
