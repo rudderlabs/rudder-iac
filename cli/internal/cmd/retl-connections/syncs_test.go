@@ -39,12 +39,10 @@ func TestRenderSyncTable(t *testing.T) {
 		},
 	}, now)
 
-	assert.Contains(t, out, "RUN ID")
-	assert.Contains(t, out, "run-clean")
-	assert.Contains(t, out, "succeeded")
-	assert.Contains(t, out, "run-lossy")
-	assert.Contains(t, out, "failed", "an api success that dropped rows must not read as a success")
-	assert.Contains(t, out, "2h ago")
+	assert.Equal(t, ""+
+		"RUN ID                    OUTCOME     STARTED       DURATION     CHANGED    FAILED\n"+
+		"run-clean                 succeeded   2h ago        30s                5         0\n"+
+		"run-lossy                 failed      2h ago        45s                9         4\n", out)
 }
 
 func TestRelativeTime(t *testing.T) {
@@ -158,11 +156,11 @@ func TestSyncsViewAfterServerError(t *testing.T) {
 	}{
 		"the whole history lacks the run": {
 			emptyHistory,
-			`no run "run-1" on rETL connection "crm"`,
+			`run "run-1" is not in the history of rETL connection "crm"; it may have just started`,
 		},
 		"an older run may exist": {
 			`{"syncs":[{"id":"run-2"}],"paging":{"total":101}}`,
-			`run "run-1" is not among the latest 1 runs of rETL connection "crm"`,
+			`run "run-1" is not among the latest 1 runs of rETL connection "crm"; it may be older, or have just started`,
 		},
 		"the run is there, so the server error stands": {
 			`{"syncs":[{"id":"run-1"}],"paging":{"total":1}}`,
@@ -179,6 +177,9 @@ func TestSyncsViewAfterServerError(t *testing.T) {
 			_, _, err := execute(newCmdSyncsView(), "crm", "run-1")
 			assert.ErrorContains(t, err, tc.want)
 			assert.ErrorContains(t, err, "Internal Server Error")
+			// The exit code is read from the wrapped API error.
+			var apiErr *client.APIError
+			assert.ErrorAs(t, err, &apiErr)
 		})
 	}
 }
@@ -239,6 +240,15 @@ func TestSyncsJSONOutput(t *testing.T) {
 			assert.JSONEq(t, tc.want, stdout)
 		})
 	}
+}
+
+func TestSyncsJSONOmitsTheFinishOfARunningRun(t *testing.T) {
+	const running = `{"id":"run-1","status":"running","startedAt":"2026-09-20T10:00:00Z","finishedAt":"0001-01-01T00:00:00Z"}`
+	useAPI(t, map[string][]reply{listPath: ok(listBody), runPath: ok(running)})
+
+	stdout, _, err := execute(newCmdSyncsView(), "crm", "run-1", "--json")
+	require.NoError(t, err)
+	assert.NotContains(t, stdout, "finishedAt")
 }
 
 func TestSyncsListShowsTheRange(t *testing.T) {

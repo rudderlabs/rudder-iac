@@ -117,7 +117,7 @@ func newCmdSyncsList() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().IntVar(&limit, "limit", 20, "How many runs to show")
+	cmd.Flags().IntVar(&limit, "limit", 20, fmt.Sprintf("How many runs to show, from 1 to %d", maxPerPage))
 	cmd.Flags().IntVar(&page, "page", 1, "Page of the history to show")
 	cmd.Flags().StringVar(&status, "status", "", "Filter on the API run status: running, succeeded or failed (failed lists the runs shown as aborted)")
 	cmd.Flags().DurationVar(&since, "since", 0, "Only runs started within this window, as a Go duration in hours, for example 168h")
@@ -168,15 +168,15 @@ func newCmdSyncsView() *cobra.Command {
 				if !errors.As(err, &apiErr) || apiErr.HTTPStatusCode != http.StatusInternalServerError {
 					return err
 				}
-				history, listErr := runAbsent(cmd.Context(), store, connectionID, args[1])
+				history, listErr := checkRecentHistory(cmd.Context(), store, connectionID, args[1])
 				if listErr != nil || !history.absent {
 					return err
 				}
 				// The server's error is kept, as this may still be an outage.
 				if history.complete {
-					return fmt.Errorf("no run %q on rETL connection %q: %w", args[1], args[0], err)
+					return fmt.Errorf("run %q is not in the history of rETL connection %q; it may have just started: %w", args[1], args[0], err)
 				}
-				return fmt.Errorf("run %q is not among the latest %d runs of rETL connection %q: %w", args[1], history.returned, args[0], err)
+				return fmt.Errorf("run %q is not among the latest %d runs of rETL connection %q; it may be older, or have just started: %w", args[1], history.returned, args[0], err)
 			}
 
 			if jsonOutput {
@@ -221,9 +221,9 @@ type recentHistory struct {
 	complete bool
 }
 
-// runAbsent looks for the run in the connection's recent history, used only to
+// checkRecentHistory looks for the run in the connection's recent history, used only to
 // tell a typo apart from a failing server.
-func runAbsent(ctx context.Context, store retlClient.RETLStore, connectionID, syncID string) (recentHistory, error) {
+func checkRecentHistory(ctx context.Context, store retlClient.RETLStore, connectionID, syncID string) (recentHistory, error) {
 	page, err := store.ListSyncs(ctx, connectionID, retlClient.ListSyncsRequest{PerPage: maxPerPage})
 	if err != nil {
 		return recentHistory{}, err
