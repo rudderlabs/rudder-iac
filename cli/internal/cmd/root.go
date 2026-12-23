@@ -23,6 +23,7 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/project/destroy"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/project/migrate"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/project/validate"
+	retlconnection "github.com/rudderlabs/rudder-iac/cli/internal/cmd/retl-connections"
 	retlsource "github.com/rudderlabs/rudder-iac/cli/internal/cmd/retl-sources"
 	sourcescmd "github.com/rudderlabs/rudder-iac/cli/internal/cmd/sources"
 	telemetryCmd "github.com/rudderlabs/rudder-iac/cli/internal/cmd/telemetry"
@@ -91,6 +92,7 @@ func init() {
 	rootCmd.AddCommand(workspace.NewCmdWorkspace())
 	rootCmd.AddCommand(importcmd.NewCmdImport())
 	rootCmd.AddCommand(retlsource.NewCmdRetlSources())
+	rootCmd.AddCommand(retlconnection.NewCmdRetlConnections())
 
 	rootCmd.AddCommand(apply.NewCmdApply())
 	rootCmd.AddCommand(validate.NewCmdValidate())
@@ -167,6 +169,8 @@ var trackedCommands = []string{
 	"import retl-sources",
 	"import workspace",
 	"migrate",
+	"retl-connections stop",
+	"retl-connections sync",
 	"retl-sources preview",
 	"retl-sources validate",
 	"transformations show-default-events",
