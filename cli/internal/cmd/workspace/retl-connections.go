@@ -29,7 +29,7 @@ func newCmdViewRetlConnection() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "view <external-id>",
 		Short: "Show one RETL connection",
-		Long:  "Shows the connection's endpoints by ID and name, whether it is enabled, its schedule, sync behaviour, identifiers, mappings, event, constants, object and cursor column. The destination config, sync settings and run history are not shown.",
+		Long:  "Shows the connection's endpoints by ID and name, whether it is enabled, its schedule, sync behaviour, identifiers, mappings, event, constants, object, cursor column and most recent run. The destination config and sync settings are not shown, and 'retl-connections syncs list' shows earlier runs.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			defer func() {
@@ -50,12 +50,23 @@ func newCmdViewRetlConnection() *cobra.Command {
 			}
 
 			// The list rows stay short, so what only the view shows is read here.
-			id, _ := row[0]["id"].(string)
-			conn, err := retlClient.NewRudderRETLStore(d.Client()).GetConnection(cmd.Context(), id)
+			var (
+				id, _ = row[0]["id"].(string)
+				store = retlClient.NewRudderRETLStore(d.Client())
+			)
+			conn, err := store.GetConnection(cmd.Context(), id)
 			if err != nil {
 				return err
 			}
 			addConnectionDetails(row[0], conn)
+
+			// The history is newest first, so one row is the most recent run.
+			history, err := store.ListSyncs(cmd.Context(), id, retlClient.ListSyncsRequest{PerPage: 1})
+			if err != nil {
+				warnLookup("get the connection's last run, so it is not shown", err)
+			} else {
+				row[0]["lastRun"] = lastRun(history.Syncs)
+			}
 
 			return lister.New(oneResource(row), lister.WithFormat(viewFormat(jsonOutput))).
 				List(cmd.Context(), connection.ResourceType, nil)
@@ -84,6 +95,33 @@ func addConnectionDetails(row resources.ResourceData, conn *retlClient.RETLConne
 	if conn.CursorColumn != "" {
 		row["cursorColumn"] = conn.CursorColumn
 	}
+}
+
+// lastRun describes a connection's most recent run in the terms of 'syncs list':
+// the outcome rather than the API status, which calls a run that dropped rows
+// "succeeded".
+func lastRun(syncs []retlClient.Sync) map[string]any {
+	if len(syncs) == 0 {
+		return map[string]any{"outcome": "no runs yet"}
+	}
+	sync := syncs[0]
+	run := map[string]any{
+		"id":        sync.ID,
+		"outcome":   sync.Outcome(),
+		"startedAt": sync.StartedAt,
+		"rows": map[string]any{
+			"changed":   sync.Metrics.Changed.Total,
+			"delivered": sync.Metrics.Succeeded.Total,
+			"failed":    sync.Metrics.Failed.Total,
+		},
+	}
+	if !sync.FinishedAt.IsZero() {
+		run["finishedAt"] = sync.FinishedAt
+	}
+	if sync.Error != "" {
+		run["error"] = sync.Error
+	}
+	return run
 }
 
 func newCmdListRetlConnections() *cobra.Command {

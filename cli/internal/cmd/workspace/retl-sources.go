@@ -110,6 +110,15 @@ func newCmdViewRetlSource() *cobra.Command {
 	return cmd
 }
 
+// sourceListing is what 'list' prints for the output asked for. Only the table
+// folds the SQL.
+func sourceListing(p lister.ListProvider, jsonOutput bool) (allKinds, lister.OutputFormat) {
+	if jsonOutput {
+		return allKinds{provider: p, kinds: sourceKinds}, lister.JSONFormat
+	}
+	return allKinds{provider: p, kinds: sourceKinds, oneLineSQL: true}, lister.TableFormat
+}
+
 func newCmdListRetlSources() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list",
@@ -131,11 +140,8 @@ func newCmdListRetlSources() *cobra.Command {
 
 			retlProvider := d.Providers().RETL
 
-			format := lister.TableFormat
-			if jsonOutput {
-				format = lister.JSONFormat
-			}
-			l := lister.New(allKinds{provider: retlProvider, kinds: sourceKinds, oneLineSQL: !jsonOutput}, lister.WithFormat(format))
+			sources, format := sourceListing(retlProvider, jsonOutput)
+			l := lister.New(sources, lister.WithFormat(format))
 
 			return l.List(cmd.Context(), "retl-sources", nil)
 		},

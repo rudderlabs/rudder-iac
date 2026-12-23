@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -173,7 +174,10 @@ func normalize(value any) any {
 		return value
 	}
 	var result any
-	if err := json.Unmarshal(data, &result); err != nil {
+	// Numbers stay as written: as a float64, a million rows prints as 1e+06.
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := decoder.Decode(&result); err != nil {
 		return value
 	}
 	return result

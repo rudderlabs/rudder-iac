@@ -133,6 +133,11 @@ const connectionBody = `{"id":"conn-1","externalId":"users-to-webhook","sourceId
 	`"mappings":[{"from":"email","to":"traits.email"}],"object":"Contact","cursorColumn":"updated_at",` +
 	`"destinationConfig":{"apiToken":"hunter2-secret"}}`
 
+// runBody finished with rows failed, which the API reports as "succeeded".
+const runBody = `{"syncs":[{"id":"run-9","status":"succeeded","startedAt":"2026-12-20T10:00:00Z","finishedAt":"2026-12-20T10:05:00Z",` +
+	`"error":"2 records rejected","metrics":{"total":1000002,"changed":{"total":1000002},"succeeded":{"total":1000000},"failed":{"total":2}}}],` +
+	`"paging":{"total":7}}`
+
 // useViewAPI serves the sources, one connection, and one account that the API
 // echoes a secret back for. A path left out of the answers fails. It returns the queries the
 // fake API answered.
@@ -142,14 +147,15 @@ func useViewAPI(t *testing.T, without ...string) *[]string {
 	testutils.UseFakeAPI(t)
 	telemetrytest.Record(t)
 	bodies := map[string]string{
-		"/v2/accounts?":                `{"data":[` + accountBody + `],"paging":{}}`,
-		"/v2/accounts/acc-1?":          accountBody,
-		"/v2/retl-sources?model":       modelSourcesBody,
-		"/v2/retl-sources?table":       `{"data":[]}`,
-		"/v2/retl-connections?":        `{"data":[` + connectionBody + `],"paging":{}}`,
-		"/v2/retl-connections/conn-1?": connectionBody,
-		"/v2/destinations?":            `{"destinations":[{"id":"dst-1","name":"Webhook"}],"paging":{}}`,
-		"/v2/retl-sources?":            modelSourcesBody,
+		"/v2/accounts?":                      `{"data":[` + accountBody + `],"paging":{}}`,
+		"/v2/accounts/acc-1?":                accountBody,
+		"/v2/retl-sources?model":             modelSourcesBody,
+		"/v2/retl-sources?table":             `{"data":[]}`,
+		"/v2/retl-connections?":              `{"data":[` + connectionBody + `],"paging":{}}`,
+		"/v2/retl-connections/conn-1?":       connectionBody,
+		"/v2/retl-connections/conn-1/syncs?": runBody,
+		"/v2/destinations?":                  `{"destinations":[{"id":"dst-1","name":"Webhook"}],"paging":{}}`,
+		"/v2/retl-sources?":                  modelSourcesBody,
 	}
 	for _, path := range without {
 		delete(bodies, path)
@@ -318,4 +324,72 @@ func TestRetlSourceSQLIsFoldedOnlyForTheListTable(t *testing.T) {
 	rows, err := allKinds{provider: f, kinds: []string{"sql"}, oneLineSQL: true}.List(context.Background(), "", nil)
 	require.NoError(t, err)
 	assert.Equal(t, map[string]any{"sql": "SELECT id -- adults only FROM users"}, rows[0]["config"])
+}
+
+func TestViewRetlConnectionShowsItsLastRun(t *testing.T) {
+	queries := useViewAPI(t)
+
+	text, jsonText := printed(t, NewCmdRetlConnections, "view", "users-to-webhook")
+
+	assert.Contains(t, *queries, "per_page=1")
+	for _, want := range []string{"run-9", "failed", "2026-12-20T10:00:00Z", "2026-12-20T10:05:00Z", "1000000", "2 records rejected"} {
+		assert.Contains(t, text, want)
+	}
+
+	var got struct {
+		LastRun map[string]any `json:"lastRun"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(jsonText), &got))
+	assert.Equal(t, map[string]any{
+		"id":         "run-9",
+		"outcome":    "failed",
+		"startedAt":  "2026-12-20T10:00:00Z",
+		"finishedAt": "2026-12-20T10:05:00Z",
+		"rows":       map[string]any{"changed": float64(1000002), "delivered": float64(1000000), "failed": float64(2)},
+		"error":      "2 records rejected",
+	}, got.LastRun)
+}
+
+func TestViewRetlConnectionSaysItHasNoRuns(t *testing.T) {
+	testutils.UseFakeAPI(t)
+	telemetrytest.Record(t)
+	serveBySourceType(t, map[string]string{
+		"/v2/retl-connections?":              `{"data":[` + connectionBody + `],"paging":{}}`,
+		"/v2/retl-connections/conn-1?":       connectionBody,
+		"/v2/retl-connections/conn-1/syncs?": `{"syncs":[],"paging":{"total":0}}`,
+		"/v2/retl-sources?":                  modelSourcesBody,
+		"/v2/destinations?":                  `{"destinations":[],"paging":{}}`,
+	})
+
+	text, jsonText := printed(t, NewCmdRetlConnections, "view", "users-to-webhook")
+
+	assert.Contains(t, text, "no runs yet")
+	assert.Contains(t, jsonText, `"lastRun":{"outcome":"no runs yet"}`)
+}
+
+func TestViewRetlConnectionStillPrintsWhenTheRunLookupFails(t *testing.T) {
+	useViewAPI(t, "/v2/retl-connections/conn-1/syncs?")
+
+	var text, jsonText string
+	stderr := testutils.CaptureStderr(t, func() {
+		text, jsonText = printed(t, NewCmdRetlConnections, "view", "users-to-webhook")
+	})
+
+	assert.Contains(t, text, "traits.email")
+	assert.NotContains(t, jsonText, "lastRun")
+	assert.Contains(t, stderr, "could not get the connection's last run")
+}
+
+func TestSourceListingFoldsSQLOnlyForTheTable(t *testing.T) {
+	t.Parallel()
+
+	p := &fakeLister{}
+
+	sources, format := sourceListing(p, false)
+	assert.Equal(t, allKinds{provider: p, kinds: sourceKinds, oneLineSQL: true}, sources)
+	assert.Equal(t, lister.TableFormat, format)
+
+	sources, format = sourceListing(p, true)
+	assert.Equal(t, allKinds{provider: p, kinds: sourceKinds}, sources)
+	assert.Equal(t, lister.JSONFormat, format)
 }
