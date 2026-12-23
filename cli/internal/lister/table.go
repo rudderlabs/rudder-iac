@@ -1,6 +1,7 @@
 package lister
 
 import (
+	"cmp"
 	"fmt"
 
 	"github.com/charmbracelet/bubbles/help"
@@ -161,11 +162,16 @@ func printTableWithDetails(rs []resources.ResourceData, columnWidths map[string]
 	return nil
 }
 
-// hasManaged reports whether this resource type carries adoption state. Keyed
-// on the data rather than the resource type, so no lister has to opt in.
+// hasManaged reports whether this resource type carries adoption state.
 func hasManaged(rs []resources.ResourceData) bool {
+	return hasColumn(rs, "managed")
+}
+
+// hasColumn reports whether any row carries key, for the optional columns. Keyed
+// on the data rather than the resource type, so no lister has to opt in.
+func hasColumn(rs []resources.ResourceData, key string) bool {
 	for _, r := range rs {
-		if _, ok := r["managed"]; ok {
+		if _, ok := r[key]; ok {
 			return true
 		}
 	}
@@ -188,11 +194,27 @@ func tableData(rs []resources.ResourceData, columnWidths map[string]int) ([]tabl
 		{Title: "ID", Width: width("id", 27)},
 		{Title: "Name", Width: width("name", 30)},
 	}
-	// A resource type that carries "managed" gets the extra column; the others
-	// are untouched, so this stays one table printer for every lister.
+	// A resource type that carries "kind" or "managed" gets the extra column; the
+	// others are untouched, so this stays one table printer for every lister.
+	kind := hasColumn(rs, "kind")
+	if kind {
+		columns = append(columns, table.Column{Title: "Kind", Width: width("kind", 27)})
+	}
 	managed := hasManaged(rs)
 	if managed {
 		columns = append(columns, table.Column{Title: "Managed as", Width: width("managed", 27)})
+	}
+
+	// The reason a row is skipped is only useful whole, so the column is as wide
+	// as the longest one, up to a limit that keeps the interactive view usable.
+	skipped := hasColumn(rs, "skipped")
+	if skipped {
+		longest := len("Skipped")
+		for _, r := range rs {
+			reason, _ := r["skipped"].(string)
+			longest = max(longest, len(reason))
+		}
+		columns = append(columns, table.Column{Title: "Skipped", Width: width("skipped", min(longest, 100))})
 	}
 
 	rows := make([]table.Row, len(rs))
@@ -208,12 +230,20 @@ func tableData(rs []resources.ResourceData, columnWidths map[string]int) ([]tabl
 			resource["id"].(string),
 			nameStr,
 		}
+		if kind {
+			cell, _ := resource["kind"].(string)
+			rows[i] = append(rows[i], cell)
+		}
 		if managed {
 			cell, _ := resource["managed"].(string)
 			if cell == "" {
 				cell = "-"
 			}
 			rows[i] = append(rows[i], cell)
+		}
+		if skipped {
+			reason, _ := resource["skipped"].(string)
+			rows[i] = append(rows[i], cmp.Or(reason, "-"))
 		}
 	}
 	return columns, rows

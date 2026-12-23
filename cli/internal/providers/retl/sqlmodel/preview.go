@@ -21,7 +21,7 @@ const (
 // - []string: column names
 // - map[string]any: contains result data with keys: "errorMessage", "rows", "rowCount", and "columns" (array of column info)
 // - error: any error that occurred
-// If limit is 0, the request will be validated without returning data
+// A limit of 0 is omitted from the request, so the server applies its default row count
 func (h *Handler) Preview(ctx context.Context, ID string, data resources.ResourceData, limit int) ([]map[string]any, error) {
 	// Extract SQL and other data from ResourceData
 	sql, ok := data[SQLKey].(string)
@@ -43,8 +43,8 @@ func (h *Handler) Preview(ctx context.Context, ID string, data resources.Resourc
 
 // PreviewQuery runs a preview request against the account's warehouse and polls
 // for the resulting rows. It is shared with table sources, whose preview is a
-// query derived from the table. A request with Limit 0 is validated without
-// returning data.
+// query derived from the table. A limit of 0 is omitted from the request, so the
+// server applies its default row count.
 //
 // It takes the request rather than its fields so the caller cannot transpose
 // two adjacent strings.

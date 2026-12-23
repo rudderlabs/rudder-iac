@@ -29,6 +29,10 @@ var pollInterval = 5 * time.Second
 // long run does not look hung.
 var statusInterval = 30 * time.Second
 
+// requestTimeout bounds one status request, so a hung one does not use up the
+// whole wait.
+var requestTimeout = 30 * time.Second
+
 func newCmdSync() *cobra.Command {
 	var (
 		syncType   string
@@ -120,8 +124,12 @@ func newCmdSync() *cobra.Command {
 			// The run finishing is not the same as the data arriving, so the
 			// exit code follows the outcome rather than the API's status.
 			if !sync.Delivered() {
-				if sync.Error != "" {
-					return fmt.Errorf("sync %s %s: %s", sync.ID, sync.Outcome(), sync.Error)
+				reason := sync.Error
+				if reason == "" && sync.Outcome() == retlClient.OutcomeFailed {
+					reason = fmt.Sprintf("%d rows failed", sync.Metrics.Failed.Total)
+				}
+				if reason != "" {
+					return fmt.Errorf("sync %s %s: %s", sync.ID, sync.Outcome(), reason)
 				}
 				return fmt.Errorf("sync %s %s", sync.ID, sync.Outcome())
 			}
@@ -186,7 +194,9 @@ func awaitSync(ctx context.Context, store retlClient.RETLStore, connectionID, sy
 		reportedAt = started
 	)
 	for {
-		sync, err := store.GetSync(ctx, connectionID, syncID)
+		requestCtx, cancelRequest := context.WithTimeout(ctx, requestTimeout)
+		sync, err := store.GetSync(requestCtx, connectionID, syncID)
+		cancelRequest()
 		if err == nil && sync.Status != retlClient.SyncRunning {
 			return sync, nil
 		}
@@ -203,7 +213,11 @@ func awaitSync(ctx context.Context, store retlClient.RETLStore, connectionID, sy
 		}
 		if ctx.Err() == nil && time.Since(reportedAt) >= statusInterval {
 			reportedAt = time.Now()
-			fmt.Fprintf(progress, "sync %s: %s, %s elapsed\n", syncID, status, compactDuration(time.Since(started)))
+			line := fmt.Sprintf("sync %s: %s, %s elapsed", syncID, status, compactDuration(time.Since(started)))
+			if lastErr != nil {
+				line += fmt.Sprintf(" (last check failed: %s)", lastErr)
+			}
+			fmt.Fprintln(progress, line)
 		}
 
 		select {
@@ -211,10 +225,15 @@ func awaitSync(ctx context.Context, store retlClient.RETLStore, connectionID, sy
 			if errors.Is(ctx.Err(), context.Canceled) {
 				return nil, fmt.Errorf("stopped waiting, sync %s keeps running remotely: %w", syncID, ctx.Err())
 			}
-			if lastErr != nil {
-				return nil, fmt.Errorf("sync %s did not finish within %s; it may still be running: %w", syncID, timeout, lastErr)
+			state := "it may still be running"
+			if status == retlClient.SyncRunning {
+				state = "it is still running"
 			}
-			return nil, fmt.Errorf("sync %s did not finish within %s; it is still running", syncID, timeout)
+			err := fmt.Errorf("sync %s did not finish within %s; %s", syncID, timeout, state)
+			if lastErr != nil {
+				err = fmt.Errorf("%w: %w", err, lastErr)
+			}
+			return nil, err
 		case <-ticker.C:
 		}
 	}

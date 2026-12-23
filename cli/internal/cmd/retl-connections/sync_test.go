@@ -16,6 +16,7 @@ import (
 
 	"github.com/rudderlabs/rudder-iac/api/client"
 	retlClient "github.com/rudderlabs/rudder-iac/api/client/retl"
+	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/telemetry"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/telemetry/telemetrytest"
 	"github.com/rudderlabs/rudder-iac/cli/internal/testutils"
 )
@@ -42,6 +43,7 @@ type fakeAPI struct {
 	replies  map[string][]reply
 	requests []string
 	bodies   []string
+	tracked  *[]telemetrytest.Call
 }
 
 // useAPI serves each path's replies in order, repeating the last one.
@@ -50,13 +52,13 @@ func useAPI(t *testing.T, replies map[string][]reply) *fakeAPI {
 	t.Helper()
 
 	testutils.UseFakeAPI(t)
-	telemetrytest.Record(t)
+	tracked := telemetrytest.Record(t)
 
 	previous := pollInterval
 	pollInterval = time.Millisecond
 	t.Cleanup(func() { pollInterval = previous })
 
-	api := &fakeAPI{replies: replies}
+	api := &fakeAPI{replies: replies, tracked: tracked}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		api.mu.Lock()
 		defer api.mu.Unlock()
@@ -132,7 +134,7 @@ func TestSyncWithFailedRowsExitsNonZero(t *testing.T) {
 	useAPI(t, map[string][]reply{listPath: ok(listBody), startPath: ok(startBody), runPath: ok(lossyRun)})
 
 	stdout, stderr, err := execute(newCmdSync(), "crm")
-	assert.EqualError(t, err, "sync run-1 failed")
+	assert.EqualError(t, err, "sync run-1 failed: 3 rows failed")
 	assert.Contains(t, stdout, "3 failed")
 	assert.Contains(t, stderr, "sync run-1 started")
 }
@@ -165,6 +167,98 @@ func TestSyncReportsStatusWhileWaiting(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, cleanRun, stdout)
 	assert.Contains(t, stderr, "sync run-1: running, 0s elapsed\n")
+}
+
+func TestSyncTelemetry(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args    []string
+		run     string
+		errored bool
+		kind    string
+	}{
+		"a rejected type is not sent as typed": {[]string{"crm", "--type", "partial"}, cleanRun, true, "unknown"},
+		"a failed run is errored":              {[]string{"crm", "--type", "full"}, lossyRun, true, "full"},
+		"a clean run":                          {[]string{"crm"}, cleanRun, false, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := useAPI(t, map[string][]reply{listPath: ok(listBody), startPath: ok(startBody), runPath: ok(tc.run)})
+
+			_, _, err := execute(newCmdSync(), tc.args...)
+			assert.Equal(t, tc.errored, err != nil)
+			assert.Equal(t, []telemetrytest.Call{{
+				Command: "sync",
+				Errored: tc.errored,
+				Extras:  []telemetry.KV{{K: "type", V: tc.kind}, {K: "json", V: false}},
+			}}, *api.tracked)
+		})
+	}
+}
+
+// A status request that never answers must not use up the whole wait.
+func TestSyncGivesEachStatusRequestItsOwnLimit(t *testing.T) {
+	previous := requestTimeout
+	requestTimeout = 5 * time.Millisecond
+	t.Cleanup(func() { requestTimeout = previous })
+
+	store := &hangingStore{}
+	_, err := awaitSync(context.Background(), store, "conn-1", "run-1", time.Minute, io.Discard)
+	require.NoError(t, err)
+	assert.Equal(t, 2, store.reads)
+}
+
+func TestSyncTimeoutSaysWhatIsKnown(t *testing.T) {
+	previous := pollInterval
+	pollInterval = time.Millisecond
+	t.Cleanup(func() { pollInterval = previous })
+
+	for name, tc := range map[string]struct {
+		store retlClient.RETLStore
+		want  string
+	}{
+		"the run answered running": {runningStore{}, "it is still running"},
+		"no read succeeded":        {&hangingStore{always: true}, "it may still be running"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := awaitSync(context.Background(), tc.store, "conn-1", "run-1", 20*time.Millisecond, io.Discard)
+			assert.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
+func TestSyncStatusLineShowsTheLastError(t *testing.T) {
+	useAPI(t, map[string][]reply{
+		listPath:  ok(listBody),
+		startPath: ok(startBody),
+		runPath: {
+			{http.StatusOK, `{"id":"run-1","status":"running","startedAt":"2026-09-20T10:00:00Z"}`},
+			{http.StatusBadGateway, `{"error":"gateway down"}`},
+			{http.StatusOK, cleanRun},
+		},
+	})
+	previous := statusInterval
+	statusInterval = 0
+	t.Cleanup(func() { statusInterval = previous })
+
+	_, stderr, err := execute(newCmdSync(), "crm")
+	require.NoError(t, err)
+	assert.Regexp(t, `sync run-1: running, 0s elapsed \(last check failed: .*gateway down.*\)`, stderr)
+}
+
+// hangingStore does not answer until its request is cancelled, on the first
+// read or on every one.
+type hangingStore struct {
+	retlClient.RETLStore
+	always bool
+	reads  int
+}
+
+func (s *hangingStore) GetSync(ctx context.Context, _, _ string) (*retlClient.Sync, error) {
+	s.reads++
+	if s.always || s.reads == 1 {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return &retlClient.Sync{ID: "run-1", Status: retlClient.SyncSucceeded}, nil
 }
 
 func TestSyncStopsWaitingOnClientError(t *testing.T) {

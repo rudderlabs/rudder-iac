@@ -173,3 +173,14 @@ func TestSyncRequests(t *testing.T) {
 		})
 	}
 }
+
+func TestGetSyncRejectsAnEmptyRun(t *testing.T) {
+	t.Parallel()
+
+	httpClient := testutils.NewMockHTTPClient(t, testutils.Call{ResponseStatus: 200, ResponseBody: `{}`})
+	c, err := client.New("test-token", client.WithHTTPClient(httpClient))
+	require.NoError(t, err)
+
+	_, err = retl.NewRudderRETLStore(c).GetSync(context.Background(), "conn-1", "run-1")
+	assert.ErrorIs(t, err, retl.ErrInvalidResponse)
+}
