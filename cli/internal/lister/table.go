@@ -1,6 +1,7 @@
 package lister
 
 import (
+	"cmp"
 	"fmt"
 
 	"github.com/charmbracelet/bubbles/help"
@@ -204,6 +205,18 @@ func tableData(rs []resources.ResourceData, columnWidths map[string]int) ([]tabl
 		columns = append(columns, table.Column{Title: "Managed as", Width: width("managed", 27)})
 	}
 
+	// The reason a row is skipped is only useful whole, so the column is as wide
+	// as the longest one, up to a limit that keeps the interactive view usable.
+	skipped := hasColumn(rs, "skipped")
+	if skipped {
+		longest := len("Skipped")
+		for _, r := range rs {
+			reason, _ := r["skipped"].(string)
+			longest = max(longest, len(reason))
+		}
+		columns = append(columns, table.Column{Title: "Skipped", Width: width("skipped", min(longest, 100))})
+	}
+
 	rows := make([]table.Row, len(rs))
 	for i, resource := range rs {
 		name := resource["name"]
@@ -227,6 +240,10 @@ func tableData(rs []resources.ResourceData, columnWidths map[string]int) ([]tabl
 				cell = "-"
 			}
 			rows[i] = append(rows[i], cell)
+		}
+		if skipped {
+			reason, _ := resource["skipped"].(string)
+			rows[i] = append(rows[i], cmp.Or(reason, "-"))
 		}
 	}
 	return columns, rows
