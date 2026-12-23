@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -38,9 +39,73 @@ var stateFile = func() string {
 	return filepath.Join(config.GetConfigDir(), "telemetry.json")
 }
 
+// run holds the session this process reports. The API client sends it in a
+// header before the command's event is built, and the warehouse joins the two
+// on it, so both must carry the same id even when another command moves the
+// state file on in between.
+var run struct {
+	sync.Mutex
+	sessionID string
+}
+
+// SessionID returns the session this run of the CLI reports, for the API client
+// to send in client.SessionIDHeader. It returns "" when telemetry is off, which
+// covers DO_NOT_TRACK, so an opted-out run sends no header and stays unlinked
+// on the server as it is on the client.
+func SessionID() string {
+	if !telemetryReady() {
+		return ""
+	}
+	sessionID, _ := runCorrelationIDs()
+	return sessionID
+}
+
+// ResetSession ends the current session, so the next id this run or the next
+// command asks for is a new one. auth login calls it before it signs in and
+// auth logout after it reports, so a session never spans two logins and every
+// API call in it belongs to one user.
+func ResetSession() {
+	// No telemetryReady check: a DO_NOT_TRACK logout must still clear the
+	// session a tracked run left on disk, or the next user inherits it.
+	run.Lock()
+	defer run.Unlock()
+
+	run.sessionID = ""
+	path := stateFile()
+	state := readState(path)
+	if state.SessionID == "" {
+		return
+	}
+	state.SessionID = ""
+	if err := writeState(path, state); err != nil {
+		log.Debug("could not clear the telemetry session", "error", err)
+	}
+}
+
+// runCorrelationIDs returns this run's ids and keeps its session for the rest
+// of the run.
+func runCorrelationIDs() (sessionID, projectID string) {
+	run.Lock()
+	defer run.Unlock()
+
+	sessionID, projectID = correlationIDs(stateFile(), processStart, time.Now(), run.sessionID)
+	run.sessionID = sessionID
+	return sessionID, projectID
+}
+
+func readState(path string) localState {
+	var state localState
+	if data, err := os.ReadFile(path); err == nil {
+		// An unreadable file leaves state empty and both ids start again.
+		_ = json.Unmarshal(data, &state)
+	}
+	return state
+}
+
 // correlationIDs returns the session_id and project_id of a command that
 // started at started and is reporting at now, and records the run in the state
-// file at path. A project_id of "" means there is none to report.
+// file at path. A project_id of "" means there is none to report. A non-empty
+// pinned is the session the run already reported, and it is kept.
 //
 // A session is a run of commands on this machine with no gap longer than
 // sessionIdle. A coding agent starts a new shell for every command, so the
@@ -49,38 +114,55 @@ var stateFile = func() string {
 // ponytail: two agents or terminals working at the same time on one machine
 // share a session_id. Split them by project_id, or key on an id the agent
 // exports if that is not enough.
-func correlationIDs(path string, started, now time.Time) (sessionID, projectID string) {
-	var state localState
-	if data, err := os.ReadFile(path); err == nil {
-		// An unreadable file leaves state empty and both ids start again.
-		_ = json.Unmarshal(data, &state)
-	}
+func correlationIDs(path string, started, now time.Time, pinned string) (sessionID, projectID string) {
+	state := readState(path)
 
 	freshSalt := state.Salt == ""
 	if freshSalt {
 		state.Salt = uuid.NewString()
 	}
-	if state.SessionID == "" || started.Sub(state.LastSeen) > sessionIdle {
-		state.SessionID = uuid.NewString()
+	sessionID = state.SessionID
+	switch {
+	case pinned != "":
+		// The event keeps the pinned session. The file only does when it still
+		// holds it: a login or logout in another terminal may have replaced or
+		// cleared it, and writing the old id back would link two accounts.
+		sessionID = pinned
+		if state.SessionID == pinned {
+			state.LastSeen = now
+		}
+	case state.SessionID == "" || started.Sub(state.LastSeen) > sessionIdle:
+		sessionID = uuid.NewString()
+		state.SessionID = sessionID
+		state.LastSeen = now
+	default:
+		state.LastSeen = now
 	}
-	state.LastSeen = now
 
-	// Without the write the ids last for this command only, which still sends
-	// nothing it should not.
-	saved := writeState(path, state) == nil
+	// A pinned id that is not the stored one means another command moved the
+	// session on while this one ran. Leave the file alone: writing it back, even
+	// unchanged, can undo a login or logout that finished after the read above.
+	// A fresh salt still needs saving.
+	stale := pinned != "" && state.SessionID != pinned
+	saved := true
+	if !stale || freshSalt {
+		// Without the write the ids last for this command only, which still sends
+		// nothing it should not.
+		saved = writeState(path, state) == nil
+	}
 
 	// A fresh salt that could not be saved is fresh again on the next command,
 	// so its hash never repeats and every run would look like its own project.
 	// No project_id counts the run once; a unique one counts it as a project.
 	root := projectRoot()
 	if root == "" || (freshSalt && !saved) {
-		return state.SessionID, ""
+		return sessionID, ""
 	}
 
 	mac := hmac.New(sha256.New, []byte(state.Salt))
 	mac.Write([]byte(root))
 
-	return state.SessionID, hex.EncodeToString(mac.Sum(nil))
+	return sessionID, hex.EncodeToString(mac.Sum(nil))
 }
 
 // writeState replaces the file in one rename, so a command running at the same

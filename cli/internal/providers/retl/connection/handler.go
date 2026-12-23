@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -26,6 +27,7 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/resolver"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources/state"
+	"github.com/rudderlabs/rudder-iac/cli/internal/ui"
 	"github.com/samber/lo"
 )
 
@@ -975,34 +977,64 @@ func (h *Handler) List(ctx context.Context, hasExternalID *bool) ([]resources.Re
 		return nil, err
 	}
 
-	// Endpoint names are best-effort: a catalog read that fails, or an endpoint
-	// missing from it, leaves the names empty rather than dropping the row or
-	// failing the list. listAll is what makes this a report of the workspace
-	// rather than of what the CLI can manage, and enrichment must not undo that.
-	sources, destinations, err := h.endpoints(ctx)
-	if err != nil {
-		log.Debug("listing rETL connections without endpoint names", "reason", err.Error())
-		sources, destinations = nil, nil
+	if len(conns) == 0 {
+		return []resources.ResourceData{}, nil
 	}
+	sources, destinations := h.endpointNames(ctx)
 
 	result := make([]resources.ResourceData, 0, len(conns))
 	for _, conn := range conns {
+		var (
+			source      = sources[conn.SourceID]
+			destination = destinations[conn.DestinationID]
+			// A connection has no name of its own, and the table renderer keys on
+			// "name". The external id is what an author calls it; a row made in
+			// the webapp has none, so it is named by what it connects.
+			name = cmp.Or(conn.ExternalID, cmp.Or(source, conn.SourceID)+" -> "+cmp.Or(destination, conn.DestinationID))
+		)
 		result = append(result, resources.ResourceData{
-			IDKey: conn.ID,
-			// A connection has no name of its own; the external id is what an
-			// author calls it, and the table renderer keys on "name". Without
-			// this the list prints an opaque id and "- not set -" for every
-			// row, which is worse than not listing at all.
-			"name":             conn.ExternalID,
+			IDKey:              conn.ID,
+			"name":             name,
 			SourceIDKey:        conn.SourceID,
-			SourceNameKey:      sources[conn.SourceID].Name,
+			SourceNameKey:      source,
 			DestinationIDKey:   conn.DestinationID,
-			DestinationNameKey: destinations[conn.DestinationID].Name,
+			DestinationNameKey: destination,
 			EnabledKey:         conn.Enabled,
 			ExternalIDKey:      conn.ExternalID,
 		})
 	}
 	return result, nil
+}
+
+// endpointNames reads both endpoint catalogs for List. Names are decoration, so
+// unlike endpoints each lookup fails on its own, with a warning, and costs only
+// its own names rather than the rows.
+func (h *Handler) endpointNames(ctx context.Context) (sources, destinations map[string]string) {
+	sources, destinations = map[string]string{}, map[string]string{}
+	warn := func(what string, err error) {
+		// The spinner is still drawing on stderr, and would share the line.
+		ui.StopSpinner()
+		fmt.Fprintln(os.Stderr, ui.Warning(fmt.Sprintf("could not list %s, so their names are missing: %s", what, err)))
+	}
+
+	remoteSources, err := h.client.ListRetlSources(ctx)
+	if err != nil {
+		warn("rETL sources", err)
+	} else {
+		for _, s := range remoteSources.Data {
+			sources[s.ID] = s.Name
+		}
+	}
+
+	remoteDestinations, err := h.client.GetDestinations(ctx)
+	if err != nil {
+		warn("destinations", err)
+		return sources, destinations
+	}
+	for _, d := range remoteDestinations {
+		destinations[d.ID] = d.Name
+	}
+	return sources, destinations
 }
 
 // Import adopts an existing remote connection into CLI management: it refuses

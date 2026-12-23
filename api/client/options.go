@@ -54,3 +54,17 @@ func WithUserAgent(userAgent string) Option {
 		return nil
 	}
 }
+
+// SessionIDHeader carries the caller's telemetry session id. The API records it
+// next to the user and workspace the token belongs to, so the caller's own
+// usage events can be joined to them without the caller sending who it is.
+const SessionIDHeader = "X-Rudder-Client-Session-Id"
+
+// WithSessionID sends id in SessionIDHeader on every request. An empty id sends
+// no header, which is what a caller with telemetry turned off passes.
+func WithSessionID(id string) Option {
+	return func(c *Client) error {
+		c.sessionID = id
+		return nil
+	}
+}

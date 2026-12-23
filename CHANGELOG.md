@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.3.0](https://github.com/rudderlabs/rudder-iac/compare/v2.2.0...v2.3.0) (2026-12-22)
+
+
+### Features
+
+* **telemetry:** send the session id to the API and enforce the never-send list (CFD-180, DEX-907) ([#1115](https://github.com/rudderlabs/rudder-iac/issues/1115)) ([60bdc64](https://github.com/rudderlabs/rudder-iac/commit/60bdc6450ae1f03dec618a8967a3c0fa4a4ab0c4))
+
+
+### Bug Fixes
+
+* **tests:** use a zone ID for the Qualtrics e2e project ID (DEX-1335) ([#1118](https://github.com/rudderlabs/rudder-iac/issues/1118)) ([116c711](https://github.com/rudderlabs/rudder-iac/commit/116c71128c0362e65296cd983d1997a7f964e13a))
+* **typer:** escape plan text in generated comments, names and literals (DAW-4115) ([#1120](https://github.com/rudderlabs/rudder-iac/issues/1120)) ([57a604a](https://github.com/rudderlabs/rudder-iac/commit/57a604a71ea53ac7c6ae8e7bdb81dab60fc846a6))
+
 ## [2.2.0](https://github.com/rudderlabs/rudder-iac/compare/v2.1.0...v2.2.0) (2026-12-19)
 
 
