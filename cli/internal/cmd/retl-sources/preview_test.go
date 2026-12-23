@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/telemetry"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/telemetry/telemetrytest"
 	"github.com/rudderlabs/rudder-iac/cli/internal/testutils"
 )
@@ -105,15 +106,19 @@ func TestValidatePreviewLimit(t *testing.T) {
 // The limit must be rejected before the project is loaded or any API call is
 // made; the nonexistent location proves nothing past the check ran.
 func TestPreviewCommandRejectsOutOfRangeLimit(t *testing.T) {
-	telemetrytest.Record(t)
+	calls := telemetrytest.Record(t)
 
-	cmd := newCmdPreview()
-	cmd.SetArgs([]string{"my-model", "--limit", "150", "--location", "/nonexistent"})
-	cmd.SilenceUsage = true
-	cmd.SilenceErrors = true
-
-	err := cmd.Execute()
+	err := telemetrytest.Execute(newCmdPreview(), []string{"retl-sources"}, []string{"my-model", "--limit", "150", "--location", "/nonexistent"})
 
 	require.Error(t, err)
 	assert.EqualError(t, err, "--limit must be between 1 and 100, got 150")
+	assert.Equal(t, []telemetrytest.Call{{
+		Command: "retl-sources preview",
+		Errored: true,
+		Extras: []telemetry.KV{
+			{K: "json", V: false},
+			{K: "interactive", V: true},
+			{K: "limit", V: 150},
+		},
+	}}, *calls)
 }

@@ -6,6 +6,14 @@ This document lists breaking changes between releases of `rudder-cli`. It is sep
 
 ## Upcoming (unreleased)
 
+### `retl-sources preview --limit 0` is rejected
+
+**Scope:** workflow
+
+**Why:** `--limit 0` used to be accepted. The CLI dropped the limit from the request, so the server applied its default of 10 rows. The CLI now accepts only 1 to 100, the range the server accepts, and rejects every other value before it calls the API.
+
+What to do: replace `--limit 0` in scripts with a value from 1 to 100, or drop the flag to get the default of 10 rows.
+
 ### The `sourcesListen` experimental flag is gone
 
 **Scope:** workflow
