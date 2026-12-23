@@ -37,6 +37,9 @@ and stores it in the config file.`,
 				telemetry.TrackCommand(telemetry.CommandName(cmd), err)
 			}()
 
+			// A login starts a new session, so no session spans two users.
+			telemetry.ResetSession()
+
 			if withToken {
 				return auth.LoginWithToken(os.Stdin)
 			}
@@ -45,6 +48,7 @@ and stores it in the config file.`,
 				NoBrowser:  noBrowser,
 				JSONOutput: jsonOutput,
 				UserAgent:  "rudder-cli/" + cmd.Root().Version,
+				SessionID:  telemetry.SessionID(),
 				Stdout:     cmd.OutOrStdout(),
 				Stderr:     cmd.ErrOrStderr(),
 			})
@@ -63,6 +67,8 @@ and stores it in the config file.`,
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			defer func() {
 				telemetry.TrackCommand(telemetry.CommandName(cmd), err)
+				// After the report, so the logout counts in the session it ends.
+				telemetry.ResetSession()
 			}()
 
 			return auth.Logout(cmd.ErrOrStderr())
