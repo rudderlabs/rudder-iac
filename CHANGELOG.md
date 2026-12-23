@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.4.0](https://github.com/rudderlabs/rudder-iac/compare/v2.3.0...v2.4.0) (2026-12-23)
+
+
+### Features
+
+* **cli:** list and view rETL connection sync runs (DEX-922) ([#896](https://github.com/rudderlabs/rudder-iac/issues/896)) ([3ea7ffc](https://github.com/rudderlabs/rudder-iac/commit/3ea7ffc96ea603a0b18c5585191680e60e6e4eab))
+* **cli:** list rETL connections and every rETL source kind (DEX-920) ([#892](https://github.com/rudderlabs/rudder-iac/issues/892)) ([37eb767](https://github.com/rudderlabs/rudder-iac/commit/37eb7676004c8faf02b9be2071651fc59f581ab6))
+* **cli:** start and stop a rETL connection sync (DEX-921) ([#895](https://github.com/rudderlabs/rudder-iac/issues/895)) ([c165a4b](https://github.com/rudderlabs/rudder-iac/commit/c165a4b7a08d1f8b466e70e997531506e7f93fff))
+* **cli:** view one rETL source, account or connection (DEX-924) ([#897](https://github.com/rudderlabs/rudder-iac/issues/897)) ([5b207cc](https://github.com/rudderlabs/rudder-iac/commit/5b207ccc109cc5ab1e3669bc35935aef6233b224))
+* **destination:** mark customerio_audience as verified ([#1129](https://github.com/rudderlabs/rudder-iac/issues/1129)) ([2904cd2](https://github.com/rudderlabs/rudder-iac/commit/2904cd2aadb4035295d9573657c4d0737acf40c9))
+
+
+### Bug Fixes
+
+* **ci:** disable Go cache on e2e job (SEC-1507) ([#1128](https://github.com/rudderlabs/rudder-iac/issues/1128)) ([02a4fdc](https://github.com/rudderlabs/rudder-iac/commit/02a4fdca07a04b46551642c1cd5fed0ee18d4fbb))
+* **retl:** reject preview --limit outside 1 to 100 (DEX-929) ([#902](https://github.com/rudderlabs/rudder-iac/issues/902)) ([1a1afb9](https://github.com/rudderlabs/rudder-iac/commit/1a1afb9e102da4f53058399fee5b1fa144ec9222))
+* **retl:** stop re-planning a default membership_history after an import ([#1130](https://github.com/rudderlabs/rudder-iac/issues/1130)) ([595e862](https://github.com/rudderlabs/rudder-iac/commit/595e862cc008390a47d7ec49dfbe39efcd125289))
+
 ## [2.3.0](https://github.com/rudderlabs/rudder-iac/compare/v2.2.0...v2.3.0) (2026-12-22)
 
 
