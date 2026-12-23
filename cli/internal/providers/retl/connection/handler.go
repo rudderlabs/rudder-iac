@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -26,6 +27,7 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/resolver"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources/state"
+	"github.com/rudderlabs/rudder-iac/cli/internal/ui"
 	"github.com/samber/lo"
 )
 
@@ -975,17 +977,75 @@ func (h *Handler) List(ctx context.Context, hasExternalID *bool) ([]resources.Re
 		return nil, err
 	}
 
+	if len(conns) == 0 {
+		return []resources.ResourceData{}, nil
+	}
+	sources, destinations, complete := h.listEndpoints(ctx)
+
 	result := make([]resources.ResourceData, 0, len(conns))
 	for _, conn := range conns {
-		result = append(result, resources.ResourceData{
-			IDKey:            conn.ID,
-			SourceIDKey:      conn.SourceID,
-			DestinationIDKey: conn.DestinationID,
-			EnabledKey:       conn.Enabled,
-			ExternalIDKey:    conn.ExternalID,
-		})
+		var (
+			source      = sources[conn.SourceID].Name
+			destination = destinations[conn.DestinationID].Name
+			// A connection has no name of its own, and the table renderer keys on
+			// "name". The external id is what an author calls it; a row made in
+			// the webapp has none, so it is named by what it connects.
+			name = cmp.Or(conn.ExternalID, cmp.Or(source, conn.SourceID)+" -> "+cmp.Or(destination, conn.DestinationID))
+		)
+		row := resources.ResourceData{
+			IDKey:              conn.ID,
+			"name":             name,
+			SourceIDKey:        conn.SourceID,
+			SourceNameKey:      source,
+			DestinationIDKey:   conn.DestinationID,
+			DestinationNameKey: destination,
+			EnabledKey:         conn.Enabled,
+			ExternalIDKey:      conn.ExternalID,
+		}
+		// The rows apply and import pass over are listed like any other, so the
+		// reason goes on the row. With a catalog missing it cannot be known.
+		if complete {
+			if _, err := h.remoteConnection(conn, sources, destinations); err != nil {
+				row[SkippedKey] = strings.TrimPrefix(err.Error(), fmt.Sprintf("connection %q: ", conn.ID))
+			}
+		}
+		result = append(result, row)
 	}
 	return result, nil
+}
+
+// listEndpoints reads both endpoint catalogs for List. Unlike endpoints, each
+// lookup fails on its own, with a warning, and costs only what it carries rather
+// than the rows. complete reports that both were read.
+func (h *Handler) listEndpoints(ctx context.Context) (
+	sources map[string]retlClient.RETLSource,
+	destinations map[string]apiClient.Destination,
+	complete bool,
+) {
+	complete = true
+	warn := func(what string, err error) {
+		complete = false
+		// The spinner is still drawing on stderr, and would share the line.
+		ui.StopSpinner()
+		fmt.Fprintln(os.Stderr, ui.Warning(fmt.Sprintf("could not list %s, so their names are missing: %s", what, err)))
+	}
+
+	remoteSources, err := h.client.ListRetlSources(ctx)
+	if err != nil {
+		warn("rETL sources", err)
+	} else {
+		sources = make(map[string]retlClient.RETLSource, len(remoteSources.Data))
+		for _, s := range remoteSources.Data {
+			sources[s.ID] = s
+		}
+	}
+
+	remoteDestinations, err := h.client.GetDestinations(ctx)
+	if err != nil {
+		warn("destinations", err)
+		return sources, destinations, complete
+	}
+	return sources, destinationIndex(remoteDestinations), complete
 }
 
 // Import adopts an existing remote connection into CLI management: it refuses

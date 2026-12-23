@@ -179,6 +179,7 @@ var trackedCommands = []string{
 	"workspace accounts reauthorize",
 	"workspace event-stream-sources list",
 	"workspace info",
+	"workspace retl-connections list",
 	"workspace retl-sources list",
 	"workspace tracking-plans list",
 }

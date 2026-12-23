@@ -1,8 +1,10 @@
 package connection
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"testing"
 
@@ -260,20 +262,151 @@ func TestList(t *testing.T) {
 	assert.Equal(t, lo.ToPtr(true), mock.ListCalls[0].HasExternalID)
 	assert.Equal(t, []resources.ResourceData{
 		{
-			IDKey:            "conn-1",
-			SourceIDKey:      "src-1",
-			DestinationIDKey: "dst-1",
-			EnabledKey:       true,
-			ExternalIDKey:    "users-to-webhook",
+			IDKey:              "conn-1",
+			"name":             "users-to-webhook",
+			SourceIDKey:        "src-1",
+			SourceNameKey:      "Users",
+			DestinationIDKey:   "dst-1",
+			DestinationNameKey: "Webhook",
+			EnabledKey:         true,
+			ExternalIDKey:      "users-to-webhook",
 		},
 		{
-			IDKey:            "conn-2",
-			SourceIDKey:      "src-1",
-			DestinationIDKey: "dst-object",
-			EnabledKey:       false,
-			ExternalIDKey:    "",
+			IDKey:              "conn-2",
+			"name":             "Users -> Bing Ads",
+			SourceIDKey:        "src-1",
+			SourceNameKey:      "Users",
+			DestinationIDKey:   "dst-object",
+			DestinationNameKey: "Bing Ads",
+			EnabledKey:         false,
+			ExternalIDKey:      "",
 		},
 	}, rows)
+}
+
+// apply skips a connection it cannot express, so the list is the only place a
+// user sees it. It must be there, and say why.
+func TestListAccountsForSkippedConnections(t *testing.T) {
+	t.Parallel()
+
+	mock := remoteClient([]retlClient.RETLConnection{
+		remoteRow("conn-1", "users-to-webhook", "src-1", "dst-1"),
+		remoteRow("conn-2", "users-to-gone", "src-1", "dst-gone"),
+	})
+	h := remoteHandler(mock, t)
+
+	managed, err := h.LoadResourcesFromRemote(t.Context())
+	require.NoError(t, err)
+	require.NotContains(t, managed.GetAll(ResourceType), "conn-2")
+
+	rows, err := h.List(t.Context(), nil)
+
+	require.NoError(t, err)
+	skipped := map[any]any{}
+	for _, row := range rows {
+		skipped[row[IDKey]] = row[SkippedKey]
+	}
+	assert.Equal(t, map[any]any{
+		"conn-1": nil,
+		"conn-2": `destination "dst-gone" was not found in this workspace`,
+	}, skipped)
+}
+
+// A list is a report of the workspace. Names make each row say what it
+// connects, the way the webapp does, but they are decoration: losing them must
+// never cost a row, and an endpoint the catalog does not carry is not an error.
+func TestListNamesAreBestEffort(t *testing.T) {
+	t.Parallel()
+
+	t.Run("an unreadable catalog still lists every connection", func(t *testing.T) {
+		t.Parallel()
+
+		mock := remoteClient([]retlClient.RETLConnection{remoteRow("conn-1", "users-to-webhook", "src-1", "dst-1")})
+		mock.EndpointsErr = errors.New("forbidden")
+
+		rows, err := remoteHandler(mock, t).List(t.Context(), nil)
+
+		require.NoError(t, err)
+		assert.Equal(t, []resources.ResourceData{
+			{
+				IDKey:              "conn-1",
+				"name":             "users-to-webhook",
+				SourceIDKey:        "src-1",
+				SourceNameKey:      "",
+				DestinationIDKey:   "dst-1",
+				DestinationNameKey: "",
+				EnabledKey:         true,
+				ExternalIDKey:      "users-to-webhook",
+			},
+		}, rows)
+	})
+
+	t.Run("a failed lookup keeps the other names and is reported on stderr", func(t *testing.T) {
+		mock := remoteClient([]retlClient.RETLConnection{remoteRow("conn-1", "", "src-1", "dst-1")})
+		h := NewHandler(noDestinations{mock}, importDir, testRegistry(t))
+
+		var rows []resources.ResourceData
+		stderr := captureStderr(t, func() {
+			var err error
+			rows, err = h.List(t.Context(), nil)
+			require.NoError(t, err)
+		})
+
+		require.Len(t, rows, 1)
+		assert.Equal(t, "Users -> dst-1", rows[0]["name"])
+		assert.Equal(t, "Users", rows[0][SourceNameKey])
+		assert.NotContains(t, rows[0], SkippedKey, "the reason cannot be known without both catalogs")
+		assert.Contains(t, stderr, "could not list destinations, so their names are missing: forbidden")
+		assert.NotContains(t, stderr, "rETL sources")
+	})
+
+	t.Run("no connections means no lookups", func(t *testing.T) {
+		t.Parallel()
+
+		mock := remoteClient([]retlClient.RETLConnection{})
+
+		rows, err := remoteHandler(mock, t).List(t.Context(), nil)
+
+		require.NoError(t, err)
+		assert.Empty(t, rows)
+		assert.Zero(t, mock.SourceListCalls+mock.DestinationsCalls)
+	})
+
+	t.Run("an endpoint missing from the catalog leaves its name empty", func(t *testing.T) {
+		t.Parallel()
+
+		mock := remoteClient([]retlClient.RETLConnection{remoteRow("conn-1", "orphan", "src-gone", "dst-1")})
+
+		rows, err := remoteHandler(mock, t).List(t.Context(), nil)
+
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		assert.Equal(t, "", rows[0][SourceNameKey])
+		assert.Equal(t, "Webhook", rows[0][DestinationNameKey])
+	})
+}
+
+type noDestinations struct{ *MockConnectionClient }
+
+func (noDestinations) GetDestinations(context.Context) ([]apiClient.Destination, error) {
+	return nil, errors.New("forbidden")
+}
+
+// captureStderr swaps the process stderr, so its callers must not run in parallel.
+func captureStderr(t *testing.T, run func()) string {
+	t.Helper()
+
+	f, err := os.CreateTemp(t.TempDir(), "stderr")
+	require.NoError(t, err)
+	original := os.Stderr
+	os.Stderr = f
+	defer func() { os.Stderr = original }()
+
+	run()
+
+	out, err := os.ReadFile(f.Name())
+	require.NoError(t, err)
+	return string(out)
 }
 
 func TestLoadResourcesFromRemote(t *testing.T) {
