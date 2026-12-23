@@ -113,6 +113,11 @@ func managedSyncSettings(local, remote *SyncSettingsSpec) *SyncSettingsSpec {
 	}
 	if local.MembershipHistory != nil {
 		managed.MembershipHistory = remote.MembershipHistory
+		// toAPISyncSettings never sends the default, so a connection stored
+		// without this section reads as the default instead of as drift.
+		if managed.MembershipHistory == nil {
+			managed.MembershipHistory = &MembershipHistorySpec{}
+		}
 	}
 	return managed
 }
