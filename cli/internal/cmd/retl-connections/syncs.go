@@ -96,6 +96,10 @@ func newCmdSyncsList() *cobra.Command {
 			// An empty table says nothing, so say why it is empty. Only an
 			// unfiltered first page shows that the connection never ran.
 			if len(syncs.Syncs) == 0 {
+				if total := syncs.Paging.Total; total > 0 && (page-1)*limit >= total {
+					fmt.Fprintf(cmd.OutOrStdout(), "page %d is past the last page: %d runs\n", page, total)
+					return nil
+				}
 				if status == "" && since == 0 && page == 1 {
 					fmt.Fprintf(cmd.OutOrStdout(), "%s has no runs yet\n", args[0])
 					return nil

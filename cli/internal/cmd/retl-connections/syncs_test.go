@@ -251,3 +251,11 @@ func TestSyncsListShowsTheRange(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, stdout, "showing 6-7 of 12 runs")
 }
+
+func TestSyncsListPastTheLastPage(t *testing.T) {
+	useAPI(t, map[string][]reply{listPath: ok(listBody), syncsPath: ok(`{"syncs":[],"paging":{"total":12}}`)})
+
+	stdout, _, err := execute(newCmdSyncsList(), "crm", "--limit", "5", "--page", "4")
+	require.NoError(t, err)
+	assert.Equal(t, "page 4 is past the last page: 12 runs\n", stdout)
+}
