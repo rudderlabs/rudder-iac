@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	retlClient "github.com/rudderlabs/rudder-iac/api/client/retl"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/telemetry/telemetrytest"
 	"github.com/rudderlabs/rudder-iac/cli/internal/lister"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
@@ -421,4 +422,16 @@ func TestMaskOptions(t *testing.T) {
 		require.NoError(t, err)
 		assert.Contains(t, string(out), "9007199254740993")
 	})
+}
+
+func TestAddConnectionDetailsPrintsUnsetListsAsEmpty(t *testing.T) {
+	row := resources.ResourceData{}
+	addConnectionDetails(row, &retlClient.RETLConnection{})
+
+	out, err := json.Marshal(row)
+	require.NoError(t, err)
+	assert.Contains(t, string(out), `"identifiers":[]`)
+	assert.Contains(t, string(out), `"mappings":[]`)
+	assert.Contains(t, string(out), `"constants":[]`)
+	assert.NotContains(t, string(out), `"event"`)
 }

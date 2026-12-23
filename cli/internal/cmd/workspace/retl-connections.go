@@ -83,18 +83,28 @@ func newCmdViewRetlConnection() *cobra.Command {
 func addConnectionDetails(row resources.ResourceData, conn *retlClient.RETLConnection) {
 	row["schedule"] = conn.Schedule
 	row["syncBehaviour"] = conn.SyncBehaviour
-	row["identifiers"] = conn.Identifiers
-	row["mappings"] = conn.Mappings
-	row["event"] = conn.Event
-	row["constants"] = conn.Constants
+	row["identifiers"] = emptyIfNil(conn.Identifiers)
+	row["mappings"] = emptyIfNil(conn.Mappings)
+	row["constants"] = emptyIfNil(conn.Constants)
 	row["createdAt"] = conn.CreatedAt
 	row["updatedAt"] = conn.UpdatedAt
+	if conn.Event != nil {
+		row["event"] = conn.Event
+	}
 	if conn.Object != "" {
 		row["object"] = conn.Object
 	}
 	if conn.CursorColumn != "" {
 		row["cursorColumn"] = conn.CursorColumn
 	}
+}
+
+// emptyIfNil keeps an unset list as [] in --json, so a script can loop over it.
+func emptyIfNil[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
 }
 
 // lastRun describes a connection's most recent run in the terms of 'syncs list':
