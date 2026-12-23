@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rudderlabs/rudder-iac/api/client"
 	retlClient "github.com/rudderlabs/rudder-iac/api/client/retl"
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -160,7 +162,7 @@ func TestSyncsViewAfterServerError(t *testing.T) {
 		},
 		"an older run may exist": {
 			`{"syncs":[{"id":"run-2"}],"paging":{"total":101}}`,
-			`run "run-1" is not among the latest 100 runs of rETL connection "crm"`,
+			`run "run-1" is not among the latest 1 runs of rETL connection "crm"`,
 		},
 		"the run is there, so the server error stands": {
 			`{"syncs":[{"id":"run-1"}],"paging":{"total":1}}`,
@@ -176,6 +178,76 @@ func TestSyncsViewAfterServerError(t *testing.T) {
 
 			_, _, err := execute(newCmdSyncsView(), "crm", "run-1")
 			assert.ErrorContains(t, err, tc.want)
+			assert.ErrorContains(t, err, "Internal Server Error")
 		})
 	}
+}
+
+func TestSyncsViewKeepsOtherErrors(t *testing.T) {
+	api := useAPI(t, map[string][]reply{
+		listPath:  ok(listBody),
+		runPath:   {{http.StatusForbidden, `{"error":"not allowed"}`}},
+		syncsPath: ok(emptyHistory),
+	})
+
+	_, _, err := execute(newCmdSyncsView(), "crm", "run-1")
+	var apiErr *client.APIError
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusForbidden, apiErr.HTTPStatusCode)
+	assert.NotContains(t, err.Error(), "no run")
+	assert.Len(t, api.seen(), 2, "no history check")
+}
+
+func TestSyncsView(t *testing.T) {
+	const abortedRun = `{"id":"run-1","status":"failed","error":"warehouse refused the login","startedAt":"2026-09-20T10:00:00Z","finishedAt":"2026-09-20T10:00:30Z"}`
+
+	for name, tc := range map[string]struct {
+		run  string
+		want []string
+	}{
+		"a successful run": {cleanRun, []string{"sync run-1  succeeded", "5 delivered"}},
+		"a failed run":     {abortedRun, []string{"sync run-1  aborted", "warehouse refused the login"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			useAPI(t, map[string][]reply{listPath: ok(listBody), runPath: ok(tc.run)})
+
+			stdout, _, err := execute(newCmdSyncsView(), "crm", "run-1")
+			require.NoError(t, err)
+			for _, want := range tc.want {
+				assert.Contains(t, stdout, want)
+			}
+		})
+	}
+}
+
+func TestSyncsJSONOutput(t *testing.T) {
+	history := `{"syncs":[` + cleanRun + `],"paging":{"total":1,"next":""}}`
+
+	for name, tc := range map[string]struct {
+		cmd  func() *cobra.Command
+		args []string
+		want string
+	}{
+		"list": {newCmdSyncsList, []string{"crm", "--json"}, history},
+		"view": {newCmdSyncsView, []string{"crm", "run-1", "--json"}, cleanRun},
+	} {
+		t.Run(name, func(t *testing.T) {
+			useAPI(t, map[string][]reply{listPath: ok(listBody), runPath: ok(cleanRun), syncsPath: ok(history)})
+
+			stdout, _, err := execute(tc.cmd(), tc.args...)
+			require.NoError(t, err)
+			assert.JSONEq(t, tc.want, stdout)
+		})
+	}
+}
+
+func TestSyncsListShowsTheRange(t *testing.T) {
+	useAPI(t, map[string][]reply{
+		listPath:  ok(listBody),
+		syncsPath: ok(`{"syncs":[{"id":"run-6"},{"id":"run-7"}],"paging":{"total":12}}`),
+	})
+
+	stdout, _, err := execute(newCmdSyncsList(), "crm", "--limit", "5", "--page", "2")
+	require.NoError(t, err)
+	assert.Contains(t, stdout, "showing 6-7 of 12 runs")
 }

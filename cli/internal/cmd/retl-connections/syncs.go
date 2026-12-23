@@ -1,10 +1,14 @@
 package retlconnection
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/MakeNowJust/heredoc/v2"
+	"github.com/rudderlabs/rudder-iac/api/client"
 	retlClient "github.com/rudderlabs/rudder-iac/api/client/retl"
 	"github.com/rudderlabs/rudder-iac/cli/internal/app"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/telemetry"
@@ -41,9 +45,9 @@ func newCmdSyncsList() *cobra.Command {
 			rows moved.
 
 			--status filters on the API's own run status (running, succeeded,
-			failed), which is not always what the run is shown as. A run listed
-			here as "failed" is an API "succeeded" that dropped rows, so
-			--status succeeded will include it.
+			failed), which is not always what the run is shown as. --status
+			failed returns the runs shown as "aborted". A run shown as "failed"
+			has the API status "succeeded", so --status succeeded includes it.
 		`),
 		Example: heredoc.Doc(`
 			$ rudder-cli retl-connections syncs list customers-to-crm
@@ -52,10 +56,9 @@ func newCmdSyncsList() *cobra.Command {
 			$ rudder-cli retl-connections syncs list customers-to-crm --json
 		`),
 		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			var err error
+		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			defer func() {
-				telemetry.TrackCommand("retl-connections syncs list", err, []telemetry.KV{
+				telemetry.TrackCommand(telemetry.CommandName(cmd), err, []telemetry.KV{
 					{K: "json", V: jsonOutput},
 					{K: "limit", V: limit},
 				}...)
@@ -103,7 +106,8 @@ func newCmdSyncsList() *cobra.Command {
 
 			fmt.Fprint(cmd.OutOrStdout(), renderSyncTable(syncs.Syncs, time.Now()))
 			if syncs.Paging.Total > len(syncs.Syncs) {
-				fmt.Fprintf(cmd.OutOrStdout(), "\nshowing %d of %d runs\n", len(syncs.Syncs), syncs.Paging.Total)
+				first := (page-1)*limit + 1
+				fmt.Fprintf(cmd.OutOrStdout(), "\nshowing %d-%d of %d runs\n", first, first+len(syncs.Syncs)-1, syncs.Paging.Total)
 			}
 			return nil
 		},
@@ -111,7 +115,7 @@ func newCmdSyncsList() *cobra.Command {
 
 	cmd.Flags().IntVar(&limit, "limit", 20, "How many runs to show")
 	cmd.Flags().IntVar(&page, "page", 1, "Page of the history to show")
-	cmd.Flags().StringVar(&status, "status", "", "Filter on the API run status: running, succeeded or failed")
+	cmd.Flags().StringVar(&status, "status", "", "Filter on the API run status: running, succeeded or failed (failed lists the runs shown as aborted)")
 	cmd.Flags().DurationVar(&since, "since", 0, "Only runs started within this window, as a Go duration in hours, for example 168h")
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 
@@ -130,10 +134,9 @@ func newCmdSyncsView() *cobra.Command {
 			$ rudder-cli retl-connections syncs view customers-to-crm dannc59bjios73e2imjg --json
 		`),
 		Args: cobra.ExactArgs(2),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			var err error
+		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			defer func() {
-				telemetry.TrackCommand("retl-connections syncs view", err, []telemetry.KV{
+				telemetry.TrackCommand(telemetry.CommandName(cmd), err, []telemetry.KV{
 					{K: "json", V: jsonOutput},
 				}...)
 			}()
@@ -155,19 +158,21 @@ func newCmdSyncsView() *cobra.Command {
 				// "invalid run id" for a malformed one and a bare "Internal
 				// Server Error" for a well-formed one that does not exist — so
 				// a typo is indistinguishable from an outage. Checking the
-				// history turns the common case into something actionable and
-				// leaves a genuine server error alone. DEX-923.
-				absent, complete, listErr := runAbsent(cmd, store, connectionID, args[1])
-				if listErr != nil || !absent {
+				// history turns the common case into something actionable.
+				// DEX-923.
+				var apiErr *client.APIError
+				if !errors.As(err, &apiErr) || apiErr.HTTPStatusCode != http.StatusInternalServerError {
 					return err
 				}
-				if complete {
-					err = fmt.Errorf("no run %q on rETL connection %q", args[1], args[0])
+				history, listErr := runAbsent(cmd.Context(), store, connectionID, args[1])
+				if listErr != nil || !history.absent {
 					return err
 				}
-				// An older run may exist, so the server's error is kept.
-				err = fmt.Errorf("run %q is not among the latest %d runs of rETL connection %q: %w", args[1], historyWindow, args[0], err)
-				return err
+				// The server's error is kept, as this may still be an outage.
+				if history.complete {
+					return fmt.Errorf("no run %q on rETL connection %q: %w", args[1], args[0], err)
+				}
+				return fmt.Errorf("run %q is not among the latest %d runs of rETL connection %q: %w", args[1], history.returned, args[0], err)
 			}
 
 			if jsonOutput {
@@ -183,7 +188,8 @@ func newCmdSyncsView() *cobra.Command {
 	return cmd
 }
 
-const historyWindow = 100
+// maxPerPage is the most runs one history request returns.
+const maxPerPage = 100
 
 func validateListFlags(status string, limit, page int, since time.Duration) error {
 	switch retlClient.SyncStatus(status) {
@@ -191,8 +197,8 @@ func validateListFlags(status string, limit, page int, since time.Duration) erro
 	default:
 		return fmt.Errorf("invalid --status %q: must be running, succeeded or failed", status)
 	}
-	if limit < 1 || limit > historyWindow {
-		return fmt.Errorf("invalid --limit %d: must be between 1 and %d", limit, historyWindow)
+	if limit < 1 || limit > maxPerPage {
+		return fmt.Errorf("invalid --limit %d: must be between 1 and %d", limit, maxPerPage)
 	}
 	if page < 1 {
 		return fmt.Errorf("invalid --page %d: must be at least 1", page)
@@ -203,18 +209,29 @@ func validateListFlags(status string, limit, page int, since time.Duration) erro
 	return nil
 }
 
-// runAbsent reports whether the connection's recent history lacks the run, used
-// only to tell a typo apart from a failing server. complete says whether that
-// history is all of it.
-func runAbsent(cmd *cobra.Command, store retlClient.RETLStore, connectionID, syncID string) (absent, complete bool, err error) {
-	page, err := store.ListSyncs(cmd.Context(), connectionID, retlClient.ListSyncsRequest{PerPage: historyWindow})
+// recentHistory is what the latest page of runs says about one run.
+type recentHistory struct {
+	absent   bool
+	returned int
+	// complete says that page was the whole history.
+	complete bool
+}
+
+// runAbsent looks for the run in the connection's recent history, used only to
+// tell a typo apart from a failing server.
+func runAbsent(ctx context.Context, store retlClient.RETLStore, connectionID, syncID string) (recentHistory, error) {
+	page, err := store.ListSyncs(ctx, connectionID, retlClient.ListSyncsRequest{PerPage: maxPerPage})
 	if err != nil {
-		return false, false, err
+		return recentHistory{}, err
 	}
 	for _, sync := range page.Syncs {
 		if sync.ID == syncID {
-			return false, false, nil
+			return recentHistory{}, nil
 		}
 	}
-	return true, page.Paging.Total <= len(page.Syncs), nil
+	return recentHistory{
+		absent:   true,
+		returned: len(page.Syncs),
+		complete: page.Paging.Total <= len(page.Syncs),
+	}, nil
 }
