@@ -46,10 +46,10 @@ func newCmdPreview() *cobra.Command {
 			}
 			externalID := args[0]
 
-			// The request carries limit unchanged while the SQL uses max(limit, 1),
-			// so a negative value would disagree; checked below the defer so it is tracked.
-			if limit < 0 {
-				return fmt.Errorf("--limit cannot be negative, got %d", limit)
+			// Checked below the defer so a rejected limit is still tracked, and before
+			// NewDeps so no API call is made.
+			if err := validatePreviewLimit(limit); err != nil {
+				return err
 			}
 
 			d, err := app.NewDeps()
@@ -102,8 +102,24 @@ func newCmdPreview() *cobra.Command {
 	cmd.Flags().StringVarP(&location, "location", "l", ".", "Path to the project directory")
 	cmd.Flags().StringArrayVar(&varFiles, "var-file", nil, "Path to a variable file ending in .vars.yaml or .vars.yml (repeatable; later files take priority)")
 	cmd.Flags().BoolVarP(&jsonOutput, "json", "j", false, "Output preview rows as JSON")
-	cmd.Flags().IntVar(&limit, "limit", 10, "Number of rows to preview")
+	cmd.Flags().IntVar(&limit, "limit", 10, fmt.Sprintf("Number of rows to preview (%d-%d)", minPreviewLimit, maxPreviewLimit))
 	cmd.Flags().BoolVar(&interactive, "interactive", true, "Enable interactive table display")
 
 	return cmd
+}
+
+// The upper bound mirrors rudder-sources' MAX_ROW_LIMIT_IN_PREVIEW, which
+// otherwise rejects the preview only after it has been submitted. 0 is excluded
+// because the API client omits it from the request, so the server applies its
+// own default instead of the requested row count.
+const (
+	minPreviewLimit = 1
+	maxPreviewLimit = 100
+)
+
+func validatePreviewLimit(limit int) error {
+	if limit < minPreviewLimit || limit > maxPreviewLimit {
+		return fmt.Errorf("--limit must be between %d and %d, got %d", minPreviewLimit, maxPreviewLimit, limit)
+	}
+	return nil
 }
