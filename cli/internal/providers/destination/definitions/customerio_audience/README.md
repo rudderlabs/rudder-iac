@@ -18,9 +18,6 @@ The two versions take different keys:
 
 RudderStack accepts version 2 and its account only on a workspace with the server flag `AMP_enable-customerio-audience-v2-destination`. On any other workspace, creating either returns 403, and only version 1 works. `rudder-cli docs destination customerio_audience` describes version 2, the latest, unless you pass `--definition-version 1`.
 
-> [!NOTE]
-> `customerio_audience` is an [unverified destination type](../README.md#unverified-destination-types). Rudder CLI registers it only when the `unverifiedDestinations` experimental flag is on.
-
 ## Sample configuration
 
 ```yaml

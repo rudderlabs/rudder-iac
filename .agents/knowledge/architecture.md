@@ -268,7 +268,7 @@
 ## DEX-730 — Never-Declared Source Types
 <!-- ticket:DEX-730 -->
 - `amp`, `shopify`, `warehouse` and `cloud_source` are never declared in a definition's `SourceTypes`, even when db-config lists them: an event stream source's `type` is constrained to the SDK definitions, and `SourceTypeToken` reaches `warehouse`/`cloud_source` only through a source category the sole call site never sets. A definition declaring them advertises support no connection could match.
-- `customerio_audience` is the one exception, since `warehouse` is its only source type; it stays in the unverified registry until warehouse sources are supported.
+- `customerio_audience` is warehouse-only and verified: it registers without `unverifiedDestinations`.
 
 ## DEX-531 — Webhook Destination Onboarding
 <!-- ticket:DEX-531 -->

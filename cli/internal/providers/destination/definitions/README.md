@@ -6,7 +6,7 @@ The rules in this file apply to every type. The per-type READMEs cover only what
 
 ## Supported destination types
 
-Use the `type` value in YAML. Every type below takes `definition_version: 1`.
+Use the `type` value in YAML. Every type below takes `definition_version: 1`. `customerio_audience` also takes `definition_version: 2`, which links an account. Its README covers both versions.
 
 | Destination | Type |
 | :-----| :-----|
@@ -24,6 +24,7 @@ Use the `type` value in YAML. Every type below takes `definition_version: 1`.
 | [Braze](braze/README.md) | `braze` |
 | [Confluent Cloud](confluent_cloud/README.md) | `confluent_cloud` |
 | [Customer.io](customerio/README.md) | `customerio` |
+| [Customer.io Audience](customerio_audience/README.md) | `customerio_audience` |
 | [Facebook Conversions](facebook_conversions/README.md) | `facebook_conversions` |
 | [Facebook Pixel](facebook_pixel/README.md) | `facebook_pixel` |
 | [Firebase](firebase/README.md) | `firebase` |
@@ -88,14 +89,13 @@ Or persist it in `~/.rudder/config.json`:
 | Destination | Type |
 | :-----| :-----|
 | [BingAds Offline Conversions](bingads_offline_conversions/README.md) | `bingads_offline_conversions` |
-| [Customer.io Audience](customerio_audience/README.md) | `customerio_audience` |
 | [Facebook Custom Audience](fb_custom_audience/README.md) | `fb_custom_audience` |
 | [Google Ads Offline Conversions](google_adwords_offline_conversions/README.md) | `google_adwords_offline_conversions` |
 | [Google Ads Remarketing Lists](google_adwords_remarketing_lists/README.md) | `google_adwords_remarketing_lists` |
 | [Iterable Audience](iterable_audience/README.md) | `iterable_audience` |
 | [LinkedIn Ads](linkedin_ads/README.md) | `linkedin_ads` |
 
-Every unverified type takes `definition_version: 1`. `customerio_audience` also takes `definition_version: 2`, which links an account; its README covers both versions. The [config key rules](#config-key-rules) apply to unverified types as they do to verified types.
+Every unverified type takes `definition_version: 1`. The [config key rules](#config-key-rules) apply to unverified types as they do to verified types.
 
 ## Config key rules
 

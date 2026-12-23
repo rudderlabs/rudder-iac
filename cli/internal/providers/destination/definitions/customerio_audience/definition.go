@@ -6,11 +6,8 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/destination/definitions/converter"
 )
 
-// Warehouse-only destinations may declare warehouse when integrations-config has
-// no event-stream source types for them. The CLI cannot produce that source token
-// yet, so keep these definitions unverified until warehouse/account-linked apply
-// flows can be proven against a live stack. Current examples are
-// customerio_audience and bingads_offline_conversions.
+// integrations-config has no event-stream source type for this destination, so it
+// declares warehouse, the type a Reverse ETL source resolves to.
 var sourceTypes = []string{
 	common.SourceTypeWarehouse,
 }

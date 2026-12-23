@@ -15,8 +15,8 @@ func init() {
 	)
 }
 
-// This destination is warehouse-only, following the customerio_audience exception:
-// warehouse is otherwise not reachable from event-stream sources, so keep it
+// This destination is warehouse-only, like customerio_audience. warehouse is not
+// reachable from event-stream sources, so keep this definition
 // unverified until an account-linked warehouse apply flow can be proven live.
 var sourceTypes = []string{
 	common.SourceTypeWarehouse,

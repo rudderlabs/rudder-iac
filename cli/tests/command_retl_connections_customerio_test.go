@@ -46,9 +46,7 @@ type customerioAudienceWant struct {
 // unmanaged account, destination and connection with `import workspace` and
 // adopts them.
 //
-// Same gate as TestRETLConnectionsApply: RUN_RETL_E2E=1, with
-// allowManagedResidue setting the experimental and unverified-destination
-// flags the customerio_audience definition needs.
+// Same gate as TestRETLConnectionsApply: RUN_RETL_E2E=1.
 func TestRETLConnectionsCustomerioAudience(t *testing.T) {
 	if os.Getenv("RUN_RETL_E2E") != "1" {
 		t.Skip("set RUN_RETL_E2E=1; this suite applies to a live workspace")
