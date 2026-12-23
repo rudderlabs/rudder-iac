@@ -61,9 +61,24 @@ func (l *Lister) List(ctx context.Context, resourceType string, filters Filters)
 		return printResourcesAsJSON(rs)
 	case TableFormat:
 		return printTableWithDetails(rs, l.ColumnWidths)
+	case DetailedFormat:
+		return printResourceDetails(rs)
 	default:
 		return fmt.Errorf("unknown output format: %s", l.Format)
 	}
+}
+
+// printResourceDetails prints every field of each resource, the way the table's
+// details pane does, and needs no terminal. Values are printed as they are, so
+// SQL keeps its operators and line breaks.
+func printResourceDetails(rs []resources.ResourceData) error {
+	for i, r := range rs {
+		if i > 0 {
+			ui.Println()
+		}
+		ui.Print(ui.FormattedMap(r))
+	}
+	return nil
 }
 
 func printResourcesAsJSON(resources []resources.ResourceData) error {

@@ -30,9 +30,12 @@ type fakeLister struct {
 	// errFor fails one resource type only.
 	errFor map[string]error
 	asked  []string
+	// filters is what the last call asked with.
+	filters lister.Filters
 }
 
-func (f *fakeLister) List(_ context.Context, resourceType string, _ lister.Filters) ([]resources.ResourceData, error) {
+func (f *fakeLister) List(_ context.Context, resourceType string, filters lister.Filters) ([]resources.ResourceData, error) {
+	f.filters = filters
 	f.asked = append(f.asked, resourceType)
 	if f.err != nil {
 		return nil, f.err
@@ -79,6 +82,31 @@ func TestAllKindsList(t *testing.T) {
 	})
 }
 
+// serveBySourceType points the CLI at a fake API whose answers are keyed by path
+// and sourceType, which the two source kinds differ only by. It returns the
+// query of every request it answered.
+func serveBySourceType(t *testing.T, bodies map[string]string) *[]string {
+	t.Helper()
+
+	var queries []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v2/workspace" {
+			fmt.Fprint(w, `{"workspace":{"id":"ws-fake"}}`)
+			return
+		}
+		body, ok := bodies[r.URL.Path+"?"+r.URL.Query().Get("sourceType")]
+		if !ok {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		queries = append(queries, r.URL.RawQuery)
+		fmt.Fprint(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	testutils.SetConfig(t, "apiURL", srv.URL)
+	return &queries
+}
+
 // Runs both list commands through RunE against a fake API, so a command wired to
 // fewer source kinds than the workspace has fails here.
 func TestRetlListCommandsCoverBothSourceKinds(t *testing.T) {
@@ -92,20 +120,7 @@ func TestRetlListCommandsCoverBothSourceKinds(t *testing.T) {
 		"/v2/retl-connections?":  `{"data":[{"id":"conn-1","sourceId":"src-model","destinationId":"dst-1"},{"id":"conn-2","sourceId":"src-table","destinationId":"dst-1"}],"paging":{}}`,
 		"/v2/destinations?":      `{"destinations":[{"id":"dst-1","name":"Webhook"}],"paging":{}}`,
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/v2/workspace" {
-			fmt.Fprint(w, `{"workspace":{"id":"ws-fake"}}`)
-			return
-		}
-		body, ok := bodies[r.URL.Path+"?"+r.URL.Query().Get("sourceType")]
-		if !ok {
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-		fmt.Fprint(w, body)
-	}))
-	t.Cleanup(srv.Close)
-	testutils.SetConfig(t, "apiURL", srv.URL)
+	serveBySourceType(t, bodies)
 
 	run := func(cmd *cobra.Command) string {
 		var out bytes.Buffer

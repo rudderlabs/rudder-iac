@@ -1,10 +1,12 @@
 package ui
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 var priorityFields = []string{"id", "name", "createdAt", "updatedAt"}
@@ -72,6 +74,11 @@ func renderField(key string, value any, indentLevel int, maxKeyWidth int) string
 		for _, subKey := range subKeys {
 			b.WriteString(renderField(subKey, v[subKey], indentLevel+1, maxKeyWidth))
 		}
+	} else if items, ok := value.([]any); ok && len(items) > 0 {
+		b.WriteString(fmt.Sprintf("%s%s:\n", indent, keyStr))
+		for _, item := range items {
+			b.WriteString(fmt.Sprintf("%s  - %s\n", indent, formatItem(item)))
+		}
 	} else {
 		currentKeyWidth := len(indent) + len(key)
 		padding := maxKeyWidth - currentKeyWidth
@@ -93,6 +100,24 @@ func renderField(key string, value any, indentLevel int, maxKeyWidth int) string
 		b.WriteString(fmt.Sprintf("%s%s: %s%s\n", indent, keyStr, strings.Repeat(" ", padding), valueStr))
 	}
 	return b.String()
+}
+
+// formatItem renders one list entry on a line; an object as "key: value" pairs.
+func formatItem(item any) string {
+	m, ok := item.(map[string]any)
+	if !ok {
+		return fmt.Sprintf("%v", item)
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	pairs := make([]string, len(keys))
+	for i, k := range keys {
+		pairs[i] = fmt.Sprintf("%s: %v", k, m[k])
+	}
+	return strings.Join(pairs, ", ")
 }
 
 // calculateMaxKeyWidth calculates the max key width for a given map.
@@ -150,8 +175,48 @@ func normalize(value any) any {
 		return value
 	}
 	var result any
-	if err := json.Unmarshal(data, &result); err != nil {
+	// Numbers stay as written: as a float64, a million rows prints as 1e+06.
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := decoder.Decode(&result); err != nil {
 		return value
 	}
-	return result
+	return stripControl(result)
+}
+
+// stripControl removes control characters, so a value from the API cannot send
+// escape sequences to the terminal. Line breaks and tabs stay, for SQL.
+func stripControl(value any) any {
+	switch v := value.(type) {
+	case string:
+		// A lone carriage return is a line break too; dropping it would join the lines.
+		v = strings.ReplaceAll(strings.ReplaceAll(v, "\r\n", "\n"), "\r", "\n")
+		return strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) && r != '\n' && r != '\t' {
+				return -1
+			}
+			return r
+		}, v)
+	case []any:
+		for i := range v {
+			v[i] = stripControl(v[i])
+		}
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, item := range v {
+			out[stripKey(k)] = stripControl(item)
+		}
+		return out
+	}
+	return value
+}
+
+// stripKey also removes line breaks and tabs: a key is one line.
+func stripKey(key string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, key)
 }

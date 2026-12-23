@@ -1184,6 +1184,7 @@ func TestSQLModelHandler(t *testing.T) {
 				})
 			source1.CreatedAt = &createdAt
 			source1.UpdatedAt = &updatedAt
+			source1.ExternalID = "users-model"
 
 			source2 := createTestRETLSourceWithConfig("source-2", "Test Source 2", "mysql", "account-2", false,
 				retlClient.RETLSQLModelConfig{
@@ -1207,6 +1208,7 @@ func TestSQLModelHandler(t *testing.T) {
 			// Verify first source
 			result1 := results[0]
 			assert.Equal(t, "source-1", result1[sqlmodel.IDKey])
+			assert.Equal(t, "users-model", result1[sqlmodel.ExternalIDKey])
 			assert.Equal(t, "Test Source 1", result1["name"]) // Handler uses "name" not DisplayNameKey
 			// Note: EnabledKey and SourceTypeKey are not set by the current List implementation
 			assert.Equal(t, "postgres", result1[sqlmodel.SourceDefinitionKey])
@@ -1256,13 +1258,12 @@ func TestSQLModelHandler(t *testing.T) {
 			assert.Equal(t, "Test Source 1", results[0]["name"]) // Handler uses "name" not DisplayNameKey
 			assert.Equal(t, "postgres", results[0][sqlmodel.SourceDefinitionKey])
 			assert.Equal(t, "account-1", results[0][sqlmodel.AccountIDKey])
-			// Config nested checks and SQL newline normalization
+			// Config nested checks; the SQL is returned as written
 			cfg, ok := results[0]["config"].(map[string]any)
 			require.True(t, ok, "config should be a map")
 			assert.Equal(t, "id", cfg[sqlmodel.PrimaryKeyKey])
 			assert.Equal(t, "desc", cfg[sqlmodel.DescriptionKey])
-			// newlines should be collapsed to a single space
-			assert.Equal(t, "SELECT 1 FROM dual", cfg[sqlmodel.SQLKey])
+			assert.Equal(t, "SELECT 1\nFROM dual", cfg[sqlmodel.SQLKey])
 		})
 
 		t.Run("EmptyList", func(t *testing.T) {

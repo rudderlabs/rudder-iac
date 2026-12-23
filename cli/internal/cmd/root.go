@@ -183,10 +183,13 @@ var trackedCommands = []string{
 	"workspace accounts create",
 	"workspace accounts list",
 	"workspace accounts reauthorize",
+	"workspace accounts view",
 	"workspace event-stream-sources list",
 	"workspace info",
 	"workspace retl-connections list",
+	"workspace retl-connections view",
 	"workspace retl-sources list",
+	"workspace retl-sources view",
 	"workspace tracking-plans list",
 }
 

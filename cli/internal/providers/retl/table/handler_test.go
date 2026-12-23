@@ -865,7 +865,7 @@ func TestList(t *testing.T) {
 	t.Parallel()
 	store := newFakeStore(
 		retlClient.RETLSource{
-			ID: "src-1", Name: "Users", AccountID: "acc-123",
+			ID: "src-1", Name: "Users", AccountID: "acc-123", ExternalID: "users-table",
 			SourceType: retlClient.TableSourceType, SourceDefinitionName: "postgres",
 			Config: retlClient.RETLTableConfig{PrimaryKey: "id", Schema: "public", Table: "users"},
 		},
@@ -882,6 +882,7 @@ func TestList(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"list:table"}, store.calls)
 	require.Len(t, got, 2)
+	assert.Equal(t, "users-table", got[0][sqlmodel.ExternalIDKey])
 	assert.Equal(t, map[string]any{"primary_key": "id", "schema": "public", "table": "users"}, got[0]["config"])
 	assert.Equal(t, map[string]any{"bucket_name": "events", "object_prefix": "daily/"}, got[1]["config"])
 }
