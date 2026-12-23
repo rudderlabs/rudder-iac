@@ -38,6 +38,7 @@ type Client struct {
 	discoveredWorkspace *Workspace
 	accessToken         string
 	userAgent           string
+	sessionID           string
 	httpClient          HTTPClient
 
 	Sources      *sources
@@ -261,6 +262,9 @@ func (c *Client) send(ctx context.Context, method, path string, payload []byte) 
 		req.Header.Add("Content-Type", "application/json")
 		req.Header.Add("User-Agent", c.userAgent)
 		req.Header.Add("Authorization", fmt.Sprintf("Bearer %s", c.accessToken))
+		if c.sessionID != "" {
+			req.Header.Add(SessionIDHeader, c.sessionID)
+		}
 
 		var res *http.Response
 		res, err = c.httpClient.Do(req)
