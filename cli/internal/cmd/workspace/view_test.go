@@ -14,6 +14,7 @@ import (
 	retlClient "github.com/rudderlabs/rudder-iac/api/client/retl"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/telemetry/telemetrytest"
 	"github.com/rudderlabs/rudder-iac/cli/internal/lister"
+	"github.com/rudderlabs/rudder-iac/cli/internal/providers/accounts"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
 	"github.com/rudderlabs/rudder-iac/cli/internal/testutils"
 	"github.com/rudderlabs/rudder-iac/cli/internal/ui"
@@ -434,4 +435,13 @@ func TestAddConnectionDetailsPrintsUnsetListsAsEmpty(t *testing.T) {
 	assert.Contains(t, string(out), `"mappings":[]`)
 	assert.Contains(t, string(out), `"constants":[]`)
 	assert.NotContains(t, string(out), `"event"`)
+}
+
+func TestMaskOptionsMasksEveryValueOfAnOAuthDefinition(t *testing.T) {
+	definition := "DESTINATION_GOOGLE_ADWORDS_OFFLINE_CONVERSIONS_OAUTH"
+	require.True(t, accounts.IsOAuthDefinition(definition))
+
+	out, err := json.Marshal(accounts.MaskOptions(definition, map[string]any{"access_token": "hunter2-secret"}))
+	require.NoError(t, err)
+	assert.NotContains(t, string(out), "hunter2-secret")
 }

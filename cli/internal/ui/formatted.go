@@ -189,6 +189,8 @@ func normalize(value any) any {
 func stripControl(value any) any {
 	switch v := value.(type) {
 	case string:
+		// A lone carriage return is a line break too; dropping it would join the lines.
+		v = strings.ReplaceAll(strings.ReplaceAll(v, "\r\n", "\n"), "\r", "\n")
 		return strings.Map(func(r rune) rune {
 			if unicode.IsControl(r) && r != '\n' && r != '\t' {
 				return -1
@@ -202,9 +204,19 @@ func stripControl(value any) any {
 	case map[string]any:
 		out := make(map[string]any, len(v))
 		for k, item := range v {
-			out[stripControl(k).(string)] = stripControl(item)
+			out[stripKey(k)] = stripControl(item)
 		}
 		return out
 	}
 	return value
+}
+
+// stripKey also removes line breaks and tabs: a key is one line.
+func stripKey(key string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, key)
 }

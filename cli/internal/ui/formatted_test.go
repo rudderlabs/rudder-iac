@@ -25,3 +25,13 @@ func TestFormattedMap_StripsControlCharactersButKeepsLineBreaks(t *testing.T) {
 	assert.Contains(t, out, "Users[2J")
 	assert.Contains(t, out, "SELECT id\n\tFROM users")
 }
+
+func TestFormattedMap_KeepsCarriageReturnLinesApartAndKeysOnOneLine(t *testing.T) {
+	out := FormattedMap(map[string]any{
+		"sql":     "SELECT 1 -- note\rFROM users",
+		"options": map[string]any{"host\npassword": "x"},
+	})
+
+	assert.Contains(t, out, "-- note\nFROM users")
+	assert.Contains(t, out, "hostpassword")
+}
