@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -39,29 +40,33 @@ func newCmdSync() *cobra.Command {
 
 			The exit code is zero only when the run finished with no rows failed:
 			a run that completes with failed rows is reported as failed and
-			exits non-zero.
+			exits non-zero. With --wait=false, a zero exit code means only that
+			the sync started.
 		`),
 		Example: heredoc.Doc(`
 			$ rudder-cli retl-connections sync customers-to-crm
-			$ rudder-cli retl-connections sync customers-to-crm --type incremental
+			$ rudder-cli retl-connections sync customers-to-crm --type full
 			$ rudder-cli retl-connections sync customers-to-crm --wait=false
 		`),
 		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			var err error
+		RunE: func(cmd *cobra.Command, args []string) (err error) {
+			// What the user typed is only reported when it is a known type.
+			reportedType := syncType
 			defer func() {
-				telemetry.TrackCommand("retl-connections sync", err, []telemetry.KV{
-					{K: "syncType", V: syncType},
-					{K: "wait", V: wait},
+				telemetry.TrackCommand(telemetry.CommandName(cmd), err, []telemetry.KV{
+					{K: "type", V: reportedType},
 					{K: "json", V: jsonOutput},
 				}...)
 			}()
 
 			switch retlClient.SyncType(syncType) {
-			case retlClient.SyncTypeFull, retlClient.SyncTypeIncremental:
+			case "", retlClient.SyncTypeFull, retlClient.SyncTypeIncremental:
 			default:
-				err = fmt.Errorf("invalid --type %q: must be full or incremental", syncType)
-				return err
+				reportedType = "unknown"
+				return fmt.Errorf("invalid --type %q: must be full or incremental", syncType)
+			}
+			if timeout <= 0 {
+				return errors.New("--timeout must be greater than zero")
 			}
 
 			d, err := app.NewDeps()
@@ -110,14 +115,16 @@ func newCmdSync() *cobra.Command {
 			// The run finishing is not the same as the data arriving, so the
 			// exit code follows the outcome rather than the API's status.
 			if !sync.Delivered() {
-				err = fmt.Errorf("sync %s %s", sync.ID, sync.Outcome())
-				return err
+				if sync.Error != "" {
+					return fmt.Errorf("sync %s %s: %s", sync.ID, sync.Outcome(), sync.Error)
+				}
+				return fmt.Errorf("sync %s %s", sync.ID, sync.Outcome())
 			}
 			return nil
 		},
 	}
 
-	cmd.Flags().StringVar(&syncType, "type", string(retlClient.SyncTypeFull), "Sync type: full or incremental")
+	cmd.Flags().StringVar(&syncType, "type", "", "Sync type: full or incremental. The API runs an incremental sync when not set")
 	cmd.Flags().BoolVar(&wait, "wait", true, "Wait for the sync to reach a verdict")
 	cmd.Flags().DurationVar(&timeout, "timeout", 30*time.Minute, "How long to wait before giving up on a running sync")
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
@@ -131,10 +138,9 @@ func newCmdStop() *cobra.Command {
 		Short: "Stop the sync running on a RETL connection",
 		Long:  "Cancels the run in progress. Without it, a sync started from the CLI could not be cancelled from the CLI.",
 		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			var err error
+		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			defer func() {
-				telemetry.TrackCommand("retl-connections stop", err)
+				telemetry.TrackCommand(telemetry.CommandName(cmd), err)
 			}()
 
 			d, err := app.NewDeps()
@@ -174,10 +180,7 @@ func awaitSync(ctx context.Context, store retlClient.RETLStore, connectionID, sy
 			return sync, nil
 		}
 
-		// A 4xx will not fix itself. Anything else is retried, because the API
-		// answers 500 for a run that has not reached the history yet.
-		var apiErr *client.APIError
-		if errors.As(err, &apiErr) && apiErr.HTTPStatusCode >= 400 && apiErr.HTTPStatusCode < 500 {
+		if err != nil && !retryable(err) {
 			return nil, fmt.Errorf("waiting for sync %s: %w", syncID, err)
 		}
 		// A request cut short by our own deadline says nothing about the API.
@@ -197,6 +200,24 @@ func awaitSync(ctx context.Context, store retlClient.RETLStore, connectionID, sy
 		case <-ticker.C:
 		}
 	}
+}
+
+// retryable reports whether asking again can help. A run that has not reached
+// the history yet answers 500 today, and 404 if the API follows its docs.
+func retryable(err error) bool {
+	if errors.Is(err, retlClient.ErrInvalidResponse) {
+		return false
+	}
+
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) {
+		return true
+	}
+	switch apiErr.HTTPStatusCode {
+	case http.StatusNotFound, http.StatusRequestTimeout, http.StatusTooManyRequests:
+		return true
+	}
+	return apiErr.HTTPStatusCode < 400 || apiErr.HTTPStatusCode >= 500
 }
 
 func printJSON(cmd *cobra.Command, v any) error {
