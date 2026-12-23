@@ -1258,13 +1258,13 @@ func TestSQLModelHandler(t *testing.T) {
 			assert.Equal(t, "Test Source 1", results[0]["name"]) // Handler uses "name" not DisplayNameKey
 			assert.Equal(t, "postgres", results[0][sqlmodel.SourceDefinitionKey])
 			assert.Equal(t, "account-1", results[0][sqlmodel.AccountIDKey])
-			// Config nested checks and SQL newline normalization
+			// Config nested checks; the SQL is returned as written
 			cfg, ok := results[0]["config"].(map[string]any)
 			require.True(t, ok, "config should be a map")
 			assert.Equal(t, "id", cfg[sqlmodel.PrimaryKeyKey])
 			assert.Equal(t, "desc", cfg[sqlmodel.DescriptionKey])
 			// newlines should be collapsed to a single space
-			assert.Equal(t, "SELECT 1 FROM dual", cfg[sqlmodel.SQLKey])
+			assert.Equal(t, "SELECT 1\nFROM dual", cfg[sqlmodel.SQLKey])
 		})
 
 		t.Run("EmptyList", func(t *testing.T) {

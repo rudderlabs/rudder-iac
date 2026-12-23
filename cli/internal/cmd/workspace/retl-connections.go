@@ -26,8 +26,8 @@ func newCmdViewRetlConnection() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "view <external-id>",
-		Short: "Show one RETL connection's endpoints and state",
-		Long:  "Shows the connection's ID, external ID, enabled state, and both endpoints by ID and name. Sync settings and mappings are not shown. A connection whose endpoints are missing from the catalog still renders, with the names blank.",
+		Short: "Show one RETL connection",
+		Long:  "Shows the connection's endpoints by ID and name, whether it is enabled, its schedule, sync behaviour, identifiers, mappings, event and constants. Sync settings and run history are not shown.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			defer func() {

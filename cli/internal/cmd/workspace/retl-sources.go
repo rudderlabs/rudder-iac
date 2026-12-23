@@ -3,11 +3,13 @@ package workspace
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/rudderlabs/rudder-iac/cli/internal/app"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/telemetry"
 	"github.com/rudderlabs/rudder-iac/cli/internal/lister"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/retl/connection"
+	"github.com/rudderlabs/rudder-iac/cli/internal/providers/retl/sqlmodel"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
 	"github.com/samber/lo"
 	"github.com/spf13/cobra"
@@ -25,6 +27,10 @@ var sourceKinds = lo.Map(connection.SourceKinds, func(k connection.SourceKind, _
 type allKinds struct {
 	provider lister.ListProvider
 	kinds    []string
+	// oneLineSQL puts each query on one line, for the list table's details pane.
+	// It is never set where the SQL is read back, because folding lines moves
+	// code into a "--" comment.
+	oneLineSQL bool
 }
 
 func (a allKinds) List(ctx context.Context, _ string, filters lister.Filters) ([]resources.ResourceData, error) {
@@ -36,6 +42,11 @@ func (a allKinds) List(ctx context.Context, _ string, filters lister.Filters) ([
 		}
 		for _, r := range rs {
 			r["kind"] = kind
+			if config, ok := r["config"].(map[string]any); ok && a.oneLineSQL {
+				if sql, ok := config[sqlmodel.SQLKey].(string); ok {
+					config[sqlmodel.SQLKey] = strings.Join(strings.Fields(sql), " ")
+				}
+			}
 			all = append(all, r)
 		}
 	}
@@ -60,8 +71,8 @@ func newCmdViewRetlSource() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "view <external-id>",
-		Short: "Show one RETL source in full",
-		Long:  "Shows what a source actually reads — its query or table, its primary key and the account it reads through — which is the part a list cannot show.",
+		Short: "Show one RETL source",
+		Long:  "Shows a source's definition: the query or table it reads and the ID of the account it reads through. The fields depend on the kind of source.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			defer func() {
@@ -115,7 +126,7 @@ func newCmdListRetlSources() *cobra.Command {
 			if jsonOutput {
 				format = lister.JSONFormat
 			}
-			l := lister.New(allKinds{provider: retlProvider, kinds: sourceKinds}, lister.WithFormat(format))
+			l := lister.New(allKinds{provider: retlProvider, kinds: sourceKinds, oneLineSQL: !jsonOutput}, lister.WithFormat(format))
 
 			return l.List(cmd.Context(), "retl-sources", nil)
 		},

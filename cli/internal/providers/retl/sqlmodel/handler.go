@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 
 	"github.com/go-viper/mapstructure/v2"
 	retlClient "github.com/rudderlabs/rudder-iac/api/client/retl"
@@ -284,15 +283,12 @@ func (h *Handler) List(ctx context.Context, hasExternalId *bool) ([]resources.Re
 	if err != nil {
 		return nil, fmt.Errorf("listing RETL sources: %w", err)
 	}
-	re := regexp.MustCompile(`\s+`)
 	var resourceData []resources.ResourceData
 	for _, source := range sources.Data {
 		cfg, err := retlClient.DecodeConfig[retlClient.RETLSQLModelConfig](source.Config)
 		if err != nil {
 			return nil, fmt.Errorf("decoding SQL model config for source %s: %w", source.ID, err)
 		}
-		// Replace newlines with spaces and collapse multiple spaces into one
-		sql := re.ReplaceAllString(cfg.Sql, " ")
 		resourceData = append(resourceData, resources.ResourceData{
 			IDKey:               source.ID,
 			ExternalIDKey:       source.ExternalID,
@@ -303,7 +299,7 @@ func (h *Handler) List(ctx context.Context, hasExternalId *bool) ([]resources.Re
 			UpdatedAtKey:        source.UpdatedAt,
 			"config": map[string]interface{}{
 				PrimaryKeyKey:  cfg.PrimaryKey,
-				SQLKey:         sql,
+				SQLKey:         cfg.Sql,
 				DescriptionKey: cfg.Description,
 			},
 		})

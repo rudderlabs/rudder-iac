@@ -288,6 +288,18 @@ func DefinitionType(accountDefinitionName string) (string, bool) {
 	return d.Type, ok
 }
 
+// MaskOptions returns a copy of an account's remote options that is safe to
+// print. It covers the secret keys of every definition, so a definition the CLI
+// does not register, or a secret of another auth mode that the API sends back,
+// is masked too.
+func MaskOptions(options map[string]any) map[string]any {
+	var keys []string
+	for _, d := range registeredAccounts {
+		keys = append(keys, d.SecretKeys...)
+	}
+	return secret.WrapUnknownSecrets(options, keys)
+}
+
 // secretKeys returns the secret field set of a registered account definition.
 // ok is false for an unregistered definition.
 func secretKeys(accountDefinitionName string) ([]string, bool) {

@@ -4,9 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"reflect"
-	"slices"
-	"sort"
 
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
 	"github.com/rudderlabs/rudder-iac/cli/internal/ui"
@@ -71,75 +68,17 @@ func (l *Lister) List(ctx context.Context, resourceType string, filters Filters)
 	}
 }
 
-// printResourceDetails prints every field of each resource as aligned
-// key/value lines. Unlike the table it needs no terminal: the table is a
-// bubbles TUI and fails outright without a TTY, which a detail view read from
-// a script or a pipe must not do.
-//
-// Identifying fields lead, in a fixed order, because a detail view is read
-// top-down; everything else follows alphabetically so two runs of the same
-// command print the same thing.
+// printResourceDetails prints every field of each resource, the way the table's
+// details pane does, and needs no terminal. Values are printed as they are, so
+// SQL keeps its operators and line breaks.
 func printResourceDetails(rs []resources.ResourceData) error {
-	lead := []string{"id", "externalId", "name", "kind", "enabled"}
-
 	for i, r := range rs {
 		if i > 0 {
-			fmt.Println()
+			ui.Println()
 		}
-
-		ordered := make([]string, 0, len(r))
-		for _, key := range lead {
-			if _, ok := r[key]; ok {
-				ordered = append(ordered, key)
-			}
-		}
-		rest := make([]string, 0, len(r))
-		for key := range r {
-			if !slices.Contains(lead, key) {
-				rest = append(rest, key)
-			}
-		}
-		sort.Strings(rest)
-		ordered = append(ordered, rest...)
-
-		width := 0
-		for _, key := range ordered {
-			if len(key) > width {
-				width = len(key)
-			}
-		}
-
-		for _, key := range ordered {
-			fmt.Printf("%-*s  %s\n", width, key, detailValue(r[key]))
-		}
+		ui.Print(ui.FormattedMap(r))
 	}
 	return nil
-}
-
-// detailValue renders one field. Nested values go through JSON rather than %v
-// so a config map reads as a config map and not as Go's map syntax.
-func detailValue(v any) string {
-	// A nil *time.Time satisfies fmt.Stringer and panics on String().
-	if rv := reflect.ValueOf(v); rv.Kind() == reflect.Ptr && rv.IsNil() {
-		return ""
-	}
-
-	switch typed := v.(type) {
-	case nil:
-		return ""
-	case string:
-		return typed
-	case fmt.Stringer:
-		return typed.String()
-	}
-
-	switch reflect.ValueOf(v).Kind() {
-	case reflect.Map, reflect.Slice, reflect.Array, reflect.Struct, reflect.Ptr:
-		if b, err := json.Marshal(v); err == nil {
-			return string(b)
-		}
-	}
-	return fmt.Sprintf("%v", v)
 }
 
 func printResourcesAsJSON(resources []resources.ResourceData) error {

@@ -3,7 +3,6 @@ package lister
 import (
 	"bytes"
 	"testing"
-	"time"
 
 	"github.com/charmbracelet/bubbles/table"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
@@ -51,10 +50,4 @@ func TestTableData_WhenRowsCarryKind_AddsKindColumn(t *testing.T) {
 
 	require.Equal(t, "Kind", columns[len(columns)-1].Title)
 	require.Equal(t, table.Row{"1", "src-1", "Users", "retl-source-table"}, rows[0])
-}
-
-func TestDetailValue_WhenNilPointer_IsEmpty(t *testing.T) {
-	var createdAt *time.Time
-
-	require.Equal(t, "", detailValue(createdAt))
 }

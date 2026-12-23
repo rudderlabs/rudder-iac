@@ -1,14 +1,20 @@
 package workspace
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
 	"testing"
 
-	apiClient "github.com/rudderlabs/rudder-iac/api/client"
+	"github.com/spf13/cobra"
+
+	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/telemetry/telemetrytest"
 	"github.com/rudderlabs/rudder-iac/cli/internal/lister"
-	"github.com/rudderlabs/rudder-iac/cli/internal/providers/workspace"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
+	"github.com/rudderlabs/rudder-iac/cli/internal/testutils"
+	"github.com/rudderlabs/rudder-iac/cli/internal/ui"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -26,9 +32,12 @@ func TestFindByExternalID(t *testing.T) {
 	t.Run("returns the single matching row", func(t *testing.T) {
 		t.Parallel()
 
-		got, err := findByExternalID(context.Background(), &fakeLister{rows: rows}, "retl-source-sql-model", "orders", "rETL source")
+		f := &fakeLister{rows: rows}
+
+		got, err := findByExternalID(context.Background(), f, "retl-source-sql-model", "orders", "rETL source")
 
 		require.NoError(t, err)
+		assert.Equal(t, lister.Filters{"hasExternalId": "true"}, f.filters)
 		assert.Equal(t, []resources.ResourceData{{"id": "src-2", "externalId": "orders", "name": "Orders"}}, got)
 	})
 
@@ -110,21 +119,69 @@ func TestOneResourceIgnoresTheQuery(t *testing.T) {
 	assert.Equal(t, []resources.ResourceData{row}, got)
 }
 
-// An account's resource data is what `accounts view` prints, so the secret
-// never being in it is the thing that keeps a password off the screen.
-func TestAccountResourceDataCarriesNoSecret(t *testing.T) {
-	t.Parallel()
+// useViewAPI serves one SQL model source and one account that the API echoes a
+// secret back for. It returns the queries the fake API answered.
+func useViewAPI(t *testing.T) *[]string {
+	t.Helper()
 
-	account := apiClient.Account{
-		ID:         "acc-1",
-		ExternalID: "analytics-pg",
-		Name:       "analytics-pg",
-		Options:    []byte(`{"host":"db.internal","port":5432}`),
+	testutils.UseFakeAPI(t)
+	telemetrytest.Record(t)
+	return serveBySourceType(t, map[string]string{
+		"/v2/accounts?":          `{"data":[{"id":"acc-1","externalId":"analytics-pg","name":"analytics-pg","definition":{"name":"SOURCE_POSTGRES","type":"postgres","category":"source"},"options":{"host":"db.internal","password":"hunter2-secret"}}],"paging":{}}`,
+		"/v2/retl-sources?model": `{"data":[{"id":"src-1","externalId":"users","name":"Users","sourceType":"model","sourceDefinitionName":"postgres","config":{"primaryKey":"id","sql":"SELECT id -- key\nFROM users WHERE age > 18"}}]}`,
+		"/v2/retl-sources?table": `{"data":[]}`,
+	})
+}
+
+// printed runs cmd and returns what it wrote, as text and as --json: the lister
+// writes the first through ui and the second straight to stdout.
+func printed(t *testing.T, newCmd func() *cobra.Command, args ...string) (string, string) {
+	t.Helper()
+
+	var text bytes.Buffer
+	ui.SetWriter(&text)
+	defer ui.RestoreWriter()
+	require.NoError(t, telemetrytest.Execute(newCmd(), []string{"workspace"}, args))
+
+	f, err := os.CreateTemp(t.TempDir(), "stdout")
+	require.NoError(t, err)
+	original := os.Stdout
+	os.Stdout = f
+	defer func() { os.Stdout = original }()
+	require.NoError(t, telemetrytest.Execute(newCmd(), []string{"workspace"}, append(args, "--json")))
+
+	out, err := os.ReadFile(f.Name())
+	require.NoError(t, err)
+	return text.String(), string(out)
+}
+
+func TestViewRetlSourcePrintsTheSQLThatRuns(t *testing.T) {
+	queries := useViewAPI(t)
+
+	text, jsonText := printed(t, NewCmdRetlSource, "view", "users")
+	for _, q := range *queries {
+		assert.Contains(t, q, "hasExternalId=true")
 	}
-	data := (&workspace.Account{Account: &account}).ToResourceData()
 
-	assert.Equal(t, "analytics-pg", data["externalId"], "a view addresses accounts by external id")
-	for _, secret := range []string{"password", "secret", "token", "secrets", "secretConfig"} {
-		assert.NotContains(t, data, secret)
+	assert.Contains(t, text, "SELECT id -- key\nFROM users WHERE age > 18")
+
+	var got struct {
+		Config struct {
+			SQL string `json:"sql"`
+		} `json:"config"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(jsonText), &got))
+	assert.Equal(t, "SELECT id -- key\nFROM users WHERE age > 18", got.Config.SQL)
+}
+
+func TestViewAccountMasksSecretsInOptions(t *testing.T) {
+	useViewAPI(t)
+
+	text, jsonText := printed(t, NewCmdAccounts, "view", "analytics-pg")
+
+	for _, out := range []string{text, jsonText} {
+		assert.Contains(t, out, "db.internal")
+		assert.Contains(t, out, "(unknown)")
+		assert.NotContains(t, out, "hunter2-secret")
 	}
 }

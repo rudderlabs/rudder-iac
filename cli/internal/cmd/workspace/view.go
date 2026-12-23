@@ -32,7 +32,9 @@ func findByExternalID(
 		return nil, fmt.Errorf("external id of the %s must not be empty", label)
 	}
 
-	rows, err := p.List(ctx, resourceType, nil)
+	// Only managed rows can match. Asking for them alone also keeps an unmanaged
+	// resource that cannot be decoded from breaking the lookup.
+	rows, err := p.List(ctx, resourceType, lister.Filters{"hasExternalId": "true"})
 	if err != nil {
 		return nil, err
 	}

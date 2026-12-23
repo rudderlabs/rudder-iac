@@ -1001,6 +1001,14 @@ func (h *Handler) List(ctx context.Context, hasExternalID *bool) ([]resources.Re
 			DestinationNameKey: destination,
 			EnabledKey:         conn.Enabled,
 			ExternalIDKey:      conn.ExternalID,
+			"schedule":         conn.Schedule,
+			"syncBehaviour":    conn.SyncBehaviour,
+			"identifiers":      conn.Identifiers,
+			"mappings":         conn.Mappings,
+			"event":            conn.Event,
+			"constants":        conn.Constants,
+			"createdAt":        conn.CreatedAt,
+			"updatedAt":        conn.UpdatedAt,
 		})
 	}
 	return result, nil

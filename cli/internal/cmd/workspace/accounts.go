@@ -1,11 +1,16 @@
 package workspace
 
 import (
+	"encoding/json"
+	"fmt"
+
 	"github.com/MakeNowJust/heredoc/v2"
 	"github.com/rudderlabs/rudder-iac/cli/internal/app"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/telemetry"
 	"github.com/rudderlabs/rudder-iac/cli/internal/lister"
+	"github.com/rudderlabs/rudder-iac/cli/internal/providers/accounts"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/workspace"
+	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
 	"github.com/spf13/cobra"
 )
 
@@ -50,9 +55,8 @@ func newCmdViewAccount() *cobra.Command {
 		Long: heredoc.Doc(`
 			Shows an account's definition and its non-secret options.
 
-			Secret values are never shown. The API does not return them, and
-			printing a placeholder where a password would be only suggests the
-			CLI could read it.
+			Secret values are never shown. A known secret key that the API sends
+			back in the options is masked.
 		`),
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
@@ -72,6 +76,10 @@ func newCmdViewAccount() *cobra.Command {
 				return err
 			}
 
+			if err := maskOptions(row[0]); err != nil {
+				return err
+			}
+
 			return lister.New(oneResource(row), lister.WithFormat(viewFormat(jsonOutput))).
 				List(cmd.Context(), workspace.AccountResourceType, nil)
 		},
@@ -79,6 +87,21 @@ func newCmdViewAccount() *cobra.Command {
 
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	return cmd
+}
+
+// maskOptions replaces an account row's raw options with a copy that is safe to
+// print.
+func maskOptions(row resources.ResourceData) error {
+	raw, ok := row["options"].(json.RawMessage)
+	if !ok || len(raw) == 0 {
+		return nil
+	}
+	var options map[string]any
+	if err := json.Unmarshal(raw, &options); err != nil {
+		return fmt.Errorf("reading account options: %w", err)
+	}
+	row["options"] = accounts.MaskOptions(options)
+	return nil
 }
 
 func newCmdListAccounts() *cobra.Command {

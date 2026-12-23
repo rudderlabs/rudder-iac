@@ -72,6 +72,11 @@ func renderField(key string, value any, indentLevel int, maxKeyWidth int) string
 		for _, subKey := range subKeys {
 			b.WriteString(renderField(subKey, v[subKey], indentLevel+1, maxKeyWidth))
 		}
+	} else if items, ok := value.([]any); ok && len(items) > 0 {
+		b.WriteString(fmt.Sprintf("%s%s:\n", indent, keyStr))
+		for _, item := range items {
+			b.WriteString(fmt.Sprintf("%s  - %s\n", indent, formatItem(item)))
+		}
 	} else {
 		currentKeyWidth := len(indent) + len(key)
 		padding := maxKeyWidth - currentKeyWidth
@@ -93,6 +98,24 @@ func renderField(key string, value any, indentLevel int, maxKeyWidth int) string
 		b.WriteString(fmt.Sprintf("%s%s: %s%s\n", indent, keyStr, strings.Repeat(" ", padding), valueStr))
 	}
 	return b.String()
+}
+
+// formatItem renders one list entry on a line; an object as "key: value" pairs.
+func formatItem(item any) string {
+	m, ok := item.(map[string]any)
+	if !ok {
+		return fmt.Sprintf("%v", item)
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	pairs := make([]string, len(keys))
+	for i, k := range keys {
+		pairs[i] = fmt.Sprintf("%s: %v", k, m[k])
+	}
+	return strings.Join(pairs, ", ")
 }
 
 // calculateMaxKeyWidth calculates the max key width for a given map.
