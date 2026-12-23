@@ -2,23 +2,26 @@ package workspace
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/rudderlabs/rudder-iac/cli/internal/app"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/telemetry"
 	"github.com/rudderlabs/rudder-iac/cli/internal/lister"
-	"github.com/rudderlabs/rudder-iac/cli/internal/providers/retl/sqlmodel"
-	"github.com/rudderlabs/rudder-iac/cli/internal/providers/retl/table"
+	"github.com/rudderlabs/rudder-iac/cli/internal/providers/retl/connection"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
+	"github.com/samber/lo"
 	"github.com/spf13/cobra"
 )
 
 // sourceKinds are the rETL source resource types this command lists, in the
-// order they are printed.
-var sourceKinds = []string{sqlmodel.ResourceType, table.ResourceType}
+// order they are printed. Derived, so a new kind cannot be left out.
+var sourceKinds = lo.Map(connection.SourceKinds, func(k connection.SourceKind, _ int) string {
+	return k.ResourceType
+})
 
 // allKinds lists several resource types as one set, tagging every row with the
-// kind it came from. Without the tag the --json output and the details pane
-// cannot say which rows are SQL models and which are tables.
+// kind it came from. Without the tag a merged list cannot say which rows are SQL
+// models and which are tables.
 type allKinds struct {
 	provider lister.ListProvider
 	kinds    []string
@@ -29,7 +32,7 @@ func (a allKinds) List(ctx context.Context, _ string, filters lister.Filters) ([
 	for _, kind := range a.kinds {
 		rs, err := a.provider.List(ctx, kind, filters)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("listing %s: %w", kind, err)
 		}
 		for _, r := range rs {
 			r["kind"] = kind

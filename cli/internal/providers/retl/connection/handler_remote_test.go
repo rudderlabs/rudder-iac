@@ -1,8 +1,10 @@
 package connection
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"testing"
 
@@ -271,7 +273,7 @@ func TestList(t *testing.T) {
 		},
 		{
 			IDKey:              "conn-2",
-			"name":             "",
+			"name":             "Users -> Bing Ads",
 			SourceIDKey:        "src-1",
 			SourceNameKey:      "Users",
 			DestinationIDKey:   "dst-object",
@@ -311,6 +313,36 @@ func TestListNamesAreBestEffort(t *testing.T) {
 		}, rows)
 	})
 
+	t.Run("a failed lookup keeps the other names and is reported on stderr", func(t *testing.T) {
+		mock := remoteClient([]retlClient.RETLConnection{remoteRow("conn-1", "", "src-1", "dst-1")})
+		h := NewHandler(noDestinations{mock}, importDir, testRegistry(t))
+
+		var rows []resources.ResourceData
+		stderr := captureStderr(t, func() {
+			var err error
+			rows, err = h.List(t.Context(), nil)
+			require.NoError(t, err)
+		})
+
+		require.Len(t, rows, 1)
+		assert.Equal(t, "Users -> dst-1", rows[0]["name"])
+		assert.Equal(t, "Users", rows[0][SourceNameKey])
+		assert.Contains(t, stderr, "could not list destinations, so their names are missing: forbidden")
+		assert.NotContains(t, stderr, "rETL sources")
+	})
+
+	t.Run("no connections means no lookups", func(t *testing.T) {
+		t.Parallel()
+
+		mock := remoteClient([]retlClient.RETLConnection{})
+
+		rows, err := remoteHandler(mock, t).List(t.Context(), nil)
+
+		require.NoError(t, err)
+		assert.Empty(t, rows)
+		assert.Zero(t, mock.SourceListCalls+mock.DestinationsCalls)
+	})
+
 	t.Run("an endpoint missing from the catalog leaves its name empty", func(t *testing.T) {
 		t.Parallel()
 
@@ -323,6 +355,29 @@ func TestListNamesAreBestEffort(t *testing.T) {
 		assert.Equal(t, "", rows[0][SourceNameKey])
 		assert.Equal(t, "Webhook", rows[0][DestinationNameKey])
 	})
+}
+
+type noDestinations struct{ *MockConnectionClient }
+
+func (noDestinations) GetDestinations(context.Context) ([]apiClient.Destination, error) {
+	return nil, errors.New("forbidden")
+}
+
+// captureStderr swaps the process stderr, so its callers must not run in parallel.
+func captureStderr(t *testing.T, run func()) string {
+	t.Helper()
+
+	f, err := os.CreateTemp(t.TempDir(), "stderr")
+	require.NoError(t, err)
+	original := os.Stderr
+	os.Stderr = f
+	defer func() { os.Stderr = original }()
+
+	run()
+
+	out, err := os.ReadFile(f.Name())
+	require.NoError(t, err)
+	return string(out)
 }
 
 func TestLoadResourcesFromRemote(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"testing"
 
+	"github.com/charmbracelet/bubbles/table"
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
 	"github.com/rudderlabs/rudder-iac/cli/internal/ui"
 	"github.com/stretchr/testify/require"
@@ -42,4 +43,11 @@ func TestPrintTableWithDetails_WhenNotATerminal_PrintsRowsInsteadOfFailing(t *te
 	require.Contains(t, out, "3MYZ9Yl1gHm2sUfbPH8KtIesEEX")
 	require.Contains(t, out, "google ads prod")
 	require.Contains(t, out, "ID")
+}
+
+func TestTableData_WhenRowsCarryKind_AddsKindColumn(t *testing.T) {
+	columns, rows := tableData([]resources.ResourceData{{"id": "src-1", "name": "Users", "kind": "retl-source-table"}}, nil)
+
+	require.Equal(t, "Kind", columns[len(columns)-1].Title)
+	require.Equal(t, table.Row{"1", "src-1", "Users", "retl-source-table"}, rows[0])
 }
