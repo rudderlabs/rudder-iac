@@ -190,6 +190,9 @@ func (r *RudderRETLStore) GetSync(ctx context.Context, connectionID, syncID stri
 	if err := json.Unmarshal(resp, &sync); err != nil {
 		return nil, fmt.Errorf("unmarshalling response: %w: %w", ErrInvalidResponse, err)
 	}
+	if sync.ID != syncID {
+		return nil, fmt.Errorf("getting sync %q for connection %q: %w: got run %q", syncID, connectionID, ErrInvalidResponse, sync.ID)
+	}
 	return &sync, nil
 }
 

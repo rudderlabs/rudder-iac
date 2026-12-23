@@ -106,15 +106,13 @@ func TestRETLConnectionsApply(t *testing.T) {
 	// The fixture's warehouse host does not resolve, so the run delivers
 	// nothing. Only the start and stop calls are under test.
 	t.Run("start and stop a sync", func(t *testing.T) {
-		var (
-			out []byte
-			err error
-		)
+		var out []byte
 		// The data plane registers a new source some time after apply.
-		require.Eventually(t, func() bool {
+		require.EventuallyWithT(t, func(c *assert.CollectT) {
+			var err error
 			out, err = executor.Execute(cliBinPath, "retl-connections", "sync", model.externalID, "--wait=false")
-			return err == nil
-		}, 2*time.Minute, 10*time.Second, "sync did not start")
+			assert.NoError(c, err, "sync did not start: %s", out)
+		}, 2*time.Minute, 10*time.Second)
 
 		stopOut, stopErr := executor.Execute(cliBinPath, "retl-connections", "stop", model.externalID)
 		require.NoError(t, stopErr, "stop failed: %s", stopOut)

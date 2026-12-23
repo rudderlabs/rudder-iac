@@ -130,18 +130,3 @@ func (m *MockConnectionClient) GetDestinations(_ context.Context) ([]apiClient.D
 	}
 	return m.Destinations, nil
 }
-
-// Sync operations are part of RETLStore; the connection handler does not use them.
-func (m *MockConnectionClient) StartSync(_ context.Context, _ string, _ retlClient.SyncType) (*retlClient.StartSyncResponse, error) {
-	return nil, nil
-}
-
-func (m *MockConnectionClient) StopSync(_ context.Context, _ string) error { return nil }
-
-func (m *MockConnectionClient) ListSyncs(_ context.Context, _ string, _ retlClient.ListSyncsRequest) (*retlClient.SyncsPage, error) {
-	return nil, nil
-}
-
-func (m *MockConnectionClient) GetSync(_ context.Context, _, _ string) (*retlClient.Sync, error) {
-	return nil, nil
-}

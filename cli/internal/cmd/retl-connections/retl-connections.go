@@ -9,9 +9,8 @@ import (
 	"fmt"
 	"strings"
 
+	retlClient "github.com/rudderlabs/rudder-iac/api/client/retl"
 	"github.com/rudderlabs/rudder-iac/cli/internal/app"
-	"github.com/rudderlabs/rudder-iac/cli/internal/lister"
-	"github.com/rudderlabs/rudder-iac/cli/internal/providers/retl/connection"
 	"github.com/spf13/cobra"
 )
 
@@ -37,19 +36,32 @@ func resolveConnection(ctx context.Context, d app.Deps, externalID string) (stri
 		return "", fmt.Errorf("external ID cannot be empty")
 	}
 
-	rows, err := d.Providers().RETL.List(ctx, connection.ResourceType, lister.Filters{"hasExternalId": "true"})
-	if err != nil {
-		return "", fmt.Errorf("listing rETL connections: %w", err)
-	}
-
-	for _, row := range rows {
-		if row[connection.ExternalIDKey] == externalID {
-			id, ok := row[connection.IDKey].(string)
-			if !ok || id == "" {
+	// The store rather than the provider's List, which also reads every source
+	// and destination to name rows that are not shown here.
+	var (
+		store   = retlClient.NewRudderRETLStore(d.Client())
+		managed = true
+	)
+	for page := 1; ; page++ {
+		result, err := store.ListConnections(ctx, &retlClient.ListRETLConnectionsRequest{
+			HasExternalID: &managed,
+			Page:          page,
+			PageSize:      100,
+		})
+		if err != nil {
+			return "", fmt.Errorf("listing rETL connections: %w", err)
+		}
+		for _, conn := range result.Data {
+			if conn.ExternalID != externalID {
+				continue
+			}
+			if conn.ID == "" {
 				return "", fmt.Errorf("rETL connection %q has no id", externalID)
 			}
-			return id, nil
+			return conn.ID, nil
+		}
+		if result.Paging.Next == "" {
+			return "", fmt.Errorf("no rETL connection with external id %q in this workspace", externalID)
 		}
 	}
-	return "", fmt.Errorf("no rETL connection with external id %q in this workspace", externalID)
 }
