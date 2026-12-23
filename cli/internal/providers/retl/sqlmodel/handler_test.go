@@ -1263,7 +1263,6 @@ func TestSQLModelHandler(t *testing.T) {
 			require.True(t, ok, "config should be a map")
 			assert.Equal(t, "id", cfg[sqlmodel.PrimaryKeyKey])
 			assert.Equal(t, "desc", cfg[sqlmodel.DescriptionKey])
-			// newlines should be collapsed to a single space
 			assert.Equal(t, "SELECT 1\nFROM dual", cfg[sqlmodel.SQLKey])
 		})
 

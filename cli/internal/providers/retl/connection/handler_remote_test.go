@@ -270,14 +270,6 @@ func TestList(t *testing.T) {
 			DestinationNameKey: "Webhook",
 			EnabledKey:         true,
 			ExternalIDKey:      "users-to-webhook",
-			"schedule":         managed.Schedule,
-			"syncBehaviour":    managed.SyncBehaviour,
-			"identifiers":      managed.Identifiers,
-			"mappings":         managed.Mappings,
-			"event":            managed.Event,
-			"constants":        managed.Constants,
-			"createdAt":        managed.CreatedAt,
-			"updatedAt":        managed.UpdatedAt,
 		},
 		{
 			IDKey:              "conn-2",
@@ -288,14 +280,6 @@ func TestList(t *testing.T) {
 			DestinationNameKey: "Bing Ads",
 			EnabledKey:         false,
 			ExternalIDKey:      "",
-			"schedule":         unmanaged.Schedule,
-			"syncBehaviour":    unmanaged.SyncBehaviour,
-			"identifiers":      unmanaged.Identifiers,
-			"mappings":         unmanaged.Mappings,
-			"event":            unmanaged.Event,
-			"constants":        unmanaged.Constants,
-			"createdAt":        unmanaged.CreatedAt,
-			"updatedAt":        unmanaged.UpdatedAt,
 		},
 	}, rows)
 }
@@ -337,8 +321,7 @@ func TestListNamesAreBestEffort(t *testing.T) {
 	t.Run("an unreadable catalog still lists every connection", func(t *testing.T) {
 		t.Parallel()
 
-		row := remoteRow("conn-1", "users-to-webhook", "src-1", "dst-1")
-		mock := remoteClient([]retlClient.RETLConnection{row})
+		mock := remoteClient([]retlClient.RETLConnection{remoteRow("conn-1", "users-to-webhook", "src-1", "dst-1")})
 		mock.EndpointsErr = errors.New("forbidden")
 
 		rows, err := remoteHandler(mock, t).List(t.Context(), nil)
@@ -354,14 +337,6 @@ func TestListNamesAreBestEffort(t *testing.T) {
 				DestinationNameKey: "",
 				EnabledKey:         true,
 				ExternalIDKey:      "users-to-webhook",
-				"schedule":         row.Schedule,
-				"syncBehaviour":    row.SyncBehaviour,
-				"identifiers":      row.Identifiers,
-				"mappings":         row.Mappings,
-				"event":            row.Event,
-				"constants":        row.Constants,
-				"createdAt":        row.CreatedAt,
-				"updatedAt":        row.UpdatedAt,
 			},
 		}, rows)
 	})

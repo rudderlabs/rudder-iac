@@ -13,7 +13,7 @@ import (
 
 // externalIDKey is the field every managed resource carries to name itself in a
 // spec. A view addresses resources the way an author wrote them, not by the
-// remote id, which is what sync, stop and syncs view already do.
+// remote id.
 const externalIDKey = "externalId"
 
 // findByExternalID picks one resource out of a kind's listing. The providers
@@ -79,8 +79,8 @@ func warnLookup(what string, err error) {
 	fmt.Fprintln(os.Stderr, ui.Warning(fmt.Sprintf("could not %s: %s", what, err)))
 }
 
-// viewFormat maps the --json flag onto the detailed renderer, which unlike the
-// table needs no TTY.
+// viewFormat maps the --json flag onto the detailed renderer, which prints
+// every field; the table prints only a few columns.
 func viewFormat(jsonOutput bool) lister.OutputFormat {
 	if jsonOutput {
 		return lister.JSONFormat

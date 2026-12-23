@@ -5,7 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
+	"maps"
+	"slices"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -103,8 +104,7 @@ func TestFindByExternalIDRefusesAnAmbiguousID(t *testing.T) {
 func TestViewFormat(t *testing.T) {
 	t.Parallel()
 
-	// The detailed form, not the table: the table is a bubbles TUI and fails
-	// outright without a TTY, which a view read from a pipe must not do.
+	// The detailed form, not the table, which shows only a few of the fields.
 	assert.Equal(t, lister.DetailedFormat, viewFormat(false))
 	assert.Equal(t, lister.JSONFormat, viewFormat(true))
 }
@@ -123,13 +123,18 @@ const (
 	accountBody = `{"id":"acc-1","externalId":"analytics-pg","name":"Analytics PG","definition":{"name":"SOURCE_POSTGRES","type":"postgres","category":"source"},"options":{"host":"db.internal","password":"hunter2-secret"}}`
 	// The second source is unmanaged and the third reads through another account.
 	modelSourcesBody = `{"data":[` +
-		`{"id":"src-1","externalId":"users","name":"Users","accountId":"acc-1","sourceType":"model","sourceDefinitionName":"postgres","config":{"primaryKey":"id","sql":"SELECT id -- key\nFROM users WHERE age > 18"}},` +
+		`{"id":"src-1","externalId":"users","name":"Users","accountId":"acc-1","sourceType":"model","sourceDefinitionName":"postgres","config":{"primaryKey":"id","sql":"SELECT id\n-- adults only\nFROM users WHERE age > 18"}},` +
 		`{"id":"src-2","name":"Scratch","accountId":"acc-1","sourceType":"model","sourceDefinitionName":"postgres","config":{"primaryKey":"id","sql":"select 1"}},` +
 		`{"id":"src-3","externalId":"other","name":"Other","accountId":"acc-2","sourceType":"model","sourceDefinitionName":"postgres","config":{"primaryKey":"id","sql":"select 1"}}]}`
 )
 
-// useViewAPI serves the sources and one account that the API echoes a secret
-// back for. A path left out of the answers fails. It returns the queries the
+const connectionBody = `{"id":"conn-1","externalId":"users-to-webhook","sourceId":"src-1","destinationId":"dst-1","enabled":true,` +
+	`"schedule":{"type":"basic","everyMinutes":30},"syncBehaviour":"upsert","identifiers":[{"from":"id","to":"userId"}],` +
+	`"mappings":[{"from":"email","to":"traits.email"}],"object":"Contact","cursorColumn":"updated_at",` +
+	`"destinationConfig":{"apiToken":"hunter2-secret"}}`
+
+// useViewAPI serves the sources, one connection, and one account that the API
+// echoes a secret back for. A path left out of the answers fails. It returns the queries the
 // fake API answered.
 func useViewAPI(t *testing.T, without ...string) *[]string {
 	t.Helper()
@@ -137,10 +142,14 @@ func useViewAPI(t *testing.T, without ...string) *[]string {
 	testutils.UseFakeAPI(t)
 	telemetrytest.Record(t)
 	bodies := map[string]string{
-		"/v2/accounts?":          `{"data":[` + accountBody + `],"paging":{}}`,
-		"/v2/accounts/acc-1?":    accountBody,
-		"/v2/retl-sources?model": modelSourcesBody,
-		"/v2/retl-sources?table": `{"data":[]}`,
+		"/v2/accounts?":                `{"data":[` + accountBody + `],"paging":{}}`,
+		"/v2/accounts/acc-1?":          accountBody,
+		"/v2/retl-sources?model":       modelSourcesBody,
+		"/v2/retl-sources?table":       `{"data":[]}`,
+		"/v2/retl-connections?":        `{"data":[` + connectionBody + `],"paging":{}}`,
+		"/v2/retl-connections/conn-1?": connectionBody,
+		"/v2/destinations?":            `{"destinations":[{"id":"dst-1","name":"Webhook"}],"paging":{}}`,
+		"/v2/retl-sources?":            modelSourcesBody,
 	}
 	for _, path := range without {
 		delete(bodies, path)
@@ -158,16 +167,10 @@ func printed(t *testing.T, newCmd func() *cobra.Command, args ...string) (string
 	defer ui.RestoreWriter()
 	require.NoError(t, telemetrytest.Execute(newCmd(), []string{"workspace"}, args))
 
-	f, err := os.CreateTemp(t.TempDir(), "stdout")
-	require.NoError(t, err)
-	original := os.Stdout
-	os.Stdout = f
-	defer func() { os.Stdout = original }()
-	require.NoError(t, telemetrytest.Execute(newCmd(), []string{"workspace"}, append(args, "--json")))
-
-	out, err := os.ReadFile(f.Name())
-	require.NoError(t, err)
-	return text.String(), string(out)
+	out := testutils.CaptureStdout(t, func() {
+		require.NoError(t, telemetrytest.Execute(newCmd(), []string{"workspace"}, append(args, "--json")))
+	})
+	return text.String(), out
 }
 
 func TestViewRetlSourcePrintsTheSQLThatRuns(t *testing.T) {
@@ -181,7 +184,7 @@ func TestViewRetlSourcePrintsTheSQLThatRuns(t *testing.T) {
 		}
 	}
 
-	assert.Contains(t, text, "SELECT id -- key\nFROM users WHERE age > 18")
+	assert.Contains(t, text, "SELECT id\n-- adults only\nFROM users WHERE age > 18")
 
 	var got struct {
 		Config struct {
@@ -189,7 +192,7 @@ func TestViewRetlSourcePrintsTheSQLThatRuns(t *testing.T) {
 		} `json:"config"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(jsonText), &got))
-	assert.Equal(t, "SELECT id -- key\nFROM users WHERE age > 18", got.Config.SQL)
+	assert.Equal(t, "SELECT id\n-- adults only\nFROM users WHERE age > 18", got.Config.SQL)
 }
 
 func TestViewAccountMasksSecretsInOptions(t *testing.T) {
@@ -218,7 +221,7 @@ func TestViewRetlSourceStillPrintsWhenTheAccountLookupFails(t *testing.T) {
 	useViewAPI(t, "/v2/accounts/acc-1?")
 
 	var text, jsonText string
-	stderr := captureStderr(t, func() {
+	stderr := testutils.CaptureStderr(t, func() {
 		text, jsonText = printed(t, NewCmdRetlSource, "view", "users")
 	})
 
@@ -248,7 +251,7 @@ func TestViewAccountStillPrintsWhenTheSourceLookupFails(t *testing.T) {
 	useViewAPI(t, "/v2/retl-sources?table")
 
 	var text, jsonText string
-	stderr := captureStderr(t, func() {
+	stderr := testutils.CaptureStderr(t, func() {
 		text, jsonText = printed(t, NewCmdAccounts, "view", "analytics-pg")
 	})
 
@@ -257,19 +260,62 @@ func TestViewAccountStillPrintsWhenTheSourceLookupFails(t *testing.T) {
 	assert.Contains(t, stderr, "could not list the rETL sources that use this account")
 }
 
-// captureStderr swaps the process stderr, so its callers must not run in parallel.
-func captureStderr(t *testing.T, run func()) string {
-	t.Helper()
+func TestViewRetlConnectionShowsItsConfiguration(t *testing.T) {
+	useViewAPI(t)
 
-	f, err := os.CreateTemp(t.TempDir(), "stderr")
+	text, jsonText := printed(t, NewCmdRetlConnections, "view", "users-to-webhook")
+
+	for _, want := range []string{"from: email, to: traits.email", "everyMinutes:", "30", "Contact", "updated_at"} {
+		assert.Contains(t, text, want)
+	}
+	assert.NotContains(t, text+jsonText, "hunter2-secret")
+
+	var got struct {
+		Schedule     map[string]any      `json:"schedule"`
+		Mappings     []map[string]string `json:"mappings"`
+		Object       string              `json:"object"`
+		CursorColumn string              `json:"cursorColumn"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(jsonText), &got))
+	assert.Equal(t, map[string]any{"type": "basic", "everyMinutes": float64(30)}, got.Schedule)
+	assert.Equal(t, []map[string]string{{"from": "email", "to": "traits.email"}}, got.Mappings)
+	assert.Equal(t, "Contact", got.Object)
+	assert.Equal(t, "updated_at", got.CursorColumn)
+}
+
+// The table's details pane prints every field of a row, so a long field on the
+// list rows pushes the table off the screen.
+func TestListRetlConnectionsLeavesOutTheViewFields(t *testing.T) {
+	useViewAPI(t)
+
+	_, jsonText := printed(t, NewCmdRetlConnections, "list")
+
+	var row map[string]any
+	require.NoError(t, json.Unmarshal([]byte(jsonText), &row))
+	assert.ElementsMatch(t, []string{
+		"id", "name", "externalId", "enabled", "sourceId", "sourceName", "destinationId", "destinationName", "skipped",
+	}, slices.Collect(maps.Keys(row)))
+}
+
+// Folding lines moves code into a "--" comment, so it is done only for the list
+// table's details pane, never where the SQL is read back.
+func TestRetlSourceSQLIsFoldedOnlyForTheListTable(t *testing.T) {
+	useViewAPI(t)
+
+	const written = `"sql":"SELECT id\n-- adults only\nFROM users WHERE age \u003e 18"`
+
+	_, listJSON := printed(t, NewCmdRetlSource, "list")
+	assert.Contains(t, listJSON, written)
+	viewText, viewJSON := printed(t, NewCmdRetlSource, "view", "users")
+	assert.Contains(t, viewText, "SELECT id\n-- adults only\nFROM users WHERE age > 18")
+	assert.Contains(t, viewJSON, written)
+
+	// The static table prints no SQL, so the fold is checked where the rows are
+	// made.
+	f := &fakeLister{rows: map[string][]resources.ResourceData{
+		"sql": {{"config": map[string]any{"sql": "SELECT id\n-- adults only\nFROM users"}}},
+	}}
+	rows, err := allKinds{provider: f, kinds: []string{"sql"}, oneLineSQL: true}.List(context.Background(), "", nil)
 	require.NoError(t, err)
-	original := os.Stderr
-	os.Stderr = f
-	defer func() { os.Stderr = original }()
-
-	run()
-
-	out, err := os.ReadFile(f.Name())
-	require.NoError(t, err)
-	return string(out)
+	assert.Equal(t, map[string]any{"sql": "SELECT id -- adults only FROM users"}, rows[0]["config"])
 }

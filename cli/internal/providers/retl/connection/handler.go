@@ -1001,14 +1001,6 @@ func (h *Handler) List(ctx context.Context, hasExternalID *bool) ([]resources.Re
 			DestinationNameKey: destination,
 			EnabledKey:         conn.Enabled,
 			ExternalIDKey:      conn.ExternalID,
-			"schedule":         conn.Schedule,
-			"syncBehaviour":    conn.SyncBehaviour,
-			"identifiers":      conn.Identifiers,
-			"mappings":         conn.Mappings,
-			"event":            conn.Event,
-			"constants":        conn.Constants,
-			"createdAt":        conn.CreatedAt,
-			"updatedAt":        conn.UpdatedAt,
 		}
 		// The rows apply and import pass over are listed like any other, so the
 		// reason goes on the row. With a catalog missing it cannot be known.

@@ -1,10 +1,12 @@
 package workspace
 
 import (
+	retlClient "github.com/rudderlabs/rudder-iac/api/client/retl"
 	"github.com/rudderlabs/rudder-iac/cli/internal/app"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/telemetry"
 	"github.com/rudderlabs/rudder-iac/cli/internal/lister"
 	"github.com/rudderlabs/rudder-iac/cli/internal/providers/retl/connection"
+	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
 	"github.com/spf13/cobra"
 )
 
@@ -27,7 +29,7 @@ func newCmdViewRetlConnection() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "view <external-id>",
 		Short: "Show one RETL connection",
-		Long:  "Shows the connection's endpoints by ID and name, whether it is enabled, its schedule, sync behaviour, identifiers, mappings, event and constants. Sync settings and run history are not shown.",
+		Long:  "Shows the connection's endpoints by ID and name, whether it is enabled, its schedule, sync behaviour, identifiers, mappings, event, constants, object and cursor column. The destination config, sync settings and run history are not shown.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			defer func() {
@@ -47,6 +49,14 @@ func newCmdViewRetlConnection() *cobra.Command {
 				return err
 			}
 
+			// The list rows stay short, so what only the view shows is read here.
+			id, _ := row[0]["id"].(string)
+			conn, err := retlClient.NewRudderRETLStore(d.Client()).GetConnection(cmd.Context(), id)
+			if err != nil {
+				return err
+			}
+			addConnectionDetails(row[0], conn)
+
 			return lister.New(oneResource(row), lister.WithFormat(viewFormat(jsonOutput))).
 				List(cmd.Context(), connection.ResourceType, nil)
 		},
@@ -54,6 +64,26 @@ func newCmdViewRetlConnection() *cobra.Command {
 
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	return cmd
+}
+
+// addConnectionDetails adds the fields only a view shows. destinationConfig is
+// left out on purpose: each integration defines it, so it cannot be vouched free
+// of secrets.
+func addConnectionDetails(row resources.ResourceData, conn *retlClient.RETLConnection) {
+	row["schedule"] = conn.Schedule
+	row["syncBehaviour"] = conn.SyncBehaviour
+	row["identifiers"] = conn.Identifiers
+	row["mappings"] = conn.Mappings
+	row["event"] = conn.Event
+	row["constants"] = conn.Constants
+	row["createdAt"] = conn.CreatedAt
+	row["updatedAt"] = conn.UpdatedAt
+	if conn.Object != "" {
+		row["object"] = conn.Object
+	}
+	if conn.CursorColumn != "" {
+		row["cursorColumn"] = conn.CursorColumn
+	}
 }
 
 func newCmdListRetlConnections() *cobra.Command {

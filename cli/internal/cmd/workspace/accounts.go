@@ -56,7 +56,7 @@ func newCmdViewAccount() *cobra.Command {
 		Short: "Show one account in full",
 		Long: heredoc.Doc(`
 			Shows an account's definition, its non-secret options and the rETL sources
-			that use it.
+			that use it. SQL model and table sources are the ones looked up.
 
 			Secret values are never shown. A known secret key that the API sends
 			back in the options is masked.
