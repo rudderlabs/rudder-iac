@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 var priorityFields = []string{"id", "name", "createdAt", "updatedAt"}
@@ -180,5 +181,30 @@ func normalize(value any) any {
 	if err := decoder.Decode(&result); err != nil {
 		return value
 	}
-	return result
+	return stripControl(result)
+}
+
+// stripControl removes control characters, so a value from the API cannot send
+// escape sequences to the terminal. Line breaks and tabs stay, for SQL.
+func stripControl(value any) any {
+	switch v := value.(type) {
+	case string:
+		return strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) && r != '\n' && r != '\t' {
+				return -1
+			}
+			return r
+		}, v)
+	case []any:
+		for i := range v {
+			v[i] = stripControl(v[i])
+		}
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, item := range v {
+			out[stripControl(k).(string)] = stripControl(item)
+		}
+		return out
+	}
+	return value
 }

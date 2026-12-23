@@ -393,3 +393,32 @@ func TestSourceListingFoldsSQLOnlyForTheTable(t *testing.T) {
 	assert.Equal(t, allKinds{provider: p, kinds: sourceKinds}, sources)
 	assert.Equal(t, lister.JSONFormat, format)
 }
+
+func TestMaskOptions(t *testing.T) {
+	row := func(definition string) resources.ResourceData {
+		return resources.ResourceData{
+			"definition": map[string]string{"name": definition},
+			"options":    json.RawMessage(`{"accountNumber":9007199254740993,"token":"hunter2-secret","auth":{"password":"hunter2-secret"}}`),
+		}
+	}
+
+	t.Run("an unregistered definition has every value masked", func(t *testing.T) {
+		got := row("SOURCE_UNKNOWN")
+		require.NoError(t, maskOptions(got))
+
+		out, err := json.Marshal(got["options"])
+		require.NoError(t, err)
+		assert.NotContains(t, string(out), "hunter2-secret")
+		assert.NotContains(t, string(out), "9007199254740993")
+		assert.Contains(t, string(out), `"token"`)
+	})
+
+	t.Run("a large number keeps its precision", func(t *testing.T) {
+		got := row("SOURCE_POSTGRES")
+		require.NoError(t, maskOptions(got))
+
+		out, err := json.Marshal(got["options"])
+		require.NoError(t, err)
+		assert.Contains(t, string(out), "9007199254740993")
+	})
+}

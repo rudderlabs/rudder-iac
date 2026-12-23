@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -59,7 +60,8 @@ func newCmdViewAccount() *cobra.Command {
 			that use it. SQL model and table sources are the ones looked up.
 
 			Secret values are never shown. A known secret key that the API sends
-			back in the options is masked.
+			back in the options is masked. For a definition the CLI does not
+			manage, every option value is masked.
 		`),
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
@@ -130,10 +132,14 @@ func maskOptions(row resources.ResourceData) error {
 		return nil
 	}
 	var options map[string]any
-	if err := json.Unmarshal(raw, &options); err != nil {
+	// Numbers stay as written: as a float64, a large ID loses precision.
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if err := decoder.Decode(&options); err != nil {
 		return fmt.Errorf("reading account options: %w", err)
 	}
-	row["options"] = accounts.MaskOptions(options)
+	definition, _ := row["definition"].(map[string]string)
+	row["options"] = accounts.MaskOptions(definition["name"], options)
 	return nil
 }
 
