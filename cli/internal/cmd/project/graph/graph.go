@@ -1,0 +1,169 @@
+package graph
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/MakeNowJust/heredoc/v2"
+	"github.com/rudderlabs/rudder-iac/cli/internal/app"
+	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/telemetry"
+	"github.com/rudderlabs/rudder-iac/cli/internal/config"
+	"github.com/rudderlabs/rudder-iac/cli/internal/logger"
+	"github.com/rudderlabs/rudder-iac/cli/internal/project"
+	"github.com/rudderlabs/rudder-iac/cli/internal/projectgraph"
+	"github.com/rudderlabs/rudder-iac/cli/internal/validation/renderer"
+	"github.com/spf13/cobra"
+)
+
+var graphLog = logger.New("root", logger.Attr{
+	Key:   "cmd",
+	Value: "graph",
+})
+
+// errDisabled names both variables, because the per-flag one is ignored without
+// the umbrella one.
+var errDisabled = errors.New("this command is experimental: set RUDDERSTACK_CLI_EXPERIMENTAL=true and RUDDERSTACK_X_GRAPH=true")
+
+func NewCmdGraph() *cobra.Command {
+	var (
+		location string
+		varFiles []string
+	)
+
+	cmd := &cobra.Command{
+		Use:   "graph",
+		Short: "Print the project's resource graph and diagnostics as JSON (experimental)",
+		Long: heredoc.Doc(`
+			Loads the project, builds its resource graph and prints the resources,
+			their dependencies and any validation diagnostics as a single JSON
+			document on stdout.
+
+			Each node carries the resource's resolved data, with references
+			replaced by URNs and secrets masked. Each edge names the field in
+			that data that creates it. File paths are relative to the project
+			directory.
+
+			Like 'validate', this command needs no credentials and never calls
+			the RudderStack API. Every variable the specs use must be defined,
+			or the graph is empty and "diagnostics" lists what is missing.
+
+			A project that fails validation still produces output, so the exit
+			code is zero whenever the JSON was written. Check "diagnostics" for
+			errors before relying on the graph.
+
+			This command is EXPERIMENTAL and its output may change. To enable
+			it, set both:
+			  RUDDERSTACK_CLI_EXPERIMENTAL=true
+			  RUDDERSTACK_X_GRAPH=true
+		`),
+		Example: heredoc.Doc(`
+			$ rudder-cli graph --location ./specs
+			$ rudder-cli graph | jq '.nodes[] | select(.type == "event")'
+		`),
+		Args:   cobra.NoArgs,
+		Hidden: true,
+		PreRunE: func(*cobra.Command, []string) error {
+			if !config.GetConfig().ExperimentalFlags.Graph {
+				return errDisabled
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, _ []string) (err error) {
+			graphLog.Debug("graph", "location", location)
+
+			defer func() {
+				telemetry.TrackCommand(telemetry.CommandName(cmd), err)
+			}()
+
+			payload, err := load(location, varFiles)
+			if err != nil {
+				return err
+			}
+
+			encoder := json.NewEncoder(cmd.OutOrStdout())
+			encoder.SetIndent("", "  ")
+			// Transformation code is unreadable with its operators escaped.
+			encoder.SetEscapeHTML(false)
+			if err := encoder.Encode(payload); err != nil {
+				return fmt.Errorf("encoding graph: %w", err)
+			}
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVarP(&location, "location", "l", ".", "Path to the directory containing the project files or a specific file")
+	cmd.Flags().StringArrayVar(&varFiles, "var-file", nil, "Path to a variable file ending in .vars.yaml or .vars.yml (repeatable; later files take priority)")
+	return cmd
+}
+
+func load(location string, varFiles []string) (projectgraph.Payload, error) {
+	// Loading by absolute path gives every reported path the same prefix, which
+	// Build then removes, however the user spelled the location.
+	location, err := filepath.Abs(location)
+	if err != nil {
+		return projectgraph.Payload{}, fmt.Errorf("resolving location: %w", err)
+	}
+
+	root := location
+	if info, err := os.Stat(location); err == nil && !info.IsDir() {
+		root = filepath.Dir(location)
+	}
+
+	deps, err := app.NewOfflineDeps()
+	if err != nil {
+		return projectgraph.Payload{}, fmt.Errorf("initialising dependencies: %w", err)
+	}
+
+	projectOpts, err := app.NewProjectOptions(varFiles)
+	if err != nil {
+		return projectgraph.Payload{}, err
+	}
+
+	capture := renderer.NewCaptureRenderer()
+	p := deps.NewProject(append(projectOpts, project.WithRenderer(capture))...)
+
+	// A load failure is the normal case for an editor: the user is mid-edit.
+	// The reasons are already in the captured diagnostics, so keep going and
+	// report them in the payload rather than aborting.
+	if err := p.Load(location); err != nil {
+		graphLog.Debug("project load reported failures", "error", err)
+	}
+
+	// Empty on a project that failed syntax validation, since no spec was ever
+	// loaded into the providers.
+	graph, err := p.ResourceGraph()
+	if err != nil {
+		graphLog.Debug("building resource graph", "error", err)
+		graph = nil
+	}
+
+	payload, err := projectgraph.Build(graph, capture.Diagnostics(), sourceLocations(p), app.GetVersion(), root)
+	if err != nil {
+		return projectgraph.Payload{}, fmt.Errorf("building graph output: %w", err)
+	}
+	return payload, nil
+}
+
+// sourceLocations pulls per-URN positions off the project when it tracks them,
+// and returns nothing when it does not, so the payload degrades to a graph
+// without file positions rather than failing.
+func sourceLocations(p project.Project) map[string]projectgraph.Location {
+	locator, ok := p.(project.SourceLocator)
+	if !ok {
+		return nil
+	}
+
+	locations := make(map[string]projectgraph.Location)
+	for urn, loc := range locator.SourceLocations() {
+		locations[urn] = projectgraph.Location{
+			File:   loc.File,
+			Line:   loc.Line,
+			Column: loc.Column,
+		}
+	}
+
+	return locations
+}

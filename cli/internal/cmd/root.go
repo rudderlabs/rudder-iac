@@ -21,6 +21,7 @@ import (
 	importcmd "github.com/rudderlabs/rudder-iac/cli/internal/cmd/import"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/project/apply"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/project/destroy"
+	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/project/graph"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/project/migrate"
 	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/project/validate"
 	retlconnection "github.com/rudderlabs/rudder-iac/cli/internal/cmd/retl-connections"
@@ -68,6 +69,7 @@ func recovery() {
 var (
 	debugCmd        *cobra.Command
 	experimentalCmd *cobra.Command
+	graphCmd        *cobra.Command
 	datagraphCmd    *cobra.Command
 )
 
@@ -96,6 +98,8 @@ func init() {
 
 	rootCmd.AddCommand(apply.NewCmdApply())
 	rootCmd.AddCommand(validate.NewCmdValidate())
+	graphCmd = graph.NewCmdGraph()
+	rootCmd.AddCommand(graphCmd)
 	rootCmd.AddCommand(destroy.NewCmdDestroy())
 	rootCmd.AddCommand(migrate.NewCmdMigrate())
 
@@ -135,6 +139,10 @@ func initConfig() {
 	if config.GetConfig().ExperimentalFlags.OAuthAccounts {
 		workspace.UnhideOAuthAccounts()
 	}
+
+	if config.GetConfig().ExperimentalFlags.Graph {
+		graphCmd.Hidden = false
+	}
 }
 
 func initLogger() {
@@ -166,6 +174,7 @@ var trackedCommands = []string{
 	"destroy",
 	"docs destination",
 	"docs source",
+	"graph",
 	"import retl-sources",
 	"import workspace",
 	"migrate",

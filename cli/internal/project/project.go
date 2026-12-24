@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 
@@ -65,6 +66,7 @@ type project struct {
 	renderer               renderer.Renderer
 	substitutor            varsubst.Substitutor
 	ignoreUnknownKinds     bool
+	sourceIndex            map[string]SourceLocation
 }
 
 // ErrValidationFailed marks any failure to validate the project's specs, as
@@ -296,6 +298,11 @@ func (p *project) handleValidation(engine validation.ValidationEngine, rawSpecs 
 	// Parse the raw specs into structured form before syntactic validation.
 	parsedRawSpecs, specDiags := p.parseSpecs(rawSpecs)
 
+	// Built before the syntax gate below so a project that fails validation
+	// still reports positions for the URNs that did parse — editors need to
+	// point at resources precisely when the project is broken.
+	p.sourceIndex = buildSourceIndex(p.provider, parsedRawSpecs)
+
 	// At this point, rawspecs are successfully parsed as well and information
 	// parsed gets augmented to the base struct
 	syntaxDiags, err := engine.ValidateSyntax(ctx, parsedRawSpecs)
@@ -333,7 +340,10 @@ func (p *project) handleValidation(engine validation.ValidationEngine, rawSpecs 
 	// applies to the graph build below. The remaining fail() paths stay
 	// unclassified: they report engine and manifest failures that no spec edit
 	// addresses.
-	for path, rawSpec := range parsedRawSpecs {
+	//
+	// Sorted, so that a project with several broken specs always stops at the same one.
+	for _, path := range slices.Sorted(maps.Keys(parsedRawSpecs)) {
+		rawSpec := parsedRawSpecs[path]
 		if err := p.loadSpec(
 			path,
 			rawSpec.Parsed(),

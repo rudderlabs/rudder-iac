@@ -17,6 +17,9 @@ type TransformationResource struct {
 	Language    string                     `json:"language" mapstructure:"language"`
 	Code        string                     `json:"code" mapstructure:"code"` // Resolved from inline or file
 	Tests       []specs.TransformationTest `json:"-" mapstructure:"-"`       // Excluded from state comparison (local test-only field)
+	// File is where Code was read from, empty for inline code. The "-" tags
+	// keep it out of the apply diff: moving a file changes nothing upstream.
+	File string `json:"-" mapstructure:"-" projectpath:"file"`
 }
 
 // TransformationState represents the output state from the remote system
