@@ -224,6 +224,7 @@ func TestBuild_SortsDiagnostics(t *testing.T) {
 		at(root+"/a.yaml", 2, "r1", "m", 9),
 		at(root+"/a.yaml", 2, "r2", "m", 3),
 		at("", 0, "load", "lstat "+root+": no such file"),
+		at("", 0, "load", "open /backup"+root+"/a.yaml or \""+root+"/a.yaml\""),
 		at(root+"/a.yaml", 1, "r2", "m"),
 		at(root+"/a.yaml", 1, "r1", "n"),
 		at(root+"/a.yaml", 1, "r1", "m"),
@@ -233,6 +234,7 @@ func TestBuild_SortsDiagnostics(t *testing.T) {
 	assert.Equal(t, []projectgraph.Diagnostic{
 		{RuleID: "load", Severity: "error", Message: "lstat .: no such file"},
 		{RuleID: "load", Severity: "error", Message: "m"},
+		{RuleID: "load", Severity: "error", Message: "open /backup/work/project/a.yaml or \"a.yaml\""},
 		{RuleID: "r1", Severity: "error", Message: "m", File: "a.yaml", Line: 1},
 		{RuleID: "r1", Severity: "error", Message: "n", File: "a.yaml", Line: 1},
 		{RuleID: "r2", Severity: "error", Message: "m", File: "a.yaml", Line: 1},

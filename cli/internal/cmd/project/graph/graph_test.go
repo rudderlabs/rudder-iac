@@ -118,7 +118,7 @@ func TestGraphMasksSecrets(t *testing.T) {
 
 	account := nodeByURN(t, payload, "account:retl-pg")
 	masked := account.Data["config"].(map[string]any)["password"]
-	assert.Regexp(t, `^\*{3,4}[^*]{0,4}$`, masked)
+	assert.Equal(t, "****2345", masked)
 
 	vars, err := os.ReadFile(filepath.Join(fixtures, "retl_connections/credentials.vars.yaml"))
 	require.NoError(t, err)
@@ -153,9 +153,11 @@ func TestGraphReportsABrokenReference(t *testing.T) {
 }
 
 func TestGraphReportsAMissingProject(t *testing.T) {
-	payload, _ := runGraph(t, "--location", filepath.Join(t.TempDir(), "absent"))
+	parent := t.TempDir()
+	payload, out := runGraph(t, "--location", filepath.Join(parent, "absent"))
 
 	require.NotEmpty(t, payload.Diagnostics, "an empty graph must say why")
+	assert.NotContains(t, out, parent)
 	assert.Empty(t, payload.Nodes)
 }
 
@@ -331,6 +333,28 @@ spec:
 	payload, _ := runGraph(t, "--location", link)
 
 	assert.Equal(t, "categories.yaml", nodeByURN(t, payload, "category:actions").File)
+}
+
+func TestGraphFollowsALinkToASingleFile(t *testing.T) {
+	target := writeSpecs(t, map[string]string{"categories.yaml": "version: rudder/v1\nkind: categories\nmetadata:\n  name: app\nspec:\n  categories:\n    - id: actions\n      name: Actions\n"})
+	link := filepath.Join(t.TempDir(), "current")
+	require.NoError(t, os.Symlink(filepath.Join(target, "categories.yaml"), link))
+
+	payload, _ := runGraph(t, "--location", link)
+
+	assert.Equal(t, "categories.yaml", nodeByURN(t, payload, "category:actions").File)
+}
+
+func TestGraphRejectsABrokenLink(t *testing.T) {
+	setup(t, "true")
+	link := filepath.Join(t.TempDir(), "current")
+	require.NoError(t, os.Symlink("missing", link))
+
+	cmd := NewCmdGraph()
+	cmd.SetArgs([]string{"--location", link})
+	cmd.SilenceErrors, cmd.SilenceUsage = true, true
+
+	require.ErrorContains(t, cmd.Execute(), "resolving location")
 }
 
 func TestGraphReportsABrokenProjectTheSameWayEveryTime(t *testing.T) {

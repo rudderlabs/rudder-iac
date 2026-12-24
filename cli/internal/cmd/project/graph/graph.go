@@ -46,10 +46,11 @@ func NewCmdGraph() *cobra.Command {
 			creates it. File paths are relative to the project directory.
 
 			Only fields that RudderStack defines as secret are masked, such as
-			an account password. A variable used in any other field, or quoted
-			in a diagnostic, is printed in full. Treat the output as sensitive
-			if your specs put a secret in such a field, for example a token
-			inside a URL.
+			an account password, and a masked value of 8 or more characters
+			still shows its last 4. A variable used in any other field, or
+			quoted in a diagnostic, is printed in full. Treat the output as
+			sensitive if your specs put a secret in such a field, for example
+			a token inside a URL.
 
 			The graph holds only what the project's files declare. Resources
 			that exist in the workspace but not in the files are left out, and
@@ -118,17 +119,18 @@ func load(location string, varFiles []string) (projectgraph.Payload, error) {
 		return projectgraph.Payload{}, fmt.Errorf("resolving location: %w", err)
 	}
 
+	// The loader does not follow a symlink given as the location itself: it would
+	// load nothing and report no problem. A location that does not exist at all is
+	// left for the loader to report.
+	if resolved, err := filepath.EvalSymlinks(location); err == nil {
+		location = resolved
+	} else if _, statErr := os.Lstat(location); statErr == nil {
+		return projectgraph.Payload{}, fmt.Errorf("resolving location: %w", err)
+	}
+
 	root := location
-	if info, err := os.Stat(location); err == nil {
-		if info.IsDir() {
-			// The loader does not follow a symlink given as the location itself.
-			if location, err = filepath.EvalSymlinks(location); err != nil {
-				return projectgraph.Payload{}, fmt.Errorf("resolving location: %w", err)
-			}
-			root = location
-		} else {
-			root = filepath.Dir(location)
-		}
+	if info, err := os.Stat(location); err == nil && !info.IsDir() {
+		root = filepath.Dir(location)
 	}
 
 	deps, err := app.NewOfflineDeps()
@@ -146,16 +148,17 @@ func load(location string, varFiles []string) (projectgraph.Payload, error) {
 
 	// A load failure is the normal case for an editor: the user is mid-edit.
 	// The reasons are already in the captured diagnostics, so keep going and
-	// report them in the payload rather than aborting.
+	// report them in the payload rather than aborting. The error itself stays out
+	// of the log file, because it can quote the value of a variable.
 	if err := p.Load(location); err != nil {
-		graphLog.Debug("project load reported failures", "error", err)
+		graphLog.Debug("project load reported failures")
 	}
 
 	// Empty on a project that failed syntax validation, since no spec was ever
 	// loaded into the providers.
 	graph, err := p.ResourceGraph()
 	if err != nil {
-		graphLog.Debug("building resource graph", "error", err)
+		graphLog.Debug("no resource graph was built")
 		graph = nil
 	}
 

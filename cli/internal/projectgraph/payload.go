@@ -7,8 +7,8 @@ package projectgraph
 import (
 	"cmp"
 	"path/filepath"
+	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
 	"github.com/rudderlabs/rudder-iac/cli/internal/validation"
@@ -110,14 +110,12 @@ func Build(
 	}
 
 	relative := func(path string) string { return relativeTo(root, path) }
-	// The second pair is the root itself, as in "lstat <root>: no such file".
-	relativeMessage := strings.NewReplacer(root+string(filepath.Separator), "", root+":", ".:")
 
 	for _, d := range diagnostics {
 		payload.Diagnostics = append(payload.Diagnostics, Diagnostic{
 			RuleID:   d.RuleID,
 			Severity: d.Severity.String(),
-			Message:  relativeMessage.Replace(d.Message),
+			Message:  relativeMessage(root, d.Message),
 			File:     relative(d.File),
 			Line:     d.Position.Line,
 			Column:   d.Position.Column,
@@ -198,6 +196,18 @@ func relativeTo(root, path string) string {
 		return path
 	}
 	return filepath.ToSlash(relative)
+}
+
+// relativeMessage removes root from the paths a message quotes. The character
+// before root must not belong to a path, so that /backup/work is left alone when
+// root is /work.
+func relativeMessage(root, message string) string {
+	const start = `(^|[^\pL\pN_./-])`
+	quoted := regexp.QuoteMeta(root)
+
+	message = regexp.MustCompile(start+quoted+regexp.QuoteMeta(string(filepath.Separator))).ReplaceAllString(message, "${1}")
+	// The root itself, as in "lstat <root>: no such file".
+	return regexp.MustCompile(start+quoted+":").ReplaceAllString(message, "${1}.:")
 }
 
 // displayName prefers a human-facing name from the resource's data, falling
