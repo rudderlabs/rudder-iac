@@ -42,7 +42,15 @@ type Node struct {
 	File        string         `json:"file,omitempty"`
 	Line        int            `json:"line,omitempty"`
 	Column      int            `json:"column,omitempty"`
+	Import      []ImportID     `json:"import,omitempty"`
 	Data        map[string]any `json:"data"`
+}
+
+// ImportID is a link the specs declare between a resource and an existing one
+// in a workspace. It says what the files claim, not that the link was applied.
+type ImportID struct {
+	WorkspaceID string `json:"workspaceId"`
+	RemoteID    string `json:"remoteId"`
 }
 
 // Edge is a dependency relation: From depends on To. Renderers that want data
@@ -89,6 +97,7 @@ func Build(
 	graph *resources.Graph,
 	diagnostics validation.Diagnostics,
 	locations map[string]Location,
+	imports map[string][]ImportID,
 	cliVersion string,
 	root string,
 ) (Payload, error) {
@@ -138,6 +147,7 @@ func Build(
 			ID:          resource.ID(),
 			Type:        resource.Type(),
 			DisplayName: displayName(resource.ID(), data),
+			Import:      imports[urn],
 			Data:        data,
 		}
 

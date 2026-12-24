@@ -17,7 +17,7 @@ const root = "/work/project"
 
 func build(t *testing.T, graph *resources.Graph, diagnostics validation.Diagnostics, locations map[string]projectgraph.Location) projectgraph.Payload {
 	t.Helper()
-	payload, err := projectgraph.Build(graph, diagnostics, locations, "1.2.3", root)
+	payload, err := projectgraph.Build(graph, diagnostics, locations, nil, "1.2.3", root)
 	require.NoError(t, err)
 	return payload
 }

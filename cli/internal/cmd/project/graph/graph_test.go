@@ -3,6 +3,7 @@ package graph
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -156,4 +157,113 @@ func TestGraphReportsAMissingProject(t *testing.T) {
 
 	require.NotEmpty(t, payload.Diagnostics, "an empty graph must say why")
 	assert.Empty(t, payload.Nodes)
+}
+
+func writeSpecs(t *testing.T, specs map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, content := range specs {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
+	}
+	return dir
+}
+
+func TestGraphDescribesADataGraph(t *testing.T) {
+	dir := writeSpecs(t, map[string]string{"graph.yaml": `version: rudder/v1
+kind: data-graph
+metadata:
+  name: shop
+spec:
+  id: shop
+  account_id: wh-account-123
+  models:
+    - id: user
+      display_name: User
+      type: entity
+      table: db.schema.users
+      primary_id: id
+      root: true
+      relationships:
+        - id: user-orders
+          display_name: Orders
+          cardinality: one-to-many
+          target: "#data-graph-model:order"
+          source_join_key: id
+          target_join_key: user_id
+    - id: order
+      display_name: Order
+      type: event
+      table: db.schema.orders
+      timestamp: created_at
+      columns:
+        - name: user_id
+          display_name: Buyer
+`})
+
+	payload, _ := runGraph(t, "--location", dir)
+
+	assert.Empty(t, payload.Diagnostics)
+	assert.Equal(t, []projectgraph.Edge{
+		{From: "data-graph-model:order", To: "data-graph:shop", Field: "data_graph"},
+		{From: "data-graph-model:user", To: "data-graph:shop", Field: "data_graph"},
+		{From: "data-graph-relationship:user-orders", To: "data-graph-model:order", Field: "target"},
+		{From: "data-graph-relationship:user-orders", To: "data-graph-model:user", Field: "source"},
+		{From: "data-graph-relationship:user-orders", To: "data-graph:shop", Field: "data_graph"},
+	}, payload.Edges)
+
+	for _, n := range payload.Nodes {
+		assert.Equal(t, "graph.yaml", n.File)
+		assert.Positive(t, n.Line, "node %s has no line", n.URN)
+	}
+	assert.Equal(t, []any{map[string]any{"name": "user_id", "display_name": "Buyer", "description": "", "pii_mask": false}},
+		nodeByURN(t, payload, "data-graph-model:order").Data["columns"])
+}
+
+const importedCategories = `version: %s
+kind: categories
+metadata:
+  name: app
+  import:
+    workspaces:
+      - workspace_id: ws-2
+        resources:
+          - %s
+            remote_id: remote-2
+      - workspace_id: ws-1
+        resources:
+          - %s
+            remote_id: remote-1
+spec:
+  categories:
+    - id: actions
+      name: Actions
+    - id: plain
+      name: Plain
+`
+
+func TestGraphListsImportIDs(t *testing.T) {
+	want := []projectgraph.ImportID{{WorkspaceID: "ws-1", RemoteID: "remote-1"}, {WorkspaceID: "ws-2", RemoteID: "remote-2"}}
+
+	for _, tc := range []struct{ name, version, ref string }{
+		{"urn", "rudder/v1", "urn: category:actions"},
+		{"deprecated local_id", "rudder/v0.1", "local_id: actions"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := writeSpecs(t, map[string]string{"categories.yaml": fmt.Sprintf(importedCategories, tc.version, tc.ref, tc.ref)})
+			payload, _ := runGraph(t, "--location", dir)
+
+			assert.Equal(t, want, nodeByURN(t, payload, "category:actions").Import)
+			assert.Empty(t, nodeByURN(t, payload, "category:plain").Import)
+		})
+	}
+
+	t.Run("manifest", func(t *testing.T) {
+		t.Setenv("RUDDERSTACK_X_IMPORT_MERGE", "true")
+		payload, _ := runGraph(t, "--location", "../validate/testdata/valid")
+
+		assert.Equal(t, []projectgraph.ImportID{
+			{WorkspaceID: "ws-1", RemoteID: "remote-ws-1"},
+			{WorkspaceID: "ws-2", RemoteID: "remote-ws-2"},
+		}, nodeByURN(t, payload, "property:email_address").Import)
+	})
 }

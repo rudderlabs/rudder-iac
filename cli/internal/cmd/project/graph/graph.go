@@ -46,6 +46,11 @@ func NewCmdGraph() *cobra.Command {
 			that data that creates it. File paths are relative to the project
 			directory.
 
+			The graph holds only what the project's files declare. Resources
+			that exist in the workspace but not in the files are left out, and
+			nothing shows whether a resource has been applied or has drifted.
+			"import" on a node lists the remote IDs the files link it to.
+
 			Like 'validate', this command needs no credentials and never calls
 			the RudderStack API. Every variable the specs use must be defined,
 			or the graph is empty and "diagnostics" lists what is missing.
@@ -140,7 +145,7 @@ func load(location string, varFiles []string) (projectgraph.Payload, error) {
 		graph = nil
 	}
 
-	payload, err := projectgraph.Build(graph, capture.Diagnostics(), sourceLocations(p), app.GetVersion(), root)
+	payload, err := projectgraph.Build(graph, capture.Diagnostics(), sourceLocations(p), importIDs(p), app.GetVersion(), root)
 	if err != nil {
 		return projectgraph.Payload{}, fmt.Errorf("building graph output: %w", err)
 	}
@@ -166,4 +171,19 @@ func sourceLocations(p project.Project) map[string]projectgraph.Location {
 	}
 
 	return locations
+}
+
+func importIDs(p project.Project) map[string][]projectgraph.ImportID {
+	locator, ok := p.(project.SourceLocator)
+	if !ok {
+		return nil
+	}
+
+	imports := make(map[string][]projectgraph.ImportID)
+	for urn, ids := range locator.ImportIDs() {
+		for _, id := range ids {
+			imports[urn] = append(imports[urn], projectgraph.ImportID(id))
+		}
+	}
+	return imports
 }
