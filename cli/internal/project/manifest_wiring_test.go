@@ -63,3 +63,51 @@ func TestProject_Load_RoutesImportManifestToProvider(t *testing.T) {
 	mp := p.provider.(*testutils.MockProvider)
 	assert.Empty(t, mp.LoadSpecCalledWithArgs, "manifest must not be routed to the resource provider")
 }
+
+func TestImportIDs(t *testing.T) {
+	parse := func(content string) *specs.Spec {
+		raw := &specs.RawSpec{Data: []byte(content)}
+		spec, err := raw.Parse()
+		require.NoError(t, err)
+		return spec
+	}
+
+	p := New(testutils.NewMockProvider(nil, nil)).(*project)
+	p.sourceIndex = map[string]SourceLocation{
+		"event-stream-source:legacy": {File: "sources.yaml"},
+		// Same id in another file, so local_id must not resolve to it.
+		"category:legacy": {File: "categories.yaml"},
+	}
+	p.specs = map[string]*specs.Spec{
+		"plain.yaml": parse("version: rudder/v1\nkind: Source\nmetadata:\n  name: plain\nspec: {}\n"),
+		"sources.yaml": parse(`version: rudder/v1
+kind: Source
+metadata:
+  name: sources
+  import:
+    workspaces:
+      - workspace_id: ws-2
+        resources:
+          - urn: "event-stream-source:my-src"
+            remote_id: inline-2
+      - workspace_id: ws-1
+        resources:
+          - urn: "event-stream-source:my-src"
+            remote_id: inline-1
+          - local_id: legacy
+            remote_id: legacy-1
+          - local_id: unknown
+            remote_id: dropped
+spec: {}
+`),
+	}
+	require.NoError(t, p.importManifestProvider.LoadSpec("import-manifest.yaml", parse(importManifestYAML)))
+
+	assert.Equal(t, map[string][]ImportID{
+		"event-stream-source:my-src": {
+			{WorkspaceID: "ws-1", RemoteID: "rid-1"}, // the manifest wins over inline-1
+			{WorkspaceID: "ws-2", RemoteID: "inline-2"},
+		},
+		"event-stream-source:legacy": {{WorkspaceID: "ws-1", RemoteID: "legacy-1"}},
+	}, p.ImportIDs())
+}

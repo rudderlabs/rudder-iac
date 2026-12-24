@@ -267,3 +267,22 @@ func TestGraphListsImportIDs(t *testing.T) {
 		}, nodeByURN(t, payload, "property:email_address").Import)
 	})
 }
+
+func TestGraphAcceptsASingleFile(t *testing.T) {
+	payload, _ := runGraph(t, "--location", filepath.Join(fixtures, "project/create/categories.yaml"))
+
+	assert.Empty(t, payload.Diagnostics)
+	assert.Equal(t, "categories.yaml", nodeByURN(t, payload, "category:user_actions").File)
+}
+
+func TestGraphRejectsAMissingVarFile(t *testing.T) {
+	setup(t, "true")
+	var stdout bytes.Buffer
+	cmd := NewCmdGraph()
+	cmd.SetOut(&stdout)
+	cmd.SetArgs([]string{"--location", t.TempDir(), "--var-file", "absent.vars.yaml"})
+	cmd.SilenceErrors, cmd.SilenceUsage = true, true // as the root command does
+
+	require.Error(t, cmd.Execute())
+	assert.Empty(t, stdout.String(), "a consumer must not read a partial document")
+}

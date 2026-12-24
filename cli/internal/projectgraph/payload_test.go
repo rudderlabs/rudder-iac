@@ -208,3 +208,42 @@ func TestBuild_TypedResourceData(t *testing.T) {
 		{From: "child:child", To: "parent:p", Field: "parent"},
 	}, payload.Edges)
 }
+
+func TestBuild_SortsDiagnostics(t *testing.T) {
+	at := func(file string, line int, rule, message string) validation.Diagnostic {
+		return validation.Diagnostic{RuleID: rule, Severity: rules.Error, Message: message, File: file, Position: pathindex.Position{Line: line}}
+	}
+
+	payload := build(t, nil, validation.Diagnostics{
+		at(root+"/b.yaml", 1, "r1", "m"),
+		at(root+"/a.yaml", 2, "r1", "m"),
+		at(root+"/a.yaml", 1, "r2", "m"),
+		at(root+"/a.yaml", 1, "r1", "n"),
+		at(root+"/a.yaml", 1, "r1", "m"),
+		at("", 0, "load", "m"), // a load failure belongs to no file
+	}, nil)
+
+	assert.Equal(t, []projectgraph.Diagnostic{
+		{RuleID: "load", Severity: "error", Message: "m"},
+		{RuleID: "r1", Severity: "error", Message: "m", File: "a.yaml", Line: 1},
+		{RuleID: "r1", Severity: "error", Message: "n", File: "a.yaml", Line: 1},
+		{RuleID: "r2", Severity: "error", Message: "m", File: "a.yaml", Line: 1},
+		{RuleID: "r1", Severity: "error", Message: "m", File: "a.yaml", Line: 2},
+		{RuleID: "r1", Severity: "error", Message: "m", File: "b.yaml", Line: 1},
+	}, payload.Diagnostics)
+}
+
+// A secret that cannot be masked must stop the output, wherever it is nested.
+func TestBuild_FailsWhenASecretCannotBeMasked(t *testing.T) {
+	bad := secret.New("super-secret-value", secret.WithVariableName("not a variable"))
+
+	graph := resources.NewGraph()
+	graph.AddResource(resources.NewResource("child", "child", resources.ResourceData{}, nil,
+		resources.WithRawData(&typedResource{Config: map[string]any{"keys": []any{&bad}}}),
+	))
+
+	_, err := projectgraph.Build(graph, nil, nil, nil, "1.2.3", root)
+
+	require.ErrorContains(t, err, "field config.keys")
+	assert.NotContains(t, err.Error(), "super-secret-value")
+}
