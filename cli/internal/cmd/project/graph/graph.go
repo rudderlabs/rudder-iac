@@ -126,7 +126,7 @@ func load(location string, varFiles []string) (projectgraph.Payload, error) {
 	if resolved, err := filepath.EvalSymlinks(location); err == nil {
 		// The loader goes by file name, so a link named like a spec keeps its name
 		// when its target is not.
-		if !isSpecFile(location) || isSpecFile(resolved) || isDir(resolved) {
+		if !loader.IsSpecFile(location) || loader.IsSpecFile(resolved) || isDir(resolved) {
 			location = resolved
 		}
 	} else if _, statErr := os.Lstat(location); statErr == nil {
@@ -177,11 +177,6 @@ func load(location string, varFiles []string) (projectgraph.Payload, error) {
 func isDir(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.IsDir()
-}
-
-func isSpecFile(path string) bool {
-	extension := filepath.Ext(path)
-	return extension == loader.ExtensionYAML || extension == loader.ExtensionYML
 }
 
 // sourceLocations pulls per-URN positions off the project when it tracks them,

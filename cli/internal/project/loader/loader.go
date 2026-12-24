@@ -27,6 +27,15 @@ const (
 type Loader struct {
 }
 
+// IsSpecFile reports whether Load reads a file with this name.
+func IsSpecFile(path string) bool {
+	ext := filepath.Ext(path)
+	if ext != ExtensionYAML && ext != ExtensionYML {
+		return false
+	}
+	return !strings.HasSuffix(path, VarFileInfix+ext)
+}
+
 // Load scans the configured location for YAML files (.yaml or .yml).
 // It walks the directory tree recursively to discover them, and parses them into Spec objects.
 // It returns a map of file paths to their corresponding Spec objects,
@@ -46,13 +55,7 @@ func (l *Loader) Load(location string) (map[string]*specs.RawSpec, error) {
 			return nil
 		}
 
-		// Check file extension
-		ext := filepath.Ext(path)
-		if ext != ExtensionYAML && ext != ExtensionYML {
-			return nil
-		}
-
-		if strings.HasSuffix(path, VarFileInfix+ext) {
+		if !IsSpecFile(path) {
 			return nil
 		}
 

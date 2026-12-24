@@ -209,8 +209,8 @@ func relativeMessage(root, message string) string {
 		closing = " \t\n\"'`)]}>:,;"
 	)
 	separator := string(filepath.Separator)
-	if strings.HasSuffix(root, separator) {
-		return message // the filesystem root: there is no prefix worth removing
+	if root == "" || strings.HasSuffix(root, separator) {
+		return message // no root, or the filesystem root: no prefix worth removing
 	}
 
 	var out strings.Builder

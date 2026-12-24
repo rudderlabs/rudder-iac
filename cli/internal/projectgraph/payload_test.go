@@ -270,6 +270,7 @@ func TestBuild_RemovesTheRootFromMessages(t *testing.T) {
 		{"after a symbol in a name", "/work", "open /backup+/work/a.yaml", "open /backup+/work/a.yaml"},
 		{"longer sibling", "/work", "open /work-old/a.yaml", "open /work-old/a.yaml"},
 		{"filesystem root", "/", "see https://example.com or /a.yaml", "see https://example.com or /a.yaml"},
+		{"no root", "", "open /work/a.yaml", "open /work/a.yaml"},
 		{"invalid UTF-8", "/work-\xff", "lstat /work-\xff: no such file", "lstat .: no such file"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

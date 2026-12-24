@@ -37,6 +37,18 @@ func TestSpecSyntaxValidRule_Validate(t *testing.T) {
 			expectedMsgs:   []string{},
 		},
 		{
+			name: "kind and version from different patterns",
+			ctx: &rules.ValidationContext{
+				Kind:     "properties",
+				Version:  specs.SpecVersionV0_1,
+				Metadata: map[string]any{"name": "test"},
+				Spec:     map[string]any{"properties": []any{}},
+			},
+			expectedErrors: 0,
+			expectedRefs:   []string{},
+			expectedMsgs:   []string{},
+		},
+		{
 			name: "all required fields missing",
 			ctx: &rules.ValidationContext{
 				Kind:     "",

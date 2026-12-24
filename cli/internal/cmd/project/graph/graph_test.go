@@ -341,6 +341,7 @@ func TestGraphFollowsALinkToASingleFile(t *testing.T) {
 	for _, tc := range []struct{ name, target, link, want string }{
 		{"only the target is named like a spec", "categories.yaml", "current", "categories.yaml"},
 		{"only the link is named like a spec", "snapshot-123", "current.yaml", "current.yaml"},
+		{"the target is named like a variable file", "snapshot.vars.yaml", "current.yaml", "current.yaml"},
 		{"both are", "categories.yaml", "current.yml", "categories.yaml"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
