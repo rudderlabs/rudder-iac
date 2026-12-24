@@ -9,10 +9,14 @@ import (
 	"sync/atomic"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/rudderlabs/rudder-iac/api/client"
+	"github.com/rudderlabs/rudder-iac/cli/internal/cmd/cmderrors"
 	"github.com/rudderlabs/rudder-iac/cli/internal/config"
+	"github.com/rudderlabs/rudder-iac/cli/internal/project"
 	"github.com/rudderlabs/rudder-iac/cli/internal/telemetry"
+	"github.com/rudderlabs/rudder-iac/cli/internal/ui"
 )
 
 const (
@@ -85,6 +89,31 @@ func getCIExecutionContext() map[string]interface{} {
 	}
 
 	return executionContext
+}
+
+// atTerminal reports whether a person can be at the keyboard. One of the two
+// streams is enough, so piping the output to another program still counts. It
+// is a variable so tests do not depend on where they run.
+var atTerminal = func() bool {
+	return ui.IsTerminal() || term.IsTerminal(int(os.Stdin.Fd()))
+}
+
+// runInterface says who ran the command: agent, ci, human or unknown. props
+// already holds the agent and CI properties. An agent inside a CI job counts as
+// an agent, and ci_platform still names the job. unknown is a run with no
+// terminal, agent or CI service to go by, such as a cron job or an agent the
+// CLI cannot name. Calling it human would hide those.
+func runInterface(props map[string]interface{}) string {
+	switch {
+	case props["agent"] != nil:
+		return "agent"
+	case props["ci_platform"] != nil || props["cli_workflow_version"] != nil:
+		return "ci"
+	case atTerminal():
+		return "human"
+	default:
+		return "unknown"
+	}
 }
 
 // TrackCommand is a variable so tests can observe what a command reports.
@@ -197,6 +226,15 @@ func eventProps(command string, err error, extras ...KV) map[string]interface{} 
 
 	// Without these a run by a coding agent counts as a run by a person
 	maps.Copy(props, telemetry.AgentProps())
+
+	props["interface"] = runInterface(props)
+
+	if err != nil {
+		props["failure_class"] = cmderrors.FailureClass(err)
+		if ruleIDs := project.FailedRuleIDs(err); len(ruleIDs) > 0 {
+			props["rule_ids"] = ruleIDs
+		}
+	}
 
 	if id, _ := workspaceID.Load().(string); id != "" {
 		props["workspace_id"] = id

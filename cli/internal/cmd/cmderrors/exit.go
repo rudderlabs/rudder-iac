@@ -97,3 +97,27 @@ func ExitCode(err error) int {
 
 	return ExitError
 }
+
+// FailureClass names the kind of failure err is, for telemetry. It follows
+// ExitCode, so an event and the exit code never disagree, and splits a 409 out
+// of ExitUpstream, because a conflict is with something already in the
+// workspace. The name is one of a fixed set and holds none of err's text. It
+// returns "" for a nil err.
+func FailureClass(err error) string {
+	switch ExitCode(err) {
+	case ExitOK:
+		return ""
+	case ExitValidation:
+		return "validation"
+	case ExitAuth:
+		return "auth"
+	case ExitUpstream:
+		var apiErr *client.APIError
+		if errors.As(err, &apiErr) && apiErr.HTTPStatusCode == http.StatusConflict {
+			return "conflict"
+		}
+		return "upstream"
+	default:
+		return "other"
+	}
+}

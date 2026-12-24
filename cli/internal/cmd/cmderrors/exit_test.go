@@ -138,3 +138,29 @@ func TestExitCode(t *testing.T) {
 		})
 	}
 }
+
+func TestFailureClass(t *testing.T) {
+	const secret = "customer_email in /home/acme/specs"
+
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"no error", nil, ""},
+		{"validation", fmt.Errorf("%s: %w", secret, project.ErrValidationFailed), "validation"},
+		{"validation printed as JSON", &SilentError{Err: project.ErrValidationFailed}, "validation"},
+		{"data-graph validation", dgvalidator.ErrValidationFailed, "validation"},
+		{"no token", auth.ErrNotAuthenticated, "auth"},
+		{"rejected token", &client.APIError{HTTPStatusCode: http.StatusUnauthorized, Message: secret}, "auth"},
+		{"conflict", fmt.Errorf("creating: %w", &client.APIError{HTTPStatusCode: http.StatusConflict, Message: secret}), "conflict"},
+		{"bad request", &client.APIError{HTTPStatusCode: http.StatusBadRequest, Message: secret}, "upstream"},
+		{"unreachable API", &url.Error{Op: "Get", URL: "http://127.0.0.1:1", Err: syscall.ECONNREFUSED}, "upstream"},
+		{"interrupted", context.Canceled, "other"},
+		{"anything else", errors.New(secret), "other"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, FailureClass(tc.err))
+		})
+	}
+}
