@@ -13,6 +13,7 @@ import (
 	"github.com/rudderlabs/rudder-iac/cli/internal/config"
 	"github.com/rudderlabs/rudder-iac/cli/internal/logger"
 	"github.com/rudderlabs/rudder-iac/cli/internal/project"
+	"github.com/rudderlabs/rudder-iac/cli/internal/project/loader"
 	"github.com/rudderlabs/rudder-iac/cli/internal/projectgraph"
 	"github.com/rudderlabs/rudder-iac/cli/internal/validation/renderer"
 	"github.com/spf13/cobra"
@@ -123,13 +124,17 @@ func load(location string, varFiles []string) (projectgraph.Payload, error) {
 	// load nothing and report no problem. A location that does not exist at all is
 	// left for the loader to report.
 	if resolved, err := filepath.EvalSymlinks(location); err == nil {
-		location = resolved
+		// The loader goes by file name, so a link named like a spec keeps its name
+		// when its target is not.
+		if !isSpecFile(location) || isSpecFile(resolved) || isDir(resolved) {
+			location = resolved
+		}
 	} else if _, statErr := os.Lstat(location); statErr == nil {
 		return projectgraph.Payload{}, fmt.Errorf("resolving location: %w", err)
 	}
 
 	root := location
-	if info, err := os.Stat(location); err == nil && !info.IsDir() {
+	if _, err := os.Stat(location); err == nil && !isDir(location) {
 		root = filepath.Dir(location)
 	}
 
@@ -167,6 +172,16 @@ func load(location string, varFiles []string) (projectgraph.Payload, error) {
 		return projectgraph.Payload{}, fmt.Errorf("building graph output: %w", err)
 	}
 	return payload, nil
+}
+
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+func isSpecFile(path string) bool {
+	extension := filepath.Ext(path)
+	return extension == loader.ExtensionYAML || extension == loader.ExtensionYML
 }
 
 // sourceLocations pulls per-URN positions off the project when it tracks them,

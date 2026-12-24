@@ -7,8 +7,8 @@ package projectgraph
 import (
 	"cmp"
 	"path/filepath"
-	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/rudderlabs/rudder-iac/cli/internal/resources"
 	"github.com/rudderlabs/rudder-iac/cli/internal/validation"
@@ -198,16 +198,43 @@ func relativeTo(root, path string) string {
 	return filepath.ToSlash(relative)
 }
 
-// relativeMessage removes root from the paths a message quotes. The character
-// before root must not belong to a path, so that /backup/work is left alone when
-// root is /work.
+// relativeMessage removes root from the paths a message quotes, and leaves paths
+// that only contain it, such as /backup/work when root is /work.
+//
+// ponytail: a space or bracket before root counts as the start of a path, so a
+// folder name ending in one is misread. Fixing that needs structured messages.
 func relativeMessage(root, message string) string {
-	const start = `(^|[^\pL\pN_./-])`
-	quoted := regexp.QuoteMeta(root)
+	const (
+		opening = " \t\n\"'`([{<=:,"
+		closing = " \t\n\"'`)]}>:,;"
+	)
+	separator := string(filepath.Separator)
+	if strings.HasSuffix(root, separator) {
+		return message // the filesystem root: there is no prefix worth removing
+	}
 
-	message = regexp.MustCompile(start+quoted+regexp.QuoteMeta(string(filepath.Separator))).ReplaceAllString(message, "${1}")
-	// The root itself, as in "lstat <root>: no such file".
-	return regexp.MustCompile(start+quoted+":").ReplaceAllString(message, "${1}.:")
+	var out strings.Builder
+	for start := 0; ; {
+		at := strings.Index(message[start:], root)
+		if at < 0 {
+			out.WriteString(message[start:])
+			return out.String()
+		}
+		at += start
+		end := at + len(root)
+		out.WriteString(message[start:at])
+
+		opens := at == 0 || strings.IndexByte(opening, message[at-1]) >= 0
+		switch {
+		case opens && strings.HasPrefix(message[end:], separator):
+			end += len(separator)
+		case opens && (end == len(message) || strings.IndexByte(closing, message[end]) >= 0):
+			out.WriteString(".")
+		default:
+			out.WriteString(root)
+		}
+		start = end
+	}
 }
 
 // displayName prefers a human-facing name from the resource's data, falling

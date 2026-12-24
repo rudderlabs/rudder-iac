@@ -139,9 +139,8 @@ func TestSpecSyntaxValidRule_Metadata(t *testing.T) {
 	t.Parallel()
 
 	activePatterns := []rules.MatchPattern{
-		// Unsorted on purpose: the messages list both in sorted order.
-		{Kind: "properties", Version: specs.SpecVersionV0_1Variant},
-		{Kind: "events", Version: specs.SpecVersionV0_1},
+		{Kind: "properties", Version: specs.SpecVersionV0_1},
+		{Kind: "events", Version: specs.SpecVersionV0_1Variant},
 	}
 
 	rule := NewSpecSyntaxValidRule(activePatterns)

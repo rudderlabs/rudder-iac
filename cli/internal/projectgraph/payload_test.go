@@ -258,3 +258,25 @@ func TestBuild_FailsWhenASecretCannotBeMasked(t *testing.T) {
 	require.ErrorContains(t, err, "field config.keys")
 	assert.NotContains(t, err.Error(), "super-secret-value")
 }
+
+func TestBuild_RemovesTheRootFromMessages(t *testing.T) {
+	for _, tc := range []struct{ name, root, message, want string }{
+		{"file under root", "/work", "open /work/a.yaml: denied", "open a.yaml: denied"},
+		{"several", "/work", "/work/a.yaml and '/work/b.yaml'", "a.yaml and 'b.yaml'"},
+		{"root before a colon", "/work", "lstat /work: no such file", "lstat .: no such file"},
+		{"quoted root", "/work", `cannot read "/work"`, `cannot read "."`},
+		{"root at the end", "/work", "walking /work", "walking ."},
+		{"root inside another path", "/work", "open /backup/work/a.yaml", "open /backup/work/a.yaml"},
+		{"after a symbol in a name", "/work", "open /backup+/work/a.yaml", "open /backup+/work/a.yaml"},
+		{"longer sibling", "/work", "open /work-old/a.yaml", "open /work-old/a.yaml"},
+		{"filesystem root", "/", "see https://example.com or /a.yaml", "see https://example.com or /a.yaml"},
+		{"invalid UTF-8", "/work-\xff", "lstat /work-\xff: no such file", "lstat .: no such file"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			payload, err := projectgraph.Build(nil, validation.Diagnostics{{Severity: rules.Error, Message: tc.message}}, nil, nil, "1.2.3", tc.root)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, payload.Diagnostics[0].Message)
+		})
+	}
+}

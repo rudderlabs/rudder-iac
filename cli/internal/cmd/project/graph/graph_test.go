@@ -336,13 +336,23 @@ spec:
 }
 
 func TestGraphFollowsALinkToASingleFile(t *testing.T) {
-	target := writeSpecs(t, map[string]string{"categories.yaml": "version: rudder/v1\nkind: categories\nmetadata:\n  name: app\nspec:\n  categories:\n    - id: actions\n      name: Actions\n"})
-	link := filepath.Join(t.TempDir(), "current")
-	require.NoError(t, os.Symlink(filepath.Join(target, "categories.yaml"), link))
+	const content = "version: rudder/v1\nkind: categories\nmetadata:\n  name: app\nspec:\n  categories:\n    - id: actions\n      name: Actions\n"
 
-	payload, _ := runGraph(t, "--location", link)
+	for _, tc := range []struct{ name, target, link, want string }{
+		{"only the target is named like a spec", "categories.yaml", "current", "categories.yaml"},
+		{"only the link is named like a spec", "snapshot-123", "current.yaml", "current.yaml"},
+		{"both are", "categories.yaml", "current.yml", "categories.yaml"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := writeSpecs(t, map[string]string{tc.target: content})
+			link := filepath.Join(t.TempDir(), tc.link)
+			require.NoError(t, os.Symlink(filepath.Join(target, tc.target), link))
 
-	assert.Equal(t, "categories.yaml", nodeByURN(t, payload, "category:actions").File)
+			payload, _ := runGraph(t, "--location", link)
+
+			assert.Equal(t, tc.want, nodeByURN(t, payload, "category:actions").File)
+		})
+	}
 }
 
 func TestGraphRejectsABrokenLink(t *testing.T) {
