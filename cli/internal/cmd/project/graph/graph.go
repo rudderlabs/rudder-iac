@@ -42,9 +42,14 @@ func NewCmdGraph() *cobra.Command {
 			document on stdout.
 
 			Each node carries the resource's resolved data, with references
-			replaced by URNs and secrets masked. Each edge names the field in
-			that data that creates it. File paths are relative to the project
-			directory.
+			replaced by URNs. Each edge names the field in that data that
+			creates it. File paths are relative to the project directory.
+
+			Only fields that RudderStack defines as secret are masked, such as
+			an account password. A variable used in any other field, or quoted
+			in a diagnostic, is printed in full. Treat the output as sensitive
+			if your specs put a secret in such a field, for example a token
+			inside a URL.
 
 			The graph holds only what the project's files declare. Resources
 			that exist in the workspace but not in the files are left out, and
@@ -57,7 +62,8 @@ func NewCmdGraph() *cobra.Command {
 
 			A project that fails validation still produces output, so the exit
 			code is zero whenever the JSON was written. Check "diagnostics" for
-			errors before relying on the graph.
+			errors before relying on the graph. After a "project/load-failed"
+			error the graph is incomplete.
 
 			This command is EXPERIMENTAL and its output may change. To enable
 			it, set both:
@@ -113,8 +119,16 @@ func load(location string, varFiles []string) (projectgraph.Payload, error) {
 	}
 
 	root := location
-	if info, err := os.Stat(location); err == nil && !info.IsDir() {
-		root = filepath.Dir(location)
+	if info, err := os.Stat(location); err == nil {
+		if info.IsDir() {
+			// The loader does not follow a symlink given as the location itself.
+			if location, err = filepath.EvalSymlinks(location); err != nil {
+				return projectgraph.Payload{}, fmt.Errorf("resolving location: %w", err)
+			}
+			root = location
+		} else {
+			root = filepath.Dir(location)
+		}
 	}
 
 	deps, err := app.NewOfflineDeps()

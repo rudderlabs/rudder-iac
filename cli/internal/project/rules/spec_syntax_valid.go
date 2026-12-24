@@ -16,10 +16,15 @@ type SpecSyntaxValidRule struct {
 }
 
 func NewSpecSyntaxValidRule(patterns []rules.MatchPattern) rules.Rule {
-	return &SpecSyntaxValidRule{
-		validKinds:    lo.Uniq(lo.Map(patterns, func(p rules.MatchPattern, _ int) string { return p.Kind })),
-		validVersions: lo.Uniq(lo.Map(patterns, func(p rules.MatchPattern, _ int) string { return p.Version })),
-	}
+	var (
+		kinds    = lo.Uniq(lo.Map(patterns, func(p rules.MatchPattern, _ int) string { return p.Kind }))
+		versions = lo.Uniq(lo.Map(patterns, func(p rules.MatchPattern, _ int) string { return p.Version }))
+	)
+
+	// Patterns arrive in no fixed order, and the error messages list these.
+	slices.Sort(kinds)
+	slices.Sort(versions)
+	return &SpecSyntaxValidRule{validKinds: kinds, validVersions: versions}
 }
 
 func (r *SpecSyntaxValidRule) ID() string {

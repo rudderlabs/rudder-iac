@@ -95,7 +95,11 @@ func TestBuild_OutputIsDeterministic(t *testing.T) {
 		for _, id := range []string{"zulu", "alpha", "mike"} {
 			graph.AddResource(resources.NewResource(id, "event", resources.ResourceData{}, []string{}))
 		}
-		graph.AddResource(resources.NewResource("tp", "tracking-plan", resources.ResourceData{}, []string{}))
+		graph.AddResource(resources.NewResource("tp", "tracking-plan", resources.ResourceData{
+			"second": resources.PropertyRef{URN: "event:alpha"},
+			"first":  resources.PropertyRef{URN: "event:alpha"},
+			"other":  resources.PropertyRef{URN: "event:zulu"},
+		}, []string{}))
 		graph.AddDependencies("tracking-plan:tp", []string{"event:zulu", "event:alpha", "event:mike"})
 		return build(t, graph, nil, nil)
 	}
@@ -106,9 +110,10 @@ func TestBuild_OutputIsDeterministic(t *testing.T) {
 	}
 
 	assert.Equal(t, []projectgraph.Edge{
-		{From: "tracking-plan:tp", To: "event:alpha"},
+		{From: "tracking-plan:tp", To: "event:alpha", Field: "first"},
+		{From: "tracking-plan:tp", To: "event:alpha", Field: "second"},
 		{From: "tracking-plan:tp", To: "event:mike"},
-		{From: "tracking-plan:tp", To: "event:zulu"},
+		{From: "tracking-plan:tp", To: "event:zulu", Field: "other"},
 	}, first.Edges)
 }
 
@@ -210,13 +215,15 @@ func TestBuild_TypedResourceData(t *testing.T) {
 }
 
 func TestBuild_SortsDiagnostics(t *testing.T) {
-	at := func(file string, line int, rule, message string) validation.Diagnostic {
-		return validation.Diagnostic{RuleID: rule, Severity: rules.Error, Message: message, File: file, Position: pathindex.Position{Line: line}}
+	at := func(file string, line int, rule, message string, column ...int) validation.Diagnostic {
+		return validation.Diagnostic{RuleID: rule, Severity: rules.Error, Message: message, File: file, Position: pathindex.Position{Line: line, Column: append(column, 0)[0]}}
 	}
 
 	payload := build(t, nil, validation.Diagnostics{
 		at(root+"/b.yaml", 1, "r1", "m"),
-		at(root+"/a.yaml", 2, "r1", "m"),
+		at(root+"/a.yaml", 2, "r1", "m", 9),
+		at(root+"/a.yaml", 2, "r2", "m", 3),
+		at("", 0, "load", "lstat "+root+": no such file"),
 		at(root+"/a.yaml", 1, "r2", "m"),
 		at(root+"/a.yaml", 1, "r1", "n"),
 		at(root+"/a.yaml", 1, "r1", "m"),
@@ -224,11 +231,13 @@ func TestBuild_SortsDiagnostics(t *testing.T) {
 	}, nil)
 
 	assert.Equal(t, []projectgraph.Diagnostic{
+		{RuleID: "load", Severity: "error", Message: "lstat .: no such file"},
 		{RuleID: "load", Severity: "error", Message: "m"},
 		{RuleID: "r1", Severity: "error", Message: "m", File: "a.yaml", Line: 1},
 		{RuleID: "r1", Severity: "error", Message: "n", File: "a.yaml", Line: 1},
 		{RuleID: "r2", Severity: "error", Message: "m", File: "a.yaml", Line: 1},
-		{RuleID: "r1", Severity: "error", Message: "m", File: "a.yaml", Line: 2},
+		{RuleID: "r2", Severity: "error", Message: "m", File: "a.yaml", Line: 2, Column: 3},
+		{RuleID: "r1", Severity: "error", Message: "m", File: "a.yaml", Line: 2, Column: 9},
 		{RuleID: "r1", Severity: "error", Message: "m", File: "b.yaml", Line: 1},
 	}, payload.Diagnostics)
 }

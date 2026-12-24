@@ -1,10 +1,12 @@
 package project
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/rudderlabs/rudder-iac/cli/internal/project/specs"
 	"github.com/rudderlabs/rudder-iac/cli/internal/testutils"
+	"github.com/rudderlabs/rudder-iac/cli/internal/validation/rules"
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -76,7 +78,8 @@ func TestImportIDs(t *testing.T) {
 	p.sourceIndex = map[string]SourceLocation{
 		"event-stream-source:legacy": {File: "sources.yaml"},
 		// Same id in another file, so local_id must not resolve to it.
-		"category:legacy": {File: "categories.yaml"},
+		"category:legacy":    {File: "categories.yaml"},
+		"category:elsewhere": {File: "categories.yaml"},
 	}
 	p.specs = map[string]*specs.Spec{
 		"plain.yaml": parse("version: rudder/v1\nkind: Source\nmetadata:\n  name: plain\nspec: {}\n"),
@@ -96,7 +99,7 @@ metadata:
             remote_id: inline-1
           - local_id: legacy
             remote_id: legacy-1
-          - local_id: unknown
+          - local_id: elsewhere
             remote_id: dropped
 spec: {}
 `),
@@ -110,4 +113,21 @@ spec: {}
 		},
 		"event-stream-source:legacy": {{WorkspaceID: "ws-1", RemoteID: "legacy-1"}},
 	}, p.ImportIDs())
+}
+
+// Several broken specs must always stop the load at the same one.
+func TestProject_Load_StopsAtTheFirstBrokenSpecByPath(t *testing.T) {
+	broken := make(map[string]*specs.RawSpec)
+	for _, name := range []string{"a", "b", "c", "d", "e", "f"} {
+		broken[name+".yaml"] = &specs.RawSpec{Data: []byte("version: rudder/v1\nkind: Source\nmetadata:\n  name: " + name + "\nspec:\n  a: b\n")}
+	}
+
+	for range 10 {
+		provider := testutils.NewMockProvider(nil, nil)
+		provider.MatchPatterns = []rules.MatchPattern{{Kind: "Source", Version: "rudder/v1"}}
+		provider.LoadSpecErr = errors.New("broken")
+
+		err := New(provider, WithLoader(&manifestWiringLoader{specs: broken})).Load("dummy")
+		require.ErrorContains(t, err, "loading spec a.yaml")
+	}
 }

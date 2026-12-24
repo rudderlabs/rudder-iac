@@ -81,7 +81,7 @@ func TestSpecSyntaxValidRule_Validate(t *testing.T) {
 			},
 			expectedErrors: 1,
 			expectedRefs:   []string{"/kind"},
-			expectedMsgs:   []string{"'kind' must be one of [properties events]"},
+			expectedMsgs:   []string{"'kind' must be one of [events properties]"},
 		},
 		{
 			name: "unsupported version returns error",
@@ -106,7 +106,7 @@ func TestSpecSyntaxValidRule_Validate(t *testing.T) {
 			expectedErrors: 2,
 			expectedRefs:   []string{"/kind", "/version"},
 			expectedMsgs: []string{
-				"'kind' must be one of [properties events]",
+				"'kind' must be one of [events properties]",
 				"'version' must be one of [rudder/0.1 rudder/v0.1]",
 			},
 		},

@@ -118,7 +118,7 @@ func TestGraphMasksSecrets(t *testing.T) {
 
 	account := nodeByURN(t, payload, "account:retl-pg")
 	masked := account.Data["config"].(map[string]any)["password"]
-	assert.Regexp(t, `^\*{3,4}`, masked)
+	assert.Regexp(t, `^\*{3,4}[^*]{0,4}$`, masked)
 
 	vars, err := os.ReadFile(filepath.Join(fixtures, "retl_connections/credentials.vars.yaml"))
 	require.NoError(t, err)
@@ -280,9 +280,66 @@ func TestGraphRejectsAMissingVarFile(t *testing.T) {
 	var stdout bytes.Buffer
 	cmd := NewCmdGraph()
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"--location", t.TempDir(), "--var-file", "absent.vars.yaml"})
+	cmd.SetArgs([]string{"--location", t.TempDir(), "--var-file", filepath.Join(t.TempDir(), "absent.vars.yaml")})
 	cmd.SilenceErrors, cmd.SilenceUsage = true, true // as the root command does
 
-	require.Error(t, cmd.Execute())
+	require.ErrorContains(t, cmd.Execute(), "absent.vars.yaml")
 	assert.Empty(t, stdout.String(), "a consumer must not read a partial document")
+}
+
+func TestGraphMasksNestedDestinationSecrets(t *testing.T) {
+	t.Setenv("RUDDER_HOOK_TOKEN", "made-up-token-98765")
+	dir := writeSpecs(t, map[string]string{"webhook.yaml": `version: rudder/v1
+kind: destination
+metadata:
+  name: hook
+spec:
+  id: hook
+  display_name: Hook
+  type: webhook
+  enabled: true
+  definition_version: 1
+  config:
+    webhook_url: https://hooks.example.com/in
+    webhook_method: POST
+    headers:
+      - from: X-Token
+        to: "{{ .HOOK_TOKEN }}"
+`})
+
+	payload, out := runGraph(t, "--location", dir)
+
+	require.Len(t, payload.Nodes, 1)
+	headers := payload.Nodes[0].Data["config"].(map[string]any)["headers"].([]any)
+	assert.Equal(t, "****8765", headers[0].(map[string]any)["to"])
+	assert.NotContains(t, out, "made-up-token")
+}
+
+func TestGraphFollowsASymlinkedLocation(t *testing.T) {
+	target := writeSpecs(t, map[string]string{"categories.yaml": `version: rudder/v1
+kind: categories
+metadata:
+  name: app
+spec:
+  categories:
+    - id: actions
+      name: Actions
+`})
+	link := filepath.Join(t.TempDir(), "current")
+	require.NoError(t, os.Symlink(target, link))
+
+	payload, _ := runGraph(t, "--location", link)
+
+	assert.Equal(t, "categories.yaml", nodeByURN(t, payload, "category:actions").File)
+}
+
+func TestGraphReportsABrokenProjectTheSameWayEveryTime(t *testing.T) {
+	dir := writeSpecs(t, map[string]string{"x.yaml": "version: rudder/v1\nkind: nonsense\nmetadata:\n  name: x\nspec:\n  a: b\n"})
+
+	payload, first := runGraph(t, "--location", dir)
+	require.NotEmpty(t, payload.Diagnostics)
+	for range 5 {
+		_, again := runGraph(t, "--location", dir)
+		require.Equal(t, first, again)
+	}
 }

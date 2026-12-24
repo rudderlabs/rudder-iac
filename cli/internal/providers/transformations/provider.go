@@ -1,8 +1,10 @@
 package transformations
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 
 	"github.com/rudderlabs/rudder-iac/api/client"
@@ -167,6 +169,10 @@ func (p *Provider) ResourceGraph() (*resources.Graph, error) {
 	if err != nil {
 		return nil, fmt.Errorf("getting library resources: %w", err)
 	}
+
+	// Sorted, so that when two libraries wrongly share an import name the same
+	// one always wins.
+	slices.SortFunc(libraryResources, func(a, b *resources.Resource) int { return cmp.Compare(a.URN(), b.URN()) })
 
 	// Build handleName → URN mapping
 	handleNameToURN := make(map[string]string)

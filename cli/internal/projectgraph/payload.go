@@ -110,12 +110,14 @@ func Build(
 	}
 
 	relative := func(path string) string { return relativeTo(root, path) }
+	// The second pair is the root itself, as in "lstat <root>: no such file".
+	relativeMessage := strings.NewReplacer(root+string(filepath.Separator), "", root+":", ".:")
 
 	for _, d := range diagnostics {
 		payload.Diagnostics = append(payload.Diagnostics, Diagnostic{
 			RuleID:   d.RuleID,
 			Severity: d.Severity.String(),
-			Message:  strings.ReplaceAll(d.Message, root+string(filepath.Separator), ""),
+			Message:  relativeMessage.Replace(d.Message),
 			File:     relative(d.File),
 			Line:     d.Position.Line,
 			Column:   d.Position.Column,
