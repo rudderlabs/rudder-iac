@@ -84,8 +84,42 @@ type tagged struct {
 func (e tagged) Error() string   { return e.err.Error() }
 func (e tagged) Unwrap() []error { return []error{e.tag, e.err} }
 
-func newValidationFailure(format string, args ...any) error {
-	return tagged{ErrValidationFailed, fmt.Errorf(format, args...)}
+// validationFailure is a failure marked ErrValidationFailed that also holds the
+// ids of the rules that failed, for FailedRuleIDs.
+type validationFailure struct {
+	tagged
+	ruleIDs []string
+}
+
+func newValidationFailure(ruleIDs []string, format string, args ...any) error {
+	return validationFailure{tagged{ErrValidationFailed, fmt.Errorf(format, args...)}, ruleIDs}
+}
+
+// loadFailed is the rule id of a spec failure no rule raised. The JSON renderer
+// labels the same failures with it.
+var loadFailed = []string{renderer.LoadFailureRuleID}
+
+// FailedRuleIDs returns the ids of the rules that failed the load err came
+// from, sorted and without duplicates. It returns nil when err is not a failure
+// to validate the project's specs. The ids are constants in this repo, so they
+// hold nothing the user wrote.
+func FailedRuleIDs(err error) []string {
+	var failure validationFailure
+	if !errors.As(err, &failure) {
+		return nil
+	}
+	return failure.ruleIDs
+}
+
+// errorRuleIDs returns the ids of the rules behind the errors in diagnostics.
+// Warnings are left out, because they do not fail a load.
+func errorRuleIDs(diagnostics validation.Diagnostics) []string {
+	var ids []string
+	for _, d := range diagnostics.Errors() {
+		ids = append(ids, d.RuleID)
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids)
 }
 
 // ProjectOption defines a functional option for configuring a Project.
@@ -271,12 +305,13 @@ func (p *project) Load(location string) error {
 			if err := p.render(slices.Concat(sourceDiags, maskSensitiveLines(subDiags, sourceDiags))); err != nil {
 				return err
 			}
+			ruleIDs := errorRuleIDs(slices.Concat(sourceDiags, subDiags))
 			// An undefined variable almost always means a var file was not
 			// passed, not a broken spec, so point at the fix.
 			if hasUndefined {
-				return newValidationFailure("variable substitution failed: make sure undefined variables are defined in a variable file and passed with --var-file")
+				return newValidationFailure(ruleIDs, "variable substitution failed: make sure undefined variables are defined in a variable file and passed with --var-file")
 			}
-			return reported(newValidationFailure("variable substitution failed"))
+			return reported(newValidationFailure(ruleIDs, "variable substitution failed"))
 		}
 		rawSpecs = substituted
 	}
@@ -310,7 +345,7 @@ func (p *project) handleValidation(engine validation.ValidationEngine, rawSpecs 
 		if err := p.render(slices.Concat(specDiags, syntaxDiags)); err != nil {
 			return err
 		}
-		return reported(newValidationFailure("syntax validation failed"))
+		return reported(newValidationFailure(errorRuleIDs(slices.Concat(specDiags, syntaxDiags)), "syntax validation failed"))
 	}
 
 	// The syntax phase only stops the load on errors, so its warnings are carried
@@ -338,7 +373,7 @@ func (p *project) handleValidation(engine validation.ValidationEngine, rawSpecs 
 			path,
 			rawSpec.Parsed(),
 		); err != nil {
-			return fail(newValidationFailure("loading spec %s: %w", path, err))
+			return fail(newValidationFailure(loadFailed, "loading spec %s: %w", path, err))
 		}
 	}
 
@@ -368,13 +403,13 @@ func (p *project) handleValidation(engine validation.ValidationEngine, rawSpecs 
 	// ref, which is what exit code 2 tells them to do.
 	graph, err := p.provider.ResourceGraph()
 	if err != nil {
-		return fail(newValidationFailure("building resource graph: %w", err))
+		return fail(newValidationFailure(loadFailed, "building resource graph: %w", err))
 	}
 
 	// Cycles make the graph unusable,
 	// so detect them before semantic validation
 	if _, err := graph.DetectCycles(); err != nil {
-		return fail(newValidationFailure("cycle detected in resource graph: %w", err))
+		return fail(newValidationFailure(loadFailed, "cycle detected in resource graph: %w", err))
 	}
 
 	// Specs which were parsed will now be validated against semantic rules.
@@ -390,7 +425,7 @@ func (p *project) handleValidation(engine validation.ValidationEngine, rawSpecs 
 	}
 
 	if semanticDiags.HasErrors() {
-		return reported(newValidationFailure("semantic validation failed"))
+		return reported(newValidationFailure(errorRuleIDs(semanticDiags), "semantic validation failed"))
 	}
 
 	return nil

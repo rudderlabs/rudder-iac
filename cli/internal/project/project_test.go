@@ -919,6 +919,12 @@ func TestProject_Load_JSONRendererRecordsEveryFailure(t *testing.T) {
 			assert.Equal(t, tc.wantValidation, errors.Is(err, project.ErrValidationFailed),
 				"ErrReported silences stderr; ErrValidationFailed picks the exit code. They are separate marks on the same error.")
 
+			var wantRuleIDs []string
+			if tc.wantValidation {
+				wantRuleIDs = tc.wantRules
+			}
+			assert.Equal(t, wantRuleIDs, project.FailedRuleIDs(fmt.Errorf("validating project: %w", err)))
+
 			var doc struct {
 				Diagnostics []struct {
 					RuleID string `json:"ruleId"`

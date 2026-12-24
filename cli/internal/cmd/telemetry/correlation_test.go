@@ -362,6 +362,7 @@ func TestEventPropsCarryNoPath(t *testing.T) {
 			assert.Equal(t, map[string]interface{}{
 				"command":      "apply",
 				"errored":      false,
+				"interface":    "agent",
 				"dryRun":       true,
 				"agent":        "test-agent",
 				"experimental": experimental,

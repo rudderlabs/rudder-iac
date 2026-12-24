@@ -13,6 +13,9 @@ var collected = map[string]bool{
 	"command":              true,
 	"errored":              true,
 	"stage":                true, // pre_run or invalid_input
+	"failure_class":        true, // validation, auth, conflict, upstream or other
+	"rule_ids":             true, // ids of the validation rules that failed
+	"interface":            true, // human, agent, ci or unknown
 	"session_id":           true, // random, see correlation.go
 	"project_id":           true, // keyed hash, see correlation.go
 	"experimental":         true, // the experimental flags in effect

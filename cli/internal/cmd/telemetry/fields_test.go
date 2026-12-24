@@ -62,11 +62,12 @@ func TestEventPropsSendEverythingCollected(t *testing.T) {
 	SetWorkspace(&client.Workspace{ID: "ws-1"})
 	t.Cleanup(func() { workspaceID.Store("") })
 
-	props := eventProps("apply", nil, KV{K: "stage", V: "pre_run"})
+	props := eventProps("apply", brokenProjectError(t), KV{K: "stage", V: "pre_run"})
 
 	for _, key := range []string{
 		"command", "errored", "stage", "session_id", "project_id", "experimental",
 		"ci_platform", "cli_workflow_version", "agent", "skill", "workspace_id",
+		"interface", "failure_class", "rule_ids",
 	} {
 		assert.Contains(t, props, key)
 	}

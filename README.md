@@ -123,6 +123,8 @@ The installation id stays the same until you delete `~/.rudder/config.json`, so 
 ### What we collect
 
 - The command you run, the flags you pass, and whether the command failed.
+- For a failed command, a failure class: `validation`, `auth`, `conflict`, `upstream` or `other`. When the project's specs fail validation, also the ids of the rules that failed, such as `project/duplicate-urn`. The rule's message, and the file and resource it is about, are not collected.
+- Who ran the command: `human`, `agent`, `ci`, or `unknown` when there is no terminal, coding agent or CI service to tell by.
 - A session id, which groups the commands you run close together. It is random, and a gap of 30 minutes without a command starts a new one, as do `auth login` and `auth logout`.
 - The same session id in the `X-Rudder-Client-Session-Id` header of every API request. The RudderStack API knows your user, organization and workspace from your access token, and records the session id next to them. That is how your CLI events are matched to your account: the CLI itself never sends a user id or an email. With telemetry off, the header is not sent.
 - A project id, which groups the commands you run against one project. It is a keyed hash of the git checkout you run in, or of the working directory outside a checkout. The key is random, kept in `~/.rudder/telemetry.json`, and never sent, so the id cannot be turned back into a path. No file path, and no `--location` value, is collected.
