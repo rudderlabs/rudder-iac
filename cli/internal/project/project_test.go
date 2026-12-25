@@ -924,6 +924,11 @@ func TestProject_Load_JSONRendererRecordsEveryFailure(t *testing.T) {
 				wantRuleIDs = tc.wantRules
 			}
 			assert.Equal(t, wantRuleIDs, project.FailedRuleIDs(fmt.Errorf("validating project: %w", err)))
+			assert.ErrorIs(t, err, err, "an error must match itself")
+			if ids := project.FailedRuleIDs(err); len(ids) > 0 {
+				ids[0] = "edited by the caller"
+				assert.Equal(t, wantRuleIDs, project.FailedRuleIDs(err))
+			}
 
 			var doc struct {
 				Diagnostics []struct {
