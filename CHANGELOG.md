@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.5.0](https://github.com/rudderlabs/rudder-iac/compare/v2.4.0...v2.5.0) (2026-12-25)
+
+
+### Features
+
+* **cli:** add experimental graph command (DEX-1165) ([#1132](https://github.com/rudderlabs/rudder-iac/issues/1132)) ([0447c85](https://github.com/rudderlabs/rudder-iac/commit/0447c85f71fafd9e862438d3cbc31f6e68d44c16))
+* **telemetry:** report interface, failure class and rule ids ([#1131](https://github.com/rudderlabs/rudder-iac/issues/1131)) ([83ec80d](https://github.com/rudderlabs/rudder-iac/commit/83ec80d717d6e5372175591fd8f0b16a76cec751))
+
+
+### Bug Fixes
+
+* **telemetry:** keep validation errors comparable and rule ids private ([#1134](https://github.com/rudderlabs/rudder-iac/issues/1134)) ([7713234](https://github.com/rudderlabs/rudder-iac/commit/7713234a7a09f25418afd47973ca6a170dfb167b))
+
 ## [2.4.0](https://github.com/rudderlabs/rudder-iac/compare/v2.3.0...v2.4.0) (2026-12-23)
 
 
