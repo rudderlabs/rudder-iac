@@ -153,6 +153,9 @@ func (w *dataWalker) walkStruct(v reflect.Value, path string) (any, error) {
 
 // fieldName picks the name users write in YAML. Resource structs without tags
 // get the snake_case form, which is the convention for spec keys.
+//
+// It applies to struct fields only. Resources that fill Data instead keep the
+// keys of that map, which can be internal state names: see Node.Data.
 func fieldName(field reflect.StructField) (name, options string) {
 	for _, tag := range []string{"mapstructure", "json"} {
 		name, options, _ = strings.Cut(field.Tag.Get(tag), ",")

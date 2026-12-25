@@ -32,8 +32,13 @@ type Payload struct {
 // Node is one resource in the graph, addressed by its URN.
 //
 // Data is the resource as the CLI resolved it: variables substituted, code
-// files read, each reference replaced by the URN it points at, and secrets
-// masked. File is relative to the project root.
+// files read, each reference replaced by the URN it points at, and fields
+// defined as secret masked. File is relative to the project root.
+//
+// The keys in Data, and so Edge.Field, are not always the ones users write in
+// YAML. Resources without a typed struct, such as the data catalog's, expose
+// the keys of their state (datacatalog/state): categoryId, refToId, localId.
+// Renaming one there changes this output and breaks its consumers.
 type Node struct {
 	URN         string         `json:"urn"`
 	ID          string         `json:"id"`
