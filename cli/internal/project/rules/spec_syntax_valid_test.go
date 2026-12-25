@@ -12,8 +12,9 @@ func TestSpecSyntaxValidRule_Validate(t *testing.T) {
 	t.Parallel()
 
 	activePatterns := []rules.MatchPattern{
-		{Kind: "properties", Version: specs.SpecVersionV0_1},
-		{Kind: "events", Version: specs.SpecVersionV0_1Variant},
+		// Unsorted on purpose: the messages list both in sorted order.
+		{Kind: "properties", Version: specs.SpecVersionV0_1Variant},
+		{Kind: "events", Version: specs.SpecVersionV0_1},
 	}
 
 	tests := []struct {
@@ -28,6 +29,18 @@ func TestSpecSyntaxValidRule_Validate(t *testing.T) {
 			ctx: &rules.ValidationContext{
 				Kind:     "properties",
 				Version:  specs.SpecVersionV0_1Variant,
+				Metadata: map[string]any{"name": "test"},
+				Spec:     map[string]any{"properties": []any{}},
+			},
+			expectedErrors: 0,
+			expectedRefs:   []string{},
+			expectedMsgs:   []string{},
+		},
+		{
+			name: "kind and version from different patterns",
+			ctx: &rules.ValidationContext{
+				Kind:     "properties",
+				Version:  specs.SpecVersionV0_1,
 				Metadata: map[string]any{"name": "test"},
 				Spec:     map[string]any{"properties": []any{}},
 			},
@@ -81,7 +94,7 @@ func TestSpecSyntaxValidRule_Validate(t *testing.T) {
 			},
 			expectedErrors: 1,
 			expectedRefs:   []string{"/kind"},
-			expectedMsgs:   []string{"'kind' must be one of [properties events]"},
+			expectedMsgs:   []string{"'kind' must be one of [events properties]"},
 		},
 		{
 			name: "unsupported version returns error",
@@ -106,7 +119,7 @@ func TestSpecSyntaxValidRule_Validate(t *testing.T) {
 			expectedErrors: 2,
 			expectedRefs:   []string{"/kind", "/version"},
 			expectedMsgs: []string{
-				"'kind' must be one of [properties events]",
+				"'kind' must be one of [events properties]",
 				"'version' must be one of [rudder/0.1 rudder/v0.1]",
 			},
 		},

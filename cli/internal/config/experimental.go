@@ -33,6 +33,9 @@ type ExperimentalConfig struct {
 	// docs/oauth-account-handoff.md specifies. The consent page is behind a
 	// webapp flag that no CLI setting turns on, so they stay opt-in.
 	OAuthAccounts bool `mapstructure:"oauthAccounts"`
+	// Graph enables the `graph` command. It stays opt-in while its first
+	// consumers settle the JSON contract.
+	Graph bool `mapstructure:"graph"`
 }
 
 // getAvailableExperimentalFlags returns information about all available experimental flags

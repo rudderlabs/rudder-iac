@@ -78,6 +78,7 @@ func (h *HandlerImpl) ExtractResourcesFromSpec(path string, spec *model.LibraryS
 			return nil, fmt.Errorf("reading code file %s: %w", codePath, err)
 		}
 		resource.Code = string(codeBytes)
+		resource.File = codePath
 	} else {
 		resource.Code = spec.Code
 	}

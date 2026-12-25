@@ -737,7 +737,7 @@ func TestProject_Load_RendersSourceDiagnostics(t *testing.T) {
 			},
 			wantErr: "syntax validation failed",
 			wantLines: []string{
-				"error[project/spec-syntax-valid]: 'kind' must be one of [Source Destination]",
+				"error[project/spec-syntax-valid]: 'kind' must be one of [Destination Source]",
 				"warning[test/source-warning]: reference as written",
 			},
 		},

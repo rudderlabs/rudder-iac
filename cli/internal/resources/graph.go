@@ -2,6 +2,8 @@ package resources
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -131,7 +133,7 @@ func (g *Graph) DetectCycles() ([]string, error) {
 		visitedPath = append(visitedPath, resourceURN)
 
 		// Check all dependencies of this resource
-		for _, dependencyURN := range g.GetDependencies(resourceURN) {
+		for _, dependencyURN := range slices.Sorted(slices.Values(g.GetDependencies(resourceURN))) {
 			// Check if this dependency is already in our current path
 			// If yes, we've found a cycle!
 			if containsURN(visitedPath, dependencyURN) {
@@ -166,7 +168,8 @@ func (g *Graph) DetectCycles() ([]string, error) {
 	}
 
 	// Check each resource in the graph (handles disconnected components)
-	for resourceURN := range g.resources {
+	// Sorted, so that a graph with a cycle always reports the same one.
+	for _, resourceURN := range slices.Sorted(maps.Keys(g.resources)) {
 		if !alreadyVisited[resourceURN] {
 			if cyclePath := detectCycleFromNode(resourceURN, []string{}); cyclePath != nil {
 				return cyclePath, fmt.Errorf("circular dependency detected: %s", strings.Join(cyclePath, " → "))

@@ -17,6 +17,9 @@ type LibraryResource struct {
 	Language    string `json:"language" mapstructure:"language"`
 	Code        string `json:"code" mapstructure:"code"` // Resolved from inline or file
 	ImportName  string `json:"import_name" mapstructure:"import_name"`
+	// File is where Code was read from, empty for inline code. The "-" tags
+	// keep it out of the apply diff: moving a file changes nothing upstream.
+	File string `json:"-" mapstructure:"-" projectpath:"file"`
 }
 
 // LibraryState represents the output state from the remote system

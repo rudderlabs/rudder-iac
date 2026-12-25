@@ -154,6 +154,37 @@ func TestResourceGraph(t *testing.T) {
 		assert.Equal(t, "transformation-library", lib.Type())
 	})
 
+	// Validation rejects this project, but the graph still has to be stable.
+	t.Run("libraries sharing an import name", func(t *testing.T) {
+		t.Parallel()
+
+		for range 20 {
+			provider := transformations.NewProviderWithStore(&testutil.MockTransformationStore{})
+			for _, id := range []string{"lib-c", "lib-a", "lib-b"} {
+				require.NoError(t, provider.LoadSpec(id+".yaml", &specs.Spec{
+					Version: specs.SpecVersionV1,
+					Kind:    "transformation-library",
+					Spec: map[string]any{
+						"id": id, "name": id, "language": "javascript", "import_name": "mathLibrary",
+						"code": "export function add(a, b) { return a + b; }",
+					},
+				}))
+			}
+			require.NoError(t, provider.LoadSpec("trans.yaml", &specs.Spec{
+				Version: specs.SpecVersionV1,
+				Kind:    "transformation",
+				Spec: map[string]any{
+					"id": "trans-1", "name": "Uses it", "language": "javascript",
+					"code": "import { add } from \"mathLibrary\";\nexport function transformEvent(event, metadata) { add(1, 2); return event; }",
+				},
+			}))
+
+			graph, err := provider.ResourceGraph()
+			require.NoError(t, err)
+			require.Equal(t, []string{"transformation-library:lib-c"}, graph.GetDependencies("transformation:trans-1"))
+		}
+	})
+
 	t.Run("transformation without library dependencies", func(t *testing.T) {
 		t.Parallel()
 
