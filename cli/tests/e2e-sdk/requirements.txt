@@ -4,11 +4,11 @@ backoff==2.2.1
 certifi==2026.11.20
 charset-normalizer==3.5.3
 deprecation==2.1.0
-idna==3.21
+idna==3.22
 packaging==26.4
 python-dateutil==2.9.0.post0
 python-dotenv==1.2.4
 requests==2.34.2
-rudder-sdk-python==2.2.2
+rudder-sdk-python==2.2.3
 six==1.17.0
-urllib3==2.8.0
+urllib3==2.8.1
