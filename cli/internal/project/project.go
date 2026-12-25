@@ -87,14 +87,15 @@ func (e tagged) Error() string   { return e.err.Error() }
 func (e tagged) Unwrap() []error { return []error{e.tag, e.err} }
 
 // validationFailure is a failure marked ErrValidationFailed that also holds the
-// ids of the rules that failed, for FailedRuleIDs.
+// ids of the rules that failed, for FailedRuleIDs. It is used as a pointer: the
+// slice makes the struct uncomparable, and comparing the errors would panic.
 type validationFailure struct {
 	tagged
 	ruleIDs []string
 }
 
 func newValidationFailure(ruleIDs []string, format string, args ...any) error {
-	return validationFailure{tagged{ErrValidationFailed, fmt.Errorf(format, args...)}, ruleIDs}
+	return &validationFailure{tagged{ErrValidationFailed, fmt.Errorf(format, args...)}, ruleIDs}
 }
 
 // loadFailed is the rule id of a spec failure no rule raised. The JSON renderer
@@ -106,11 +107,11 @@ var loadFailed = []string{renderer.LoadFailureRuleID}
 // to validate the project's specs. The ids are constants in this repo, so they
 // hold nothing the user wrote.
 func FailedRuleIDs(err error) []string {
-	var failure validationFailure
+	var failure *validationFailure
 	if !errors.As(err, &failure) {
 		return nil
 	}
-	return failure.ruleIDs
+	return slices.Clone(failure.ruleIDs)
 }
 
 // errorRuleIDs returns the ids of the rules behind the errors in diagnostics.

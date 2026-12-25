@@ -23,7 +23,8 @@ var telemetryCmd = &cobra.Command{
 		- The commands you run, their flags, and whether they fail
 		- For a failure, its class (validation, auth, conflict, upstream or
 		  other) and the ids of the validation rules that failed
-		- Whether a person, a coding agent or a CI job ran the command
+		- Whether a person, a coding agent or a CI job ran the command, or
+		  unknown when there is nothing to tell by
 		- The CLI version and a random installation id
 		- The CI service, coding agent or agent skill running the CLI, if any
 		- Your RudderStack workspace, when the command signs in
