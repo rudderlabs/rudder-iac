@@ -20,7 +20,7 @@
     "happy-dom": "20.9.0",
     "msw": "2.13.6",
     "typescript": "5.9.3",
-    "vitest": "3.2.4"
+    "vitest": "5.1.2"
   },
   "overrides": {
     "postcss": "8.5.10"
