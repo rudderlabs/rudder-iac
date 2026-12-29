@@ -1,5 +1,5 @@
 # Use a lightweight base image with JDK
-FROM eclipse-temurin:21-jdk@sha256:ec2005c536f3661c6ef1253292c9c623e582186749a3ef2ed90903d1aaf74640
+FROM eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677
 
 # Install Gradle
 ENV GRADLE_VERSION=8.4
