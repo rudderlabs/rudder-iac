@@ -4,7 +4,7 @@ module github.com/rudderlabs/rudder-iac/cli/tests/e2e-sdk/go
 
 go 1.25.0
 
-require github.com/rudderlabs/analytics-go/v4 v4.3.1
+require github.com/rudderlabs/analytics-go/v4 v4.5.2
 
 require (
 	github.com/google/uuid v1.6.0 // indirect

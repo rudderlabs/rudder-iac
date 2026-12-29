@@ -6,8 +6,8 @@ github.com/grafana/jsonparser v0.0.0-20250908162026-5c2524e07b4c h1:qEltnsNJ0ZXb
 github.com/grafana/jsonparser v0.0.0-20250908162026-5c2524e07b4c/go.mod h1:796sq+UcONnSlzA3RtlBZ+b/hrerkZXiEmO8oMjyRwY=
 github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
-github.com/rudderlabs/analytics-go/v4 v4.3.1 h1:m5Z4DyApnlfIPMf8ISoMBRhGGzrlngeORFQi7Wg/BDM=
-github.com/rudderlabs/analytics-go/v4 v4.3.1/go.mod h1:84tpNtjazdbgJ9hIx3A0JXP5ld0czi90yrsVTBh2RzM=
+github.com/rudderlabs/analytics-go/v4 v4.5.2 h1:Q8jY1EBTSOpbbwmgQDCoeQ6yLp7L/AT/DQlFLRrW+xU=
+github.com/rudderlabs/analytics-go/v4 v4.5.2/go.mod h1:84tpNtjazdbgJ9hIx3A0JXP5ld0czi90yrsVTBh2RzM=
 github.com/segmentio/backo-go v1.1.0 h1:cJIfHQUdmLsd8t9IXqf5J8SdrOMn9vMa7cIvOavHAhc=
 github.com/segmentio/backo-go v1.1.0/go.mod h1:ckenwdf+v/qbyhVdNPWHnqh2YdJBED1O9cidYyM5J18=
 github.com/stretchr/testify v1.9.0 h1:HtqpIVDClZ4nwg75+f6Lvsy/wHu+3BoSGCbBAcpTsTg=
